@@ -290,6 +290,11 @@ pub struct CoCScreenConfig {
     /// Rect/coord to close the Boost Super Troop window.
     pub boost_supertroop_window_close: Rect,
 
+    /// Trader shop window open.
+    pub trader_window: [PixelPoint; 2],
+    /// Rect/coord to close the Trader window.
+    pub trader_window_close: Rect,
+
     /// Clan Games board window open.
     pub clangames_window: [PixelPoint; 2],
     /// Rect/coord to close the Clan Games window.
@@ -606,6 +611,12 @@ impl Default for CoCScreenConfig {
             ],
             boost_supertroop_window_close: (940, 125, 0, 0),
 
+            trader_window: [
+                PixelPoint::rgb(1015, 110, 0xDE, 0x21, 0x25), // red close button
+                PixelPoint::rgb(46, 561, 0xF3, 0x36, 0xEB),   // bottom-left accent (valid on Gems & Raid tabs)
+            ],
+            trader_window_close: (1015, 110, 0, 0),
+
             clangames_window: [
                 PixelPoint::rgb(320, 695, 0x4F, 0x86, 0xC6), // bottom blue border left
                 PixelPoint::rgb(1030, 695, 0x4F, 0x86, 0xC6), // bottom blue border right
@@ -727,6 +738,7 @@ pub const SCREEN_TEMPLATE_SPECS: &[ScreenTemplateSpec] = &[
     ScreenTemplateSpec { stage_key: "event_window", roi: (490, 25, 90, 60) },
     ScreenTemplateSpec { stage_key: "dailychallenge_window", roi: (15, 20, 50, 50) }, //done
     ScreenTemplateSpec { stage_key: "boost_supertroop_window", roi: (490, 100, 100, 80) },
+    ScreenTemplateSpec { stage_key: "trader_window", roi: (445, 60, 60, 60) },
     ScreenTemplateSpec { stage_key: "clangames_window", roi: (95, 295, 75, 75) },
     ScreenTemplateSpec { stage_key: "multiplayer_window", roi: (15, 40, 60, 60) }, //done
     ScreenTemplateSpec { stage_key: "start_attack_window", roi: (720, 450, 190, 60) }, //done
@@ -902,6 +914,7 @@ fn screen_check_template_key(check: ScreenCheck) -> Option<&'static str> {
             ScreenStep::EventWindow => Some("event_window"),
             ScreenStep::DailyChallengeWindow => Some("dailychallenge_window"),
             ScreenStep::BoostSupertroopWindow => Some("boost_supertroop_window"),
+            ScreenStep::TraderWindow => Some("trader_window"),
             ScreenStep::ClanGamesWindow => Some("clangames_window"),
             ScreenStep::ShopWindow => Some("shop_window"),
             ScreenStep::LeftChatPopup => Some("left_chat_popup"),
@@ -961,6 +974,7 @@ fn obstacle_pixel_points(step: ScreenStep, cfg: &CoCScreenConfig) -> &[PixelPoin
         ScreenStep::EventWindow => &cfg.event_window,
         ScreenStep::DailyChallengeWindow => &cfg.dailychallenge_window,
         ScreenStep::BoostSupertroopWindow => &cfg.boost_supertroop_window,
+        ScreenStep::TraderWindow => &cfg.trader_window,
         ScreenStep::ClanGamesWindow => &cfg.clangames_window,
         ScreenStep::ShopWindow => &cfg.shop_window,
         ScreenStep::LeftChatPopup => &cfg.left_chat_popup,
@@ -1104,6 +1118,8 @@ pub enum ScreenStep {
     DailyChallengeWindow,
     /// Boost Super Troop window.
     BoostSupertroopWindow,
+    /// Trader shop window.
+    TraderWindow,
     /// Clan Games board window.
     ClanGamesWindow,
     /// Shop window open.
@@ -1584,6 +1600,7 @@ pub fn log_all_pixels(analyzer: &ColorAnalyzer, img: &Image, cfg: &CoCScreenConf
     log_stage(analyzer, img, "event_window", &cfg.event_window, cfg.tolerance);
     log_stage(analyzer, img, "dailychallenge_window", &cfg.dailychallenge_window, cfg.tolerance);
     log_stage(analyzer, img, "boost_supertroop_window", &cfg.boost_supertroop_window, cfg.tolerance);
+    log_stage(analyzer, img, "trader_window", &cfg.trader_window, cfg.tolerance);
     log_stage(analyzer, img, "clangames_window", &cfg.clangames_window, cfg.tolerance);
     log_stage(analyzer, img, "shop_window", &cfg.shop_window, cfg.tolerance);
     log_stage(analyzer, img, "shop_window_bb", &cfg.shop_window_bb, cfg.tolerance);
@@ -1820,6 +1837,8 @@ pub fn check_obstacles_in_context(
         ScreenStep::DailyChallengeWindow
     } else if allow_village && is_boost_supertroop_window(analyzer, img, cfg) {
         ScreenStep::BoostSupertroopWindow
+    } else if allow_village && is_trader_window(analyzer, img, cfg) {
+        ScreenStep::TraderWindow
     } else if allow_village && is_clangames_window(analyzer, img, cfg) {
         ScreenStep::ClanGamesWindow
     } else if allow_village && is_post_defense_core(analyzer, img, cfg) {
@@ -2005,6 +2024,7 @@ pub fn matching_screens(
     if is_event_window(analyzer, img, cfg) { hits.push(ScreenStep::EventWindow); }
     if is_dailychallenge_window(analyzer, img, cfg) { hits.push(ScreenStep::DailyChallengeWindow); }
     if is_boost_supertroop_window(analyzer, img, cfg) { hits.push(ScreenStep::BoostSupertroopWindow); }
+    if is_trader_window(analyzer, img, cfg) { hits.push(ScreenStep::TraderWindow); }
     if is_clangames_window(analyzer, img, cfg) { hits.push(ScreenStep::ClanGamesWindow); }
     if is_shop_window(analyzer, img, cfg) { hits.push(ScreenStep::ShopWindow); }
     if is_left_chat_popup(analyzer, img, cfg) { hits.push(ScreenStep::LeftChatPopup); }
@@ -2835,6 +2855,15 @@ pub fn is_boost_supertroop_window(
     stage_match(analyzer, img, cfg, &cfg.boost_supertroop_window, "boost_supertroop_window")
 }
 
+/// Trader shop window.
+pub fn is_trader_window(
+    analyzer: &ColorAnalyzer,
+    img: &Image,
+    cfg: &CoCScreenConfig,
+) -> bool {
+    stage_match(analyzer, img, cfg, &cfg.trader_window, "trader_window")
+}
+
 /// Clan Games board window.
 pub fn is_clangames_window(
     analyzer: &ColorAnalyzer,
@@ -3131,6 +3160,9 @@ pub async fn dismiss_screen_step_with_image(
                 cfg.boost_supertroop_window_close,
             )
             .await
+        }
+        ScreenStep::TraderWindow => {
+            tap_if_calibrated(emulator, "Trader window", cfg.trader_window_close).await
         }
         ScreenStep::ClanGamesWindow => {
             tap_if_calibrated(emulator, "Clan Games window", cfg.clangames_window_close).await
@@ -4122,6 +4154,10 @@ mod tests {
         assert_eq!(
             detect_screen(&analyzer, &img_with(&cfg.boost_supertroop_window), &cfg),
             ScreenStep::BoostSupertroopWindow
+        );
+        assert_eq!(
+            detect_screen(&analyzer, &img_with(&cfg.trader_window), &cfg),
+            ScreenStep::TraderWindow
         );
         assert_eq!(
             detect_screen(&analyzer, &img_with(&cfg.clangames_window), &cfg),

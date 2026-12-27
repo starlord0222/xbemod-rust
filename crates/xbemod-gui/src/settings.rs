@@ -157,6 +157,7 @@ impl ConfigApp {
                     366.0,
                     |s, ui| {
                         s.card_upgrade_core(ui);
+                        s.card_capital_contribute(ui);
                     },
                     |s, ui| {
                         s.card_upgrade_reserves(ui);
@@ -957,6 +958,7 @@ impl ConfigApp {
                     |s, ui| {
                         s.card_strategy_army(ui);
                         s.card_end_battle(ui);
+                        s.card_capital_raid(ui);
                     },
                 );
             });
@@ -1554,6 +1556,71 @@ impl ConfigApp {
                     egui::Label::new(RichText::new(summary).color(TEXT_SECONDARY))
                         .wrap(),
                 );
+            },
+        );
+    }
+
+    fn card_capital_contribute(&mut self, ui: &mut egui::Ui) {
+        self.card_with_icon(
+            ui,
+            icons::HAMMER,
+            xbemod_common::tr("village.capital_contribute_title"),
+            Some(xbemod_common::tr("village.capital_contribute_sub")),
+            |s, ui| {
+                ui.horizontal_wrapped(|ui| {
+                    widgets::toggle_switch(
+                        ui,
+                        &mut s.config.village.clan_capital_contribute,
+                        xbemod_common::tr("village.contribute_cc_gold"),
+                    );
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(xbemod_common::tr("village.min_cc_gold_to_upgrade"))
+                            .color(TEXT_SECONDARY),
+                    );
+                    ui.add_enabled(
+                        s.config.village.clan_capital_contribute,
+                        egui::DragValue::new(&mut s.config.village.min_cc_gold_to_upgrade)
+                            .range(0..=35000)
+                            .speed(100),
+                    );
+                });
+            },
+        );
+    }
+
+    fn card_capital_raid(&mut self, ui: &mut egui::Ui) {
+        self.card_with_icon(
+            ui,
+            icons::SWORD,
+            xbemod_common::tr("village.capital_title"),
+            Some(xbemod_common::tr("village.capital_sub")),
+            |s, ui| {
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.capital_attack_enabled,
+                    xbemod_common::tr("village.capital_attack"),
+                );
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(xbemod_common::tr("village.check_interval"))
+                            .color(TEXT_SECONDARY),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut s.config.village.capital_attack_interval_secs)
+                            .speed(60.0)
+                            .suffix(" s"),
+                    );
+                    if s.config.village.capital_attack_interval_secs < 60 {
+                        s.config.village.capital_attack_interval_secs = 60;
+                    }
+                    ui.label(
+                        RichText::new(xbemod_common::tr("village.capital_interval_hint"))
+                            .small()
+                            .color(TEXT_MUTED),
+                    );
+                });
             },
         );
     }

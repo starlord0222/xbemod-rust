@@ -760,6 +760,14 @@ fn default_min_cc_gold_to_upgrade() -> u64 {
     5000
 }
 
+fn default_trader_true() -> bool {
+    true
+}
+
+fn default_trader_min_save_medals() -> u64 {
+    1000
+}
+
 /// Village routine toggles and periodic loop intervals.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -811,6 +819,27 @@ pub struct VillageTasksConfig {
     /// Minimum Capital Gold balance required before opening Capital Map to contribute.
     #[serde(default = "default_min_cc_gold_to_upgrade")]
     pub min_cc_gold_to_upgrade: u64,
+    /// Claim free daily Magic Item from the Trader Gems tab.
+    #[serde(default)]
+    pub trader_enabled: bool,
+    /// Buy selected Magic Items from the Trader using Raid Medals.
+    #[serde(default)]
+    pub trader_buy_raid: bool,
+    /// Buy Starry Ore with Raid Medals in Trader.
+    #[serde(default = "default_trader_true")]
+    pub trader_buy_starry_ore: bool,
+    /// Buy Glowy Ore with Raid Medals in Trader.
+    #[serde(default = "default_trader_true")]
+    pub trader_buy_glowy_ore: bool,
+    /// Buy Shiny Ore with Raid Medals in Trader.
+    #[serde(default = "default_trader_true")]
+    pub trader_buy_shiny_ore: bool,
+    /// Buy Research Potion with Raid Medals in Trader.
+    #[serde(default = "default_trader_true")]
+    pub trader_buy_research_pot: bool,
+    /// Minimum Raid Medals to keep (stops buying when balance < min_save + 350).
+    #[serde(default = "default_trader_min_save_medals")]
+    pub trader_min_save_medals: u64,
     /// Run Clan Capital Raid attack routine (Super Miner + Frost tracking).
     #[serde(default)]
     pub capital_attack_enabled: bool,
@@ -907,6 +936,13 @@ impl Default for VillageTasksConfig {
             clan_capital_gold: false,
             clan_capital_contribute: false,
             min_cc_gold_to_upgrade: default_min_cc_gold_to_upgrade(),
+            trader_enabled: false,
+            trader_buy_raid: false,
+            trader_buy_starry_ore: true,
+            trader_buy_glowy_ore: true,
+            trader_buy_shiny_ore: true,
+            trader_buy_research_pot: true,
+            trader_min_save_medals: default_trader_min_save_medals(),
             capital_attack_enabled: false,
             capital_attack_interval_secs: default_capital_attack_interval_secs(),
             clear_obstacles: false,

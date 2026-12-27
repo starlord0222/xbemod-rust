@@ -5197,6 +5197,28 @@ pub async fn test_lab_potion(bot: &mut crate::Bot, dry_run: bool) -> Result<Stri
     Ok(format!("lab_potion [{}]: active_bar=true over_1d={} d_conf={:?} used={}{}", mode, over_1d, d_conf, used, ov_note))
 }
 
+/// Vision Tester (Trader steps 1..3): converge -> scan trader.png in barrel ROI -> tap (+1s) -> verify TraderWindow.
+pub async fn test_open_trader_window(bot: &mut crate::Bot, dry_run: bool) -> Result<String> {
+    crate::village::trader::test_open_trader_window(bot, dry_run).await
+}
+
+/// Vision Tester (Trader free items): ensure TraderWindow & gems_tab (#9CCF1B) -> scan & dedup free_item.png -> tap in live mode.
+pub async fn test_trader_free_items(bot: &mut crate::Bot, dry_run: bool) -> Result<String> {
+    crate::village::trader::test_trader_free_items(bot, dry_run).await
+}
+
+/// Vision Tester (Trader Raid Medals scan): switch to raid_tab (#9CCF1B), capture p0 + scan ores/research_pot in (280,200,730,200),
+/// and in LIVE mode scroll down 4x (513,663 -> 513,400) to capture p4. No purchase taps yet.
+pub async fn test_trader_raid_scan(bot: &mut crate::Bot, dry_run: bool) -> Result<String> {
+    crate::village::trader::test_trader_raid_scan(bot, dry_run).await
+}
+
+/// Vision Tester (Trader Raid Medals buy): OCR coc-trader at (75,669,90,20), buy enabled items on P0 then P4 (4x scroll),
+/// verifying confirm popup #85CD2B at (510,490) and stopping when medal < min_save + 350.
+pub async fn test_trader_raid_buy(bot: &mut crate::Bot, dry_run: bool, min_save_medals: u64) -> Result<String> {
+    crate::village::trader::test_trader_raid_buy(bot, dry_run, min_save_medals).await
+}
+
 /// Vision Tester (steps 2 & 3 of Capital Auto-Upgrade):
 /// Read `CapitalReport` (cc_gold) and scan `capital/auto_upgrade/builder.png` in `(360, 5, 300, 65)`.
 /// Dry-run: overlay only (no tap). Live: tap matched button, wait 800ms, save `capital_builder_menu_after.png`.

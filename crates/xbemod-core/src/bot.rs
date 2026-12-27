@@ -1582,6 +1582,22 @@ impl Bot {
         Ok(())
     }
 
+    async fn check_trader(&mut self) -> Result<()> {
+        if !self.config.village.trader_enabled && !self.config.village.trader_buy_raid {
+            return Ok(());
+        }
+        self.set_telemetry_step(xbemod_common::tr("step.trader"));
+        match crate::village::trader::run_trader_routine(self).await {
+            Ok(msg) => {
+                tracing::info!("Trader selesai: {}", msg);
+            }
+            Err(e) => {
+                tracing::warn!("Trader gagal: {e:#}");
+            }
+        }
+        Ok(())
+    }
+
     async fn maybe_contribute_capital_gold(&mut self) -> Result<()> {
         if !self.config.village.clan_capital_contribute {
             return Ok(());
@@ -2484,6 +2500,7 @@ impl Bot {
         self.check_achievements().await?;
         self.check_free_magic_items().await?;
         self.collect_clan_capital_gold().await?;
+        self.check_trader().await?;
         self.check_clear_obstacles().await?;
 
         // 8. Check Wall Upgrade (duluan) lalu Auto-Upgrade terpadu (jalan jika baru selesai attack atau cooldown due)

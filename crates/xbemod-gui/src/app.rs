@@ -3941,25 +3941,72 @@ impl ConfigApp {
                         });
 
                     ui.add_space(10.0);
-                    ui.separator();
+                });
+            },
+        );
+
+        ui.add_space(10.0);
+        self.card_with_icon(
+            ui,
+            icons::SPARKLE,
+            xbemod_common::tr("village.trader_title"),
+            Some(xbemod_common::tr("village.trader_sub")),
+            |s, ui| {
+                ui.vertical(|ui| {
+                    widgets::toggle_switch(
+                        ui,
+                        &mut s.config.village.trader_enabled,
+                        xbemod_common::tr("village.trader_enable"),
+                    );
                     ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        widgets::toggle_switch(
-                            ui,
-                            &mut s.config.village.clan_capital_contribute,
-                            xbemod_common::tr("village.contribute_cc_gold"),
-                        );
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(xbemod_common::tr("village.min_cc_gold_to_upgrade"))
-                                .color(TEXT_SECONDARY),
-                        );
-                        ui.add_enabled(
-                            s.config.village.clan_capital_contribute,
-                            egui::DragValue::new(&mut s.config.village.min_cc_gold_to_upgrade)
-                                .range(0..=35000)
-                                .speed(100),
-                        );
+                    widgets::toggle_switch(
+                        ui,
+                        &mut s.config.village.trader_buy_raid,
+                        xbemod_common::tr("village.trader_buy_raid"),
+                    );
+                    let buy_enabled = s.config.village.trader_buy_raid;
+                    ui.add_space(4.0);
+                    ui.add_enabled(buy_enabled, |ui: &mut egui::Ui| {
+                        ui.vertical(|ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.checkbox(
+                                    &mut s.config.village.trader_buy_starry_ore,
+                                    xbemod_common::tr("village.trader_buy_starry"),
+                                );
+                                ui.checkbox(
+                                    &mut s.config.village.trader_buy_glowy_ore,
+                                    xbemod_common::tr("village.trader_buy_glowy"),
+                                );
+                                ui.checkbox(
+                                    &mut s.config.village.trader_buy_shiny_ore,
+                                    xbemod_common::tr("village.trader_buy_shiny"),
+                                );
+                                ui.checkbox(
+                                    &mut s.config.village.trader_buy_research_pot,
+                                    xbemod_common::tr("village.trader_buy_research"),
+                                );
+                            });
+                            ui.add_space(4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(
+                                    RichText::new(xbemod_common::tr("village.trader_min_save"))
+                                        .color(TEXT_SECONDARY),
+                                );
+                                ui.add(
+                                    egui::DragValue::new(
+                                        &mut s.config.village.trader_min_save_medals,
+                                    )
+                                    .range(0..=5000)
+                                    .speed(50.0),
+                                );
+                                ui.label(
+                                    RichText::new(xbemod_common::tr("village.trader_save_hint"))
+                                        .size(11.0)
+                                        .color(TEXT_MUTED),
+                                );
+                            });
+                        })
+                        .response
                     });
                 });
             },
@@ -3968,42 +4015,6 @@ impl ConfigApp {
         ui.add_space(10.0);
         self.clan_games_card(ui);
 
-        ui.add_space(10.0);
-        self.card_with_icon(
-            ui,
-            icons::SWORD,
-            xbemod_common::tr("village.capital_title"),
-            Some(xbemod_common::tr("village.capital_sub")),
-            |s, ui| {
-                ui.add_enabled_ui(!s.running, |ui| {
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.capital_attack_enabled,
-                        xbemod_common::tr("village.capital_attack"),
-                    );
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(xbemod_common::tr("village.check_interval"))
-                                .color(TEXT_SECONDARY),
-                        );
-                        ui.add(
-                            egui::DragValue::new(&mut s.config.village.capital_attack_interval_secs)
-                                .speed(60.0)
-                                .suffix(" s"),
-                        );
-                        if s.config.village.capital_attack_interval_secs < 60 {
-                            s.config.village.capital_attack_interval_secs = 60;
-                        }
-                        ui.label(
-                            RichText::new(xbemod_common::tr("village.capital_interval_hint"))
-                                .small()
-                                .color(TEXT_MUTED),
-                        );
-                    });
-                });
-            },
-        );
 
         ui.add_space(10.0);
         self.card_with_icon(
@@ -5570,6 +5581,131 @@ impl ConfigApp {
                     ui.add_space(6.0);
                     ui.label(RichText::new("Magic Items & Forge").size(11.0).strong().color(TEXT_SECONDARY));
                     ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .button(format!("{}  Open Trader", icons::SPARKLE))
+                            .on_hover_text("MainScreen(Normal) -> converge (skip bila sudah) -> scan collect/trader/trader.png di ROI barrel (50,100,300,200) -> tap (+1s) -> verify TraderWindow (1015,110=#DE2125, 46,561=#F336EB, trader_window.png di 445,60,60,60). Dry-run: hanya overlay trader_icon_overlay.png.")
+                            .clicked()
+                        {
+                            let mode_lbl = if village_dry_run { "dry-run" } else { "live" };
+                            s.add_log("INFO", &format!("VisionTester: running Open Trader ({})...", mode_lbl));
+                            s.spawn_vision_task(
+                                VisionTarget::Village,
+                                false,
+                                false,
+                                "Opening Trader Window...",
+                                move |mut b| async move {
+                                    match xbemod_core::vision_test::test_open_trader_window(&mut b, village_dry_run).await {
+                                        Ok(msg) => Ok(VisionTaskResult {
+                                            target: VisionTarget::Village,
+                                            level: "INFO",
+                                            log: Some(format!("VisionTester [Open Trader]: {}", msg)),
+                                            status: msg,
+                                            scenery: None,
+                                            detected_th: None,
+                                        }),
+                                        Err(e) => Ok(VisionTaskResult::err(
+                                            VisionTarget::Village,
+                                            format!("open_trader error: {}", e),
+                                        )),
+                                    }
+                                },
+                            );
+                        }
+                        if ui
+                            .button(format!("{}  Trader Free Items", icons::SPARKLE))
+                            .on_hover_text("Ensure TraderWindow -> verify/switch gems_tab (#9CCF1B in 45,160,130,250) -> scan & dedup free_item.png (300,350,700,60) -> skip sold-out (#AC5B0D at y-46) -> tap actionable in LIVE mode (+700ms per item). Saves trader_free_overlay.png.")
+                            .clicked()
+                        {
+                            let mode_lbl = if village_dry_run { "dry-run" } else { "live" };
+                            s.add_log("INFO", &format!("VisionTester: running Trader Free Items ({})...", mode_lbl));
+                            s.spawn_vision_task(
+                                VisionTarget::Village,
+                                false,
+                                false,
+                                "Testing Trader Free Items...",
+                                move |mut b| async move {
+                                    match xbemod_core::vision_test::test_trader_free_items(&mut b, village_dry_run).await {
+                                        Ok(msg) => Ok(VisionTaskResult {
+                                            target: VisionTarget::Village,
+                                            level: "INFO",
+                                            log: Some(format!("VisionTester [Trader Free Items]: {}", msg)),
+                                            status: msg,
+                                            scenery: None,
+                                            detected_th: None,
+                                        }),
+                                        Err(e) => Ok(VisionTaskResult::err(
+                                            VisionTarget::Village,
+                                            format!("trader_free_items error: {}", e),
+                                        )),
+                                    }
+                                },
+                            );
+                        }
+                        if ui
+                            .button(format!("{}  Trader Raid Scan", icons::SPARKLE))
+                            .on_hover_text("Ensure TraderWindow -> switch raid_tab (#9CCF1B) -> save p0 raw/overlay + scan starry/glowy/shiny_ore & research_pot in (280,200,730,200) -> in LIVE mode scroll down 4x (513,663->513,400) & save p4 raw/overlay. No purchase taps.")
+                            .clicked()
+                        {
+                            let mode_lbl = if village_dry_run { "dry-run" } else { "live" };
+                            s.add_log("INFO", &format!("VisionTester: running Trader Raid Scan ({})...", mode_lbl));
+                            s.spawn_vision_task(
+                                VisionTarget::Village,
+                                false,
+                                false,
+                                "Scanning Trader Raid Tab...",
+                                move |mut b| async move {
+                                    match xbemod_core::vision_test::test_trader_raid_scan(&mut b, village_dry_run).await {
+                                        Ok(msg) => Ok(VisionTaskResult {
+                                            target: VisionTarget::Village,
+                                            level: "INFO",
+                                            log: Some(format!("VisionTester [Trader Raid Scan]: {}", msg)),
+                                            status: msg,
+                                            scenery: None,
+                                            detected_th: None,
+                                        }),
+                                        Err(e) => Ok(VisionTaskResult::err(
+                                            VisionTarget::Village,
+                                            format!("trader_raid_scan error: {}", e),
+                                        )),
+                                    }
+                                },
+                            );
+                        }
+                        let save_id = egui::Id::new("vision_trader_min_save");
+                        let mut vt_min_save = ui.data(|d| d.get_temp::<u64>(save_id).unwrap_or(1000));
+                        ui.label(RichText::new("save:").size(11.0).color(TEXT_SECONDARY));
+                        ui.add(egui::DragValue::new(&mut vt_min_save).speed(50.0).range(0..=5000));
+                        ui.data_mut(|d| d.insert_temp(save_id, vt_min_save));
+                        if ui
+                            .button(format!("{}  Trader Raid Buy", icons::SPARKLE))
+                            .on_hover_text("Ensure TraderWindow + raid_tab -> OCR Raid Medals (coc-trader at 75,669,90,20) -> buy starry/glowy/shiny_ore on P0 then scroll 4x for research_pot on P4. Confirms #85CD2B at (510,490) -> tap (445,425,185,75). Stops when medal < save + 350.")
+                            .clicked()
+                        {
+                            let mode_lbl = if village_dry_run { "dry-run" } else { "live" };
+                            s.add_log("INFO", &format!("VisionTester: running Trader Raid Buy ({}, min_save={})...", mode_lbl, vt_min_save));
+                            s.spawn_vision_task(
+                                VisionTarget::Village,
+                                false,
+                                false,
+                                "Buying Trader Raid Items...",
+                                move |mut b| async move {
+                                    match xbemod_core::vision_test::test_trader_raid_buy(&mut b, village_dry_run, vt_min_save).await {
+                                        Ok(msg) => Ok(VisionTaskResult {
+                                            target: VisionTarget::Village,
+                                            level: "INFO",
+                                            log: Some(format!("VisionTester [Trader Raid Buy]: {}", msg)),
+                                            status: msg,
+                                            scenery: None,
+                                            detected_th: None,
+                                        }),
+                                        Err(e) => Ok(VisionTaskResult::err(
+                                            VisionTarget::Village,
+                                            format!("trader_raid_buy error: {}", e),
+                                        )),
+                                    }
+                                },
+                            );
+                        }
                         if ui
                             .button(format!("{}  Free Magic Box", icons::SPARKLE))
                             .on_hover_text(
