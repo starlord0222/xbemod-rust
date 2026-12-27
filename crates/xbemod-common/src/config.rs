@@ -90,6 +90,9 @@ pub struct GeneralConfig {
     /// Cached per-account Super Troop boost expiry timestamps (Unix secs): slot -> { troop -> expiry }.
     #[serde(default)]
     pub account_super_troop_boosts: std::collections::BTreeMap<String, std::collections::BTreeMap<String, u64>>,
+    /// Cached last-seen Capital Gold balance per account slot (`"1".."16"` -> gold).
+    #[serde(default)]
+    pub account_cc_golds: std::collections::BTreeMap<String, u64>,
     /// Persist GUI debug log toggle state (`DEBUG` filter + runtime tracing level).
     pub debug_log: bool,
 }
@@ -162,6 +165,24 @@ impl GeneralConfig {
         }
     }
 
+    /// Cached last-seen Capital Gold balance for account slot.
+    pub fn account_cc_gold(&self, slot: u32) -> Option<u64> {
+        self.account_cc_golds.get(&slot.to_string()).copied()
+    }
+
+    /// Store or clear cached Capital Gold balance for account slot.
+    pub fn set_account_cc_gold(&mut self, slot: u32, gold: Option<u64>) {
+        let key = slot.to_string();
+        match gold {
+            Some(v) => {
+                self.account_cc_golds.insert(key, v);
+            }
+            None => {
+                self.account_cc_golds.remove(&key);
+            }
+        }
+    }
+
     /// Get cached Super Troop boost expiry (Unix secs) for an account slot and troop name.
     pub fn super_troop_boost_expiry(&self, slot: u32, troop: &str) -> Option<u64> {
         self.account_super_troop_boosts
@@ -219,6 +240,7 @@ impl Default for GeneralConfig {
             account_th_levels: std::collections::BTreeMap::new(),
             account_cc_positions: std::collections::BTreeMap::new(),
             account_super_troop_boosts: std::collections::BTreeMap::new(),
+            account_cc_golds: std::collections::BTreeMap::new(),
             debug_log: false,
         }
     }
@@ -734,6 +756,10 @@ fn default_capital_attack_interval_secs() -> u64 {
     3600
 }
 
+fn default_min_cc_gold_to_upgrade() -> u64 {
+    5000
+}
+
 /// Village routine toggles and periodic loop intervals.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -782,6 +808,9 @@ pub struct VillageTasksConfig {
     pub clan_capital_gold: bool,
     /// Contribute collected Capital Gold in Clan Capital upgrades.
     pub clan_capital_contribute: bool,
+    /// Minimum Capital Gold balance required before opening Capital Map to contribute.
+    #[serde(default = "default_min_cc_gold_to_upgrade")]
+    pub min_cc_gold_to_upgrade: u64,
     /// Run Clan Capital Raid attack routine (Super Miner + Frost tracking).
     #[serde(default)]
     pub capital_attack_enabled: bool,
@@ -877,6 +906,7 @@ impl Default for VillageTasksConfig {
             achievements: false,
             clan_capital_gold: false,
             clan_capital_contribute: false,
+            min_cc_gold_to_upgrade: default_min_cc_gold_to_upgrade(),
             capital_attack_enabled: false,
             capital_attack_interval_secs: default_capital_attack_interval_secs(),
             clear_obstacles: false,

@@ -2219,15 +2219,16 @@ impl ConfigApp {
         let running = self.running;
         let paused = self.paused;
 
-        let (telemetry, live_vr, live_th, live_cc_positions, live_st_boosts) = match self.bot_telemetry.as_ref().and_then(|arc| arc.lock().ok()) {
+        let (telemetry, live_vr, live_th, live_cc_positions, live_st_boosts, live_cc_golds) = match self.bot_telemetry.as_ref().and_then(|arc| arc.lock().ok()) {
             Some(t) => (
                 Some((t.active_account, t.account_index, t.account_total, t.adb_serial.clone(), t.step_label.clone())),
                 t.village_report.clone(),
                 t.town_hall_level,
                 t.account_cc_positions.clone(),
                 t.account_super_troop_boosts.clone(),
+                t.account_cc_golds.clone(),
             ),
-            None => (None, None, None, std::collections::BTreeMap::new(), std::collections::BTreeMap::new()),
+            None => (None, None, None, std::collections::BTreeMap::new(), std::collections::BTreeMap::new(), std::collections::BTreeMap::new()),
         };
         for (slot, pos) in live_cc_positions {
             if self.config.general.account_cc_pos(slot) != Some(pos) {
@@ -2239,6 +2240,11 @@ impl ConfigApp {
                 if self.config.general.super_troop_boost_expiry(slot, &troop) != Some(exp) {
                     self.config.general.set_super_troop_boost_expiry(slot, &troop, Some(exp));
                 }
+            }
+        }
+        for (slot, gold) in live_cc_golds {
+            if self.config.general.account_cc_gold(slot) != Some(gold) {
+                self.config.general.set_account_cc_gold(slot, Some(gold));
             }
         }
         if let Some((Some(slot), _, _, _, _)) = &telemetry {
@@ -3937,25 +3943,22 @@ impl ConfigApp {
                     ui.add_space(10.0);
                     ui.separator();
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(xbemod_common::tr("village.upcoming_title"))
-                                .strong()
-                                .color(TEXT_SECONDARY),
-                        );
-                        ui.label(
-                            RichText::new(xbemod_common::tr("village.upcoming_sub"))
-                                .small()
-                                .color(TEXT_MUTED),
-                        );
-                    });
-                    ui.add_space(4.0);
-                    ui.add_enabled_ui(false, |ui| {
-                        s.config.village.clan_capital_contribute = false;
+                    ui.horizontal_wrapped(|ui| {
                         widgets::toggle_switch(
                             ui,
                             &mut s.config.village.clan_capital_contribute,
                             xbemod_common::tr("village.contribute_cc_gold"),
+                        );
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new(xbemod_common::tr("village.min_cc_gold_to_upgrade"))
+                                .color(TEXT_SECONDARY),
+                        );
+                        ui.add_enabled(
+                            s.config.village.clan_capital_contribute,
+                            egui::DragValue::new(&mut s.config.village.min_cc_gold_to_upgrade)
+                                .range(0..=35000)
+                                .speed(100),
                         );
                     });
                 });
@@ -6806,6 +6809,28 @@ impl ConfigApp {
                                     "Planning Capital Deploy...",
                                     |mut b| async move {
                                         let msg = xbemod_core::vision_test::test_capital_deploy_plan(&mut b).await?;
+                                        Ok(VisionTaskResult::ok(VisionTarget::Capital, msg))
+                                    },
+                                );
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Capital Auto-Upgrade (Contribute)").size(11.0).strong().color(TEXT_SECONDARY));
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .button(format!("{}  Test Open Builder Menu", icons::HAMMER))
+                                .on_hover_text("Di ClanCapital Map (step 2-6): baca CapitalReport -> tap builder -> verify menu -> tap baris teratas -> dismiss LeftChatPopup/Gatcha -> tap upgrade_button.png (+1s) -> verify UpgradeWindow (950,77=#DF2125, 143,660=#A70CD3) -> scan cc_gold_upgrade.png di (770,630,175,60) -> tap random ROI.")
+                                .clicked()
+                            {
+                                let mode_lbl = if raid_dry_run { "dry-run" } else { "LIVE" };
+                                s.add_log("INFO", &format!("VisionTester: running Test Open Builder Menu ({})...", mode_lbl));
+                                s.spawn_vision_task(
+                                    VisionTarget::Capital,
+                                    true,
+                                    false,
+                                    "Opening Capital Builder Menu...",
+                                    move |mut b| async move {
+                                        let msg = xbemod_core::vision_test::test_capital_open_builder_menu(&mut b, raid_dry_run).await?;
                                         Ok(VisionTaskResult::ok(VisionTarget::Capital, msg))
                                     },
                                 );

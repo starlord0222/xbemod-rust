@@ -1063,6 +1063,456 @@ pub fn detect_template_in_roi(
     (None, near)
 }
 
+/// Template path for the Capital Map builder/upgrade menu button.
+pub const CAPITAL_BUILDER_BTN_TEMPLATE: &str = "assets/templates/capital/auto_upgrade/builder.png";
+/// Template path for the Capital Gold icon rows inside the Capital Builder Menu popup.
+pub const CAPITAL_CC_GOLD_MENU_TEMPLATE: &str = "assets/templates/capital/auto_upgrade/cc_gold_menu.png";
+/// Template path for the district Upgrade button at the bottom of the screen.
+pub const CAPITAL_UPGRADE_BTN_TEMPLATE: &str = "assets/templates/capital/auto_upgrade/upgrade_button.png";
+/// Template path for the Contribute button icon inside the Capital Upgrade Window.
+pub const CAPITAL_CC_GOLD_UPGRADE_TEMPLATE: &str = "assets/templates/capital/auto_upgrade/cc_gold_upgrade.png";
+/// Minimum confidence for `cc_gold_menu.png` (probed: 0.926..1.000 real, 0 hits >= 0.70 when closed).
+pub const CAPITAL_CC_GOLD_MENU_MIN_CONF: f32 = 0.80;
+
+/// Probed dark-navy backdrop pixels of the Capital `Upgrades in progress` popup (tol=30).
+/// Closed sky-blue values at the same spots are ~`(75, 141, 246)`.
+pub const CAPITAL_BUILDER_MENU_PIXELS: [(u32, u32, [u8; 3]); 3] = [
+    (538, 82, [35, 64, 113]), // #234071
+    (400, 92, [34, 64, 112]), // #224070
+    (660, 92, [34, 65, 112]), // #224170
+];
+
+/// Detect `capital/auto_upgrade/builder.png` inside `roi.builder_btn_rect` on `ClanCapital` Map.
+/// Returns `(hit, near_miss)` reusing `detect_template_in_roi`.
+pub fn detect_capital_builder_btn(
+    screen: &Image,
+    roi: &CapitalRoiConfig,
+) -> (Option<Match>, Option<Match>) {
+    detect_template_in_roi(
+        screen,
+        CAPITAL_BUILDER_BTN_TEMPLATE,
+        roi.builder_btn_rect,
+        roi.button_min_confidence,
+    )
+}
+
+/// Check if the Capital `Upgrades in progress` popup is open using the 3 probed backdrop pixels.
+pub fn is_capital_builder_menu_open(screen: &Image) -> bool {
+    const TOL: i32 = 30;
+    let (w, h) = (screen.width(), screen.height());
+    CAPITAL_BUILDER_MENU_PIXELS.iter().all(|&(x, y, [er, eg, eb])| {
+        if x >= w || y >= h {
+            return false;
+        }
+        let px = screen.get_pixel(x, y);
+        (px[0] as i32 - er as i32).abs() <= TOL
+            && (px[1] as i32 - eg as i32).abs() <= TOL
+            && (px[2] as i32 - eb as i32).abs() <= TOL
+    })
+}
+
+/// Format raw RGB values of `CAPITAL_BUILDER_MENU_PIXELS` for diagnostic logging.
+pub fn probe_capital_builder_menu_pixels(screen: &Image) -> String {
+    let (w, h) = (screen.width(), screen.height());
+    let parts: Vec<String> = CAPITAL_BUILDER_MENU_PIXELS
+        .iter()
+        .map(|&(x, y, _)| {
+            if x >= w || y >= h {
+                return format!("({},{})=oob", x, y);
+            }
+            let px = screen.get_pixel(x, y);
+            format!("({},{})=#{:02X}{:02X}{:02X}", x, y, px[0], px[1], px[2])
+        })
+        .collect();
+    parts.join(" ")
+}
+
+/// Find all `cc_gold_menu.png` rows inside `roi.builder_menu_gold_rect`, sorted ascending by `y` (topmost first).
+pub fn detect_capital_builder_menu_gold_rows(
+    screen: &Image,
+    roi: &CapitalRoiConfig,
+) -> Vec<Match> {
+    let path = Path::new(CAPITAL_CC_GOLD_MENU_TEMPLATE);
+    if !xbemod_vision::assets::exists(path) {
+        return Vec::new();
+    }
+    let Ok(tmpl) = Template::load(path) else {
+        return Vec::new();
+    };
+    let matcher = TemplateMatcher {
+        min_confidence: CAPITAL_CC_GOLD_MENU_MIN_CONF,
+        ..Default::default()
+    };
+    let mut hits = matcher.find_all_region(screen, &tmpl, rect_bounds(roi.builder_menu_gold_rect));
+    hits.sort_by_key(|m| m.y);
+    hits
+}
+
+/// Reference pixels verifying the Capital Upgrade Window is open (tol=25).
+pub const CAPITAL_UPGRADE_WINDOW_PIXELS: [(u32, u32, [u8; 3]); 2] = [
+    (950, 77, [0xDF, 0x21, 0x25]),  // #DF2125
+    (143, 660, [0xA7, 0x0C, 0xD3]), // #A70CD3
+];
+
+/// Detect `capital/auto_upgrade/upgrade_button.png` inside `roi.upgrade_btn_rect` on a Capital district map.
+pub fn detect_capital_upgrade_btn(
+    screen: &Image,
+    roi: &CapitalRoiConfig,
+) -> (Option<Match>, Option<Match>) {
+    detect_template_in_roi(
+        screen,
+        CAPITAL_UPGRADE_BTN_TEMPLATE,
+        roi.upgrade_btn_rect,
+        roi.button_min_confidence,
+    )
+}
+
+/// Check if the Capital Upgrade Window is open using the 2 reference pixels (`tol=25`).
+pub fn is_capital_upgrade_window(screen: &Image) -> bool {
+    const TOL: i32 = 25;
+    let (w, h) = (screen.width(), screen.height());
+    CAPITAL_UPGRADE_WINDOW_PIXELS.iter().all(|&(x, y, [er, eg, eb])| {
+        if x >= w || y >= h {
+            return false;
+        }
+        let px = screen.get_pixel(x, y);
+        (px[0] as i32 - er as i32).abs() <= TOL
+            && (px[1] as i32 - eg as i32).abs() <= TOL
+            && (px[2] as i32 - eb as i32).abs() <= TOL
+    })
+}
+
+/// Format raw hex RGB values of `CAPITAL_UPGRADE_WINDOW_PIXELS` for diagnostic logging.
+pub fn probe_capital_upgrade_window_pixels(screen: &Image) -> String {
+    let (w, h) = (screen.width(), screen.height());
+    let parts: Vec<String> = CAPITAL_UPGRADE_WINDOW_PIXELS
+        .iter()
+        .map(|&(x, y, _)| {
+            if x >= w || y >= h {
+                return format!("({},{})=oob", x, y);
+            }
+            let px = screen.get_pixel(x, y);
+            format!("({},{})=#{:02X}{:02X}{:02X}", x, y, px[0], px[1], px[2])
+        })
+        .collect();
+    parts.join(" ")
+}
+
+/// Detect `capital/auto_upgrade/cc_gold_upgrade.png` inside `roi.upgrade_window_contribute_rect`.
+pub fn detect_capital_contribute_btn(
+    screen: &Image,
+    roi: &CapitalRoiConfig,
+) -> (Option<Match>, Option<Match>) {
+    detect_template_in_roi(
+        screen,
+        CAPITAL_CC_GOLD_UPGRADE_TEMPLATE,
+        roi.upgrade_window_contribute_rect,
+        roi.button_min_confidence,
+    )
+}
+
+/// Summary returned by `run_capital_auto_upgrade`.
+#[derive(Debug, Clone, Default)]
+pub struct CapitalContributeOutcome {
+    pub contributions: u32,
+    pub start_gold: Option<u64>,
+    pub end_gold: Option<u64>,
+    pub returned_home: bool,
+    pub reason: String,
+}
+
+/// Maximum number of contribute iterations per visit to prevent infinite loops.
+pub const MAX_CAPITAL_CONTRIBUTE_LOOPS: u32 = 10;
+
+/// Return from a Capital District map (`UNKNOWN` screen) back to `ClanCapital` Map
+/// by tapping `return_to_capital.png`.
+pub async fn return_from_district_to_capital(bot: &mut Bot, timeout: Duration) -> Result<bool> {
+    let roi = CapitalRoiConfig::default();
+    let analyzer = ColorAnalyzer::new();
+
+    for attempt in 1..=MAX_RETURN_ATTEMPTS {
+        crate::control::check_control().await?;
+        let screen = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+        if !crate::screen::is_main_screen(&analyzer, &screen, &bot.screen_cfg)
+            && is_clan_capital(&analyzer, &screen, &bot.screen_cfg)
+        {
+            return Ok(true);
+        }
+
+        if let Some(m) = detect_return_to_capital(&screen, &roi) {
+            let (cx, cy) = m.center();
+            tracing::info!(
+                "Capital Contribute: return_to_capital.png ditemukan di ({},{}) conf={:.2} -> tap",
+                cx,
+                cy,
+                m.confidence
+            );
+            tap_rect_random(&*bot.emulator, (m.x, m.y, m.w, m.h)).await?;
+        } else {
+            tracing::info!(
+                "Capital Contribute: District->Capital attempt {}/{} return_to_capital.png miss, fallback rect {:?}",
+                attempt,
+                MAX_RETURN_ATTEMPTS,
+                roi.return_home_fallback_rect
+            );
+            tap_rect_random(&*bot.emulator, roi.return_home_fallback_rect).await?;
+        }
+
+        crate::control::sleep_control(Duration::from_millis(1200)).await?;
+        if wait_for_clan_capital(bot, timeout.min(Duration::from_secs(8)))
+            .await?
+            .is_some()
+        {
+            tracing::info!(
+                "Capital Contribute: berhasil kembali ke ClanCapital (attempt {}/{})",
+                attempt,
+                MAX_RETURN_ATTEMPTS
+            );
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
+
+/// Production routine: switch to Capital Map -> loop contributing Capital Gold to the topmost
+/// `Upgrades in progress` row while `cc_gold >= min_cc_gold` (and `> 0`) -> return to Home Village.
+pub async fn run_capital_auto_upgrade(
+    bot: &mut Bot,
+    min_cc_gold: u64,
+) -> Result<CapitalContributeOutcome> {
+    let roi = CapitalRoiConfig::default();
+    let analyzer = ColorAnalyzer::new();
+    let mut out = CapitalContributeOutcome::default();
+    ensure_capital_ocr_fonts(bot);
+
+    if !switch_to_capital_map(bot, Duration::from_secs(20)).await? {
+        out.reason = "switch_to_capital_failed".to_string();
+        tracing::warn!("Capital Contribute: gagal masuk ke ClanCapital Map");
+        return Ok(out);
+    }
+
+    for iter in 1..=MAX_CAPITAL_CONTRIBUTE_LOOPS {
+        crate::control::check_control().await?;
+        let screen = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+        let report = {
+            let ocr = bot.auto_upgrade_ocr.borrow();
+            read_capital_report(&screen, &ocr, &roi, None)
+        };
+        bot.record_capital_hud(&report);
+        if let Some(g) = report.cc_gold.value {
+            bot.last_cc_gold = Some(g);
+            if out.start_gold.is_none() {
+                out.start_gold = Some(g);
+            }
+            out.end_gold = Some(g);
+        }
+
+        let Some(gold) = report.cc_gold.value else {
+            tracing::warn!(
+                "Capital Contribute (iter {}): gagal baca cc_gold OCR [w={:?} r={:?} oc={:.2}] -> stop",
+                iter,
+                report.cc_gold.white_text,
+                report.cc_gold.raw_text,
+                report.cc_gold.confidence
+            );
+            out.reason = "gold_ocr_none".to_string();
+            break;
+        };
+
+        if gold == 0 || gold < min_cc_gold {
+            tracing::info!(
+                "Capital Contribute (iter {}): cc_gold={} < min={} (atau 0) -> selesai",
+                iter,
+                gold,
+                min_cc_gold
+            );
+            out.reason = if out.contributions > 0 {
+                "done_below_min".to_string()
+            } else {
+                "below_min_gold".to_string()
+            };
+            break;
+        }
+
+        let (b_hit, b_near) = detect_capital_builder_btn(&screen, &roi);
+        let Some(b_m) = b_hit else {
+            tracing::warn!(
+                "Capital Contribute (iter {}): builder.png tidak ditemukan di {:?} (near={:?})",
+                iter,
+                roi.builder_btn_rect,
+                b_near.map(|n| (n.x, n.y, n.confidence))
+            );
+            out.reason = "builder_btn_not_found".to_string();
+            break;
+        };
+        tap_rect_random(&*bot.emulator, (b_m.x, b_m.y, b_m.w, b_m.h)).await?;
+
+        let menu_deadline = Instant::now() + Duration::from_secs(3);
+        let (menu_open, menu_screen) = loop {
+            crate::control::check_control().await?;
+            crate::control::sleep_control(Duration::from_millis(250)).await?;
+            let img = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+            if is_capital_builder_menu_open(&img) {
+                break (true, img);
+            }
+            if Instant::now() >= menu_deadline {
+                break (false, img);
+            }
+        };
+        if !menu_open {
+            tracing::warn!(
+                "Capital Contribute (iter {}): Capital Builder Menu gagal terbuka [{}]",
+                iter,
+                probe_capital_builder_menu_pixels(&menu_screen)
+            );
+            out.reason = "builder_menu_not_open".to_string();
+            break;
+        }
+
+        let rows = detect_capital_builder_menu_gold_rows(&menu_screen, &roi);
+        let Some(top) = rows.first() else {
+            tracing::info!(
+                "Capital Contribute (iter {}): tidak ada baris cc_gold_menu.png di {:?} -> tap builder.png untuk tutup menu",
+                iter,
+                roi.builder_menu_gold_rect
+            );
+            tap_rect_random(&*bot.emulator, (b_m.x, b_m.y, b_m.w, b_m.h)).await?;
+            crate::control::sleep_control(Duration::from_millis(400)).await?;
+            out.reason = "no_upgrade_rows".to_string();
+            break;
+        };
+        let top_click = ((top.x - 60).max(0), (top.y - 4).max(0), 70u32, 18u32);
+        tracing::info!(
+            "Capital Contribute (iter {}): cc_gold={} rows={} -> tap baris #1 rect {:?}",
+            iter,
+            gold,
+            rows.len(),
+            top_click
+        );
+        tap_rect_random(&*bot.emulator, top_click).await?;
+
+        // Wait for cloud transition before polling LeftChatPopup / upgrade_button.png.
+        crate::control::sleep_control(Duration::from_secs(3)).await?;
+        let mut upg_deadline = Instant::now() + Duration::from_secs(5);
+        let (upg_hit, upg_near) = loop {
+            crate::control::check_control().await?;
+            crate::control::sleep_control(Duration::from_millis(300)).await?;
+            let img = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+            if crate::screen::is_left_chat_popup(&analyzer, &img, &bot.screen_cfg) {
+                tracing::info!("Capital Contribute: LeftChatPopup -> dismiss");
+                tap_rect_random(&*bot.emulator, bot.screen_cfg.left_chat_popup_close).await?;
+                crate::control::sleep_control(Duration::from_millis(500)).await?;
+                upg_deadline = Instant::now() + Duration::from_secs(5);
+                continue;
+            }
+            if crate::screen::is_left_chat_popup_gatcha(&analyzer, &img, &bot.screen_cfg) {
+                tracing::info!("Capital Contribute: LeftChatPopupGatcha -> dismiss");
+                tap_rect_random(&*bot.emulator, bot.screen_cfg.left_chat_popup_gatcha_close).await?;
+                crate::control::sleep_control(Duration::from_millis(500)).await?;
+                upg_deadline = Instant::now() + Duration::from_secs(5);
+                continue;
+            }
+            let (h, n) = detect_capital_upgrade_btn(&img, &roi);
+            if h.is_some() || Instant::now() >= upg_deadline {
+                break (h, n);
+            }
+        };
+
+        let Some(u_m) = upg_hit else {
+            tracing::warn!(
+                "Capital Contribute (iter {}): upgrade_button.png miss di {:?} (near={:?})",
+                iter,
+                roi.upgrade_btn_rect,
+                upg_near.map(|n| (n.x, n.y, n.confidence))
+            );
+            out.reason = "upgrade_btn_not_found".to_string();
+            break;
+        };
+
+        tap_rect_random(&*bot.emulator, (u_m.x, u_m.y, u_m.w, u_m.h)).await?;
+        crate::control::sleep_control(Duration::from_secs(1)).await?;
+        let win_img = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+        let win_open = is_capital_upgrade_window(&win_img);
+        let (c_hit, c_near) = detect_capital_contribute_btn(&win_img, &roi);
+        if !win_open || c_hit.is_none() {
+            tracing::warn!(
+                "Capital Contribute (iter {}): win_open={} px=[{}] contrib_miss={:?}",
+                iter,
+                win_open,
+                probe_capital_upgrade_window_pixels(&win_img),
+                c_near.map(|n| (n.x, n.y, n.confidence))
+            );
+            out.reason = "upgrade_window_or_contrib_miss".to_string();
+            break;
+        }
+
+        tap_rect_random(&*bot.emulator, roi.upgrade_window_contribute_rect).await?;
+        out.contributions += 1;
+        // Wait 3s for UpgradeWindow to auto-close and cc_gold count-down animation (~2.5s) to settle.
+        crate::control::sleep_control(Duration::from_secs(3)).await?;
+        let post_img = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+        let post_report = {
+            let ocr = bot.auto_upgrade_ocr.borrow();
+            read_capital_report(&post_img, &ocr, &roi, None)
+        };
+        bot.record_capital_hud(&post_report);
+        if let Some(pg) = post_report.cc_gold.value {
+            bot.last_cc_gold = Some(pg);
+            out.end_gold = Some(pg);
+        }
+        tracing::info!(
+            "Capital Contribute (iter {}): contributed #{}, post cc_gold={:?} [w={:?} oc={:.2}]",
+            iter,
+            out.contributions,
+            post_report.cc_gold.value,
+            post_report.cc_gold.white_text,
+            post_report.cc_gold.confidence
+        );
+
+        let should_continue = post_report
+            .cc_gold
+            .value
+            .is_some_and(|pg| pg > 0 && pg >= min_cc_gold);
+        if !should_continue {
+            out.reason = if post_report.cc_gold.value.is_some() {
+                "done_below_min".to_string()
+            } else {
+                "post_gold_ocr_none".to_string()
+            };
+            break;
+        }
+
+        if iter == MAX_CAPITAL_CONTRIBUTE_LOOPS {
+            out.reason = "max_loops_reached".to_string();
+            break;
+        }
+
+        if !return_from_district_to_capital(bot, Duration::from_secs(10)).await? {
+            out.reason = "return_to_capital_failed".to_string();
+            break;
+        }
+    }
+
+    // Ensure we return to ClanCapital Map first if still on a district map, then back to Main Village.
+    let check_img = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+    let on_capital = !crate::screen::is_main_screen(&analyzer, &check_img, &bot.screen_cfg)
+        && is_clan_capital(&analyzer, &check_img, &bot.screen_cfg);
+    if !on_capital && !crate::screen::is_main_screen(&analyzer, &check_img, &bot.screen_cfg) {
+        let _ = return_from_district_to_capital(bot, Duration::from_secs(10)).await?;
+    }
+    out.returned_home = switch_to_normal_village(bot, Duration::from_secs(20)).await?;
+    tracing::info!(
+        "Capital Contribute selesai: count={} gold={:?}->{:?} returned_home={} reason={}",
+        out.contributions,
+        out.start_gold,
+        out.end_gold,
+        out.returned_home,
+        out.reason
+    );
+    Ok(out)
+}
+
 /// Outcome of entering a Capital District up to the `AttackNow` window (and optionally clicking `attack_2`).
 #[derive(Debug, Clone)]
 pub struct PreAttackEntryResult {

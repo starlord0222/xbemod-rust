@@ -95,6 +95,14 @@ pub struct CapitalRoiConfig {
     pub airship_initial_wait_ms: u64,
     /// Polling timeout (ms) after initial wait for `ScreenStep::ClanCapital`.
     pub airship_poll_timeout_ms: u64,
+    /// ROI `(x, y, w, h)` on `ClanCapital` Map for `capital/auto_upgrade/builder.png`.
+    pub builder_btn_rect: Rect,
+    /// ROI `(x, y, w, h)` inside the opened Capital Builder Menu for `cc_gold_menu.png`.
+    pub builder_menu_gold_rect: Rect,
+    /// ROI `(x, y, w, h)` on the Capital district map for `upgrade_button.png`.
+    pub upgrade_btn_rect: Rect,
+    /// ROI `(x, y, w, h)` inside the Capital Upgrade Window for `cc_gold_upgrade.png` (and random tap rect).
+    pub upgrade_window_contribute_rect: Rect,
 }
 
 impl Default for CapitalRoiConfig {
@@ -134,6 +142,10 @@ impl Default for CapitalRoiConfig {
             camera_pan_dy: -220,
             airship_initial_wait_ms: 2000,
             airship_poll_timeout_ms: 4000,
+            builder_btn_rect: (360, 5, 300, 65),
+            builder_menu_gold_rect: (600, 140, 170, 270),
+            upgrade_btn_rect: (340, 630, 400, 80),
+            upgrade_window_contribute_rect: (770, 630, 175, 60),
         }
     }
 }
@@ -157,5 +169,9 @@ mod tests {
         assert_eq!(cfg.super_miner_rect, (85, 265, 820, 80));
         assert_eq!(cfg.attack_2_rect, (830, 405, 145, 45));
         assert!(cfg.camera_pan_dy < 0);
+        assert_eq!(cfg.builder_btn_rect, (360, 5, 300, 65));
+        assert_eq!(cfg.builder_menu_gold_rect, (600, 140, 170, 270));
+        assert_eq!(cfg.upgrade_btn_rect, (340, 630, 400, 80));
+        assert_eq!(cfg.upgrade_window_contribute_rect, (770, 630, 175, 60));
     }
 }

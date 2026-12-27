@@ -120,6 +120,7 @@ pub struct BotTelemetry {
     pub accounts: Vec<AccountRuntimeSnapshot>,
     pub account_cc_positions: std::collections::BTreeMap<u32, (f32, f32)>,
     pub account_super_troop_boosts: std::collections::BTreeMap<u32, std::collections::BTreeMap<String, u64>>,
+    pub account_cc_golds: std::collections::BTreeMap<u32, u64>,
 }
 
 /// The main bot struct tying together profile, vision, emulator, and scheduler.
@@ -379,21 +380,33 @@ impl Bot {
             config.general.emulator.clone(),
             config.general.instance.clone(),
         );
+        let initial_slot = if switch_accounts.is_empty() {
+            pending_start_account.unwrap_or(1)
+        } else {
+            switch_accounts.get(initial_cursor).copied().unwrap_or(1)
+        };
+        let initial_cc_gold = config.general.account_cc_gold(initial_slot);
         let account_snapshots = {
             let mut map = std::collections::BTreeMap::new();
             if switch_accounts.is_empty() {
                 let s = pending_start_account.unwrap_or(1);
-                map.insert(s, AccountRuntimeSnapshot {
+                let mut snap = AccountRuntimeSnapshot {
                     slot: s,
                     town_hall_level: config.general.account_th(s),
                     ..Default::default()
-                });
+                };
+                snap.capital.cc_gold = config.general.account_cc_gold(s);
+                map.insert(s, snap);
             } else {
                 for &s in &switch_accounts {
-                    map.entry(s).or_insert_with(|| AccountRuntimeSnapshot {
-                        slot: s,
-                        town_hall_level: config.general.account_th(s),
-                        ..Default::default()
+                    map.entry(s).or_insert_with(|| {
+                        let mut snap = AccountRuntimeSnapshot {
+                            slot: s,
+                            town_hall_level: config.general.account_th(s),
+                            ..Default::default()
+                        };
+                        snap.capital.cc_gold = config.general.account_cc_gold(s);
+                        snap
                     });
                 }
             }
@@ -457,7 +470,7 @@ impl Bot {
             upgrade_interval,
             village_diamond: None,
             has_dark_storage: None,
-            last_cc_gold: None,
+            last_cc_gold: initial_cc_gold,
             last_cc_gold_max: None,
             main_wall_cache: None,
             bb_wall_cache: None,
@@ -815,6 +828,20 @@ impl Bot {
         }
     }
 
+    pub(crate) fn record_cc_gold(&mut self, gold: u64) {
+        self.last_cc_gold = Some(gold);
+        let slot = self.current_snapshot_slot();
+        self.config.general.set_account_cc_gold(slot, Some(gold));
+        let now = Self::epoch_now_secs();
+        self.update_account_snapshot(slot, |snap| {
+            snap.capital.cc_gold = Some(gold);
+            snap.last_seen_epoch_secs = Some(now);
+        });
+        if let Ok(mut t) = self.telemetry.lock() {
+            t.account_cc_golds.insert(slot, gold);
+        }
+    }
+
     pub(crate) fn record_capital_hud(&mut self, report: &crate::capital::CapitalReport) {
         let slot = self.current_snapshot_slot();
         let now = Self::epoch_now_secs();
@@ -824,10 +851,10 @@ impl Bot {
         if gold.is_none() && medal.is_none() && trophy.is_none() {
             return;
         }
+        if let Some(v) = gold {
+            self.record_cc_gold(v);
+        }
         self.update_account_snapshot(slot, |snap| {
-            if let Some(v) = gold {
-                snap.capital.cc_gold = Some(v);
-            }
             if let Some(v) = medal {
                 snap.capital.cc_medal = Some(v);
             }
@@ -1531,24 +1558,74 @@ impl Bot {
     }
 
     async fn collect_clan_capital_gold(&mut self) -> Result<()> {
-        if !self.config.village.clan_capital_gold {
+        if !self.config.village.clan_capital_gold && !self.config.village.clan_capital_contribute {
             return Ok(());
         }
         let now = Instant::now();
         if !is_cooldown_due(self.last_clan_capital_check, self.collect_interval, now) {
             return Ok(());
         }
-        self.set_telemetry_step(xbemod_common::tr("step.cc_forge_gold"));
-        match crate::village::clan_capital::collect_clan_capital_gold(self).await {
-            Ok(true) => {
-                tracing::info!("Clan Capital Gold: berhasil diklaim.");
-            }
-            Ok(false) => {}
-            Err(e) => {
-                tracing::warn!("Clan Capital Gold gagal: {e:#}");
+        if self.config.village.clan_capital_gold {
+            self.set_telemetry_step(xbemod_common::tr("step.cc_forge_gold"));
+            match crate::village::clan_capital::collect_clan_capital_gold(self).await {
+                Ok(true) => {
+                    tracing::info!("Clan Capital Gold: berhasil diklaim.");
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    tracing::warn!("Clan Capital Gold gagal: {e:#}");
+                }
             }
         }
+        self.maybe_contribute_capital_gold().await?;
         self.last_clan_capital_check = Some(Instant::now());
+        Ok(())
+    }
+
+    async fn maybe_contribute_capital_gold(&mut self) -> Result<()> {
+        if !self.config.village.clan_capital_contribute {
+            return Ok(());
+        }
+        let min_gold = self.config.village.min_cc_gold_to_upgrade;
+        match self.last_cc_gold {
+            Some(g) if g == 0 || g < min_gold => {
+                tracing::info!(
+                    "Capital Contribute: skip (last_cc_gold={} < min={})",
+                    g,
+                    min_gold
+                );
+                return Ok(());
+            }
+            None => {
+                tracing::info!(
+                    "Capital Contribute: skip (last_cc_gold=None; menunggu pembacaan Forge/Raid)"
+                );
+                return Ok(());
+            }
+            Some(g) => {
+                tracing::info!(
+                    "Capital Contribute: last_cc_gold={} >= min={} -> masuk Capital Map",
+                    g,
+                    min_gold
+                );
+            }
+        }
+        self.set_telemetry_step(xbemod_common::tr("step.cc_contribute"));
+        match crate::capital::run_capital_auto_upgrade(self, min_gold).await {
+            Ok(res) => {
+                tracing::info!(
+                    "Capital Contribute: count={} gold={:?}->{:?} returned_home={} reason={}",
+                    res.contributions,
+                    res.start_gold,
+                    res.end_gold,
+                    res.returned_home,
+                    res.reason
+                );
+            }
+            Err(e) => {
+                tracing::warn!("Capital Contribute gagal: {e:#}");
+            }
+        }
         Ok(())
     }
 
@@ -1974,7 +2051,9 @@ impl Bot {
         }
         self.notifier.update_account(Some(self.config.general.account_label(next_account)));
         self.sync_account_th_to_runtime(next_state.detected_th_level);
-        self.last_cc_gold = next_state.last_cc_gold;
+        self.last_cc_gold = next_state
+            .last_cc_gold
+            .or_else(|| self.config.general.account_cc_gold(next_account));
         self.last_cc_gold_max = next_state.last_cc_gold_max;
         self.main_wall_cache = next_state.main_wall_cache;
         self.bb_wall_cache = next_state.bb_wall_cache;

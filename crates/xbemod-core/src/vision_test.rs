@@ -5196,3 +5196,450 @@ pub async fn test_lab_potion(bot: &mut crate::Bot, dry_run: bool) -> Result<Stri
     let used = res?;
     Ok(format!("lab_potion [{}]: active_bar=true over_1d={} d_conf={:?} used={}{}", mode, over_1d, d_conf, used, ov_note))
 }
+
+/// Vision Tester (steps 2 & 3 of Capital Auto-Upgrade):
+/// Read `CapitalReport` (cc_gold) and scan `capital/auto_upgrade/builder.png` in `(360, 5, 300, 65)`.
+/// Dry-run: overlay only (no tap). Live: tap matched button, wait 800ms, save `capital_builder_menu_after.png`.
+pub async fn test_capital_open_builder_menu(bot: &mut crate::Bot, dry_run: bool) -> Result<String> {
+    let roi = crate::capital::roi::CapitalRoiConfig::default();
+    crate::capital::ensure_capital_ocr_fonts(bot);
+
+    if !bot.screenshot_path.as_os_str().is_empty() {
+        bot.emulator.take_screenshot(&bot.screenshot_path).await?;
+    }
+    let screen = bot.capture.capture(None).await?;
+    let dbg_dir = xbemod_common::logs_path("capital_crops");
+    let _ = std::fs::create_dir_all(&dbg_dir);
+    let _ = screen.save(dbg_dir.join("capital_builder_menu_raw.png"));
+
+    let analyzer = xbemod_vision::ColorAnalyzer::new();
+    let is_cc = !crate::screen::is_main_screen(&analyzer, &screen, &bot.screen_cfg)
+        && crate::screen::is_clan_capital(&analyzer, &screen, &bot.screen_cfg);
+
+    let report = {
+        let ocr = bot.auto_upgrade_ocr.borrow();
+        crate::capital::read_capital_report(&screen, &ocr, &roi, Some(&dbg_dir))
+    };
+
+    let tmpl_path = std::path::Path::new(crate::capital::CAPITAL_BUILDER_BTN_TEMPLATE);
+    let tmpl_exists = xbemod_vision::assets::exists(tmpl_path);
+    let (hit, near) = crate::capital::detect_capital_builder_btn(&screen, &roi);
+
+    let mut overlay = screen.clone();
+    draw_rect_bounds(
+        &mut overlay,
+        crate::helpers::image_search::rect_bounds(roi.report_gold_rect),
+        (183, 25, 224, 255),
+        2,
+    );
+    draw_rect_bounds(
+        &mut overlay,
+        crate::helpers::image_search::rect_bounds(roi.builder_btn_rect),
+        (0, 220, 255, 255),
+        2,
+    );
+    if let Some(m) = hit.as_ref() {
+        draw_rect_bounds(
+            &mut overlay,
+            crate::helpers::image_search::rect_bounds((m.x, m.y, m.w, m.h)),
+            (0, 255, 120, 255),
+            2,
+        );
+    } else if let Some(m) = near.as_ref() {
+        draw_rect_bounds(
+            &mut overlay,
+            crate::helpers::image_search::rect_bounds((m.x, m.y, m.w, m.h)),
+            (255, 140, 0, 255),
+            2,
+        );
+    }
+    let ov_saved = overlay
+        .save(dbg_dir.join("capital_builder_menu_overlay.png"))
+        .is_ok();
+
+    let mode = if dry_run { "DRY-RUN" } else { "LIVE" };
+    let builder_desc = if let Some(m) = hit.as_ref() {
+        let cx = m.x + (m.w as i32) / 2;
+        let cy = m.y + (m.h as i32) / 2;
+        format!(
+            "MATCH xy=({},{}) size={}x{} center=({},{}) conf={:.3} scale={:.2}",
+            m.x, m.y, m.w, m.h, cx, cy, m.confidence, m.scale
+        )
+    } else if let Some(m) = near.as_ref() {
+        let cx = m.x + (m.w as i32) / 2;
+        let cy = m.y + (m.h as i32) / 2;
+        format!(
+            "NEAR_MISS xy=({},{}) size={}x{} center=({},{}) conf={:.3} scale={:.2} (< {:.2})",
+            m.x, m.y, m.w, m.h, cx, cy, m.confidence, m.scale, roi.button_min_confidence
+        )
+    } else {
+        "NONE".to_string()
+    };
+
+    tracing::info!(
+        "VisionTester [Capital Builder Menu {}]: ClanCapital={} gold={:?} [w={:?} r={:?} oc={:.2}] tmpl_exists={} roi={:?} builder={} overlay={}",
+        mode,
+        is_cc,
+        report.cc_gold.value,
+        report.cc_gold.white_text,
+        report.cc_gold.raw_text,
+        report.cc_gold.confidence,
+        tmpl_exists,
+        roi.builder_btn_rect,
+        builder_desc,
+        ov_saved
+    );
+
+    let mut tap_note = String::new();
+    if let Some(m) = hit.as_ref() {
+        if !dry_run {
+            let rect = (m.x, m.y, m.w, m.h);
+            crate::helpers::click::tap_rect_random(&*bot.emulator, rect).await?;
+            tracing::info!(
+                "VisionTester [Capital Builder Menu LIVE]: tapped builder rect={:?}, polling menu open (max 3s)...",
+                rect
+            );
+
+            // Step 4a: poll until Upgrades in progress popup opens.
+            let menu_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            let (menu_open, menu_screen) = loop {
+                crate::control::check_control().await?;
+                crate::control::sleep_control(std::time::Duration::from_millis(250)).await?;
+                if !bot.screenshot_path.as_os_str().is_empty() {
+                    bot.emulator.take_screenshot(&bot.screenshot_path).await?;
+                }
+                let img = bot.capture.capture(None).await?;
+                if crate::capital::is_capital_builder_menu_open(&img) {
+                    break (true, img);
+                }
+                if std::time::Instant::now() >= menu_deadline {
+                    break (false, img);
+                }
+            };
+            let _ = menu_screen.save(dbg_dir.join("capital_builder_menu_after.png"));
+            let px_diag = crate::capital::probe_capital_builder_menu_pixels(&menu_screen);
+
+            // Step 4b: scan all cc_gold_menu.png rows sorted ascending by y.
+            let gold_tmpl_exists = xbemod_vision::assets::exists(std::path::Path::new(
+                crate::capital::CAPITAL_CC_GOLD_MENU_TEMPLATE,
+            ));
+            let rows = crate::capital::detect_capital_builder_menu_gold_rows(&menu_screen, &roi);
+            let rows_desc: Vec<String> = rows
+                .iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    format!(
+                        "#{}({},{},c={:.3})",
+                        i + 1,
+                        r.x + (r.w as i32) / 2,
+                        r.y + (r.h as i32) / 2,
+                        r.confidence
+                    )
+                })
+                .collect();
+
+            let mut list_ov = menu_screen.clone();
+            draw_rect_bounds(
+                &mut list_ov,
+                crate::helpers::image_search::rect_bounds(roi.builder_menu_gold_rect),
+                (0, 220, 255, 255),
+                2,
+            );
+            for (i, r) in rows.iter().enumerate() {
+                let col = if i == 0 {
+                    (0, 255, 120, 255)
+                } else {
+                    (255, 215, 0, 255)
+                };
+                draw_rect_bounds(
+                    &mut list_ov,
+                    crate::helpers::image_search::rect_bounds((r.x, r.y, r.w, r.h)),
+                    col,
+                    2,
+                );
+            }
+            let top_click_rect = rows
+                .first()
+                .map(|top| ((top.x - 60).max(0), (top.y - 4).max(0), 70u32, 18u32));
+            if let Some(cr) = top_click_rect {
+                draw_rect_bounds(
+                    &mut list_ov,
+                    crate::helpers::image_search::rect_bounds(cr),
+                    (255, 0, 255, 255),
+                    2,
+                );
+            }
+            let list_ov_saved = list_ov
+                .save(dbg_dir.join("capital_builder_menu_list_overlay.png"))
+                .is_ok();
+
+            tracing::info!(
+                "VisionTester [Capital Builder Menu LIVE]: menu_open={} px=[{}] gold_tmpl={} rows={} [{}] top_click={:?} list_ov={}",
+                menu_open,
+                px_diag,
+                gold_tmpl_exists,
+                rows.len(),
+                rows_desc.join(", "),
+                top_click_rect,
+                list_ov_saved
+            );
+
+            if !menu_open {
+                tap_note = format!(" | menu_open=false px=[{}]", px_diag);
+            } else if let Some(cr) = top_click_rect {
+                // Step 5: tap topmost row, wait 3s for clouds, dismiss LeftChatPopup/Gatcha if shown, poll upgrade_button.png.
+                crate::helpers::click::tap_rect_random(&*bot.emulator, cr).await?;
+                crate::control::sleep_control(std::time::Duration::from_secs(3)).await?;
+                let mut upg_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                let mut chat_dismissed = 0u32;
+
+                let (upg_hit, upg_near, last_img) = loop {
+                    crate::control::check_control().await?;
+                    crate::control::sleep_control(std::time::Duration::from_millis(300)).await?;
+                    if !bot.screenshot_path.as_os_str().is_empty() {
+                        bot.emulator.take_screenshot(&bot.screenshot_path).await?;
+                    }
+                    let img = bot.capture.capture(None).await?;
+
+                    if crate::screen::is_left_chat_popup(&analyzer, &img, &bot.screen_cfg) {
+                        chat_dismissed += 1;
+                        tracing::info!(
+                            "VisionTester [Capital Builder Menu LIVE]: LeftChatPopup terdeteksi -> dismiss rect {:?}",
+                            bot.screen_cfg.left_chat_popup_close
+                        );
+                        crate::helpers::click::tap_rect_random(
+                            &*bot.emulator,
+                            bot.screen_cfg.left_chat_popup_close,
+                        )
+                        .await?;
+                        crate::control::sleep_control(std::time::Duration::from_millis(500)).await?;
+                        upg_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                        continue;
+                    }
+                    if crate::screen::is_left_chat_popup_gatcha(&analyzer, &img, &bot.screen_cfg) {
+                        chat_dismissed += 1;
+                        tracing::info!(
+                            "VisionTester [Capital Builder Menu LIVE]: LeftChatPopupGatcha terdeteksi -> dismiss rect {:?}",
+                            bot.screen_cfg.left_chat_popup_gatcha_close
+                        );
+                        crate::helpers::click::tap_rect_random(
+                            &*bot.emulator,
+                            bot.screen_cfg.left_chat_popup_gatcha_close,
+                        )
+                        .await?;
+                        crate::control::sleep_control(std::time::Duration::from_millis(500)).await?;
+                        upg_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                        continue;
+                    }
+
+                    let (h, n) = crate::capital::detect_capital_upgrade_btn(&img, &roi);
+                    if h.is_some() || std::time::Instant::now() >= upg_deadline {
+                        break (h, n, img);
+                    }
+                };
+
+                let upg_tmpl_exists = xbemod_vision::assets::exists(std::path::Path::new(
+                    crate::capital::CAPITAL_UPGRADE_BTN_TEMPLATE,
+                ));
+                let _ = last_img.save(dbg_dir.join("capital_upgrade_btn_raw.png"));
+                let mut upg_ov = last_img.clone();
+                draw_rect_bounds(
+                    &mut upg_ov,
+                    crate::helpers::image_search::rect_bounds(roi.upgrade_btn_rect),
+                    (0, 220, 255, 255),
+                    2,
+                );
+                let upg_desc = if let Some(u) = upg_hit.as_ref() {
+                    draw_rect_bounds(
+                        &mut upg_ov,
+                        crate::helpers::image_search::rect_bounds((u.x, u.y, u.w, u.h)),
+                        (0, 255, 120, 255),
+                        2,
+                    );
+                    format!(
+                        "MATCH xy=({},{}) size={}x{} center=({},{}) conf={:.3} scale={:.2}",
+                        u.x,
+                        u.y,
+                        u.w,
+                        u.h,
+                        u.x + (u.w as i32) / 2,
+                        u.y + (u.h as i32) / 2,
+                        u.confidence,
+                        u.scale
+                    )
+                } else if let Some(u) = upg_near.as_ref() {
+                    draw_rect_bounds(
+                        &mut upg_ov,
+                        crate::helpers::image_search::rect_bounds((u.x, u.y, u.w, u.h)),
+                        (255, 140, 0, 255),
+                        2,
+                    );
+                    format!(
+                        "NEAR_MISS xy=({},{}) size={}x{} center=({},{}) conf={:.3} scale={:.2} (< {:.2})",
+                        u.x,
+                        u.y,
+                        u.w,
+                        u.h,
+                        u.x + (u.w as i32) / 2,
+                        u.y + (u.h as i32) / 2,
+                        u.confidence,
+                        u.scale,
+                        roi.button_min_confidence
+                    )
+                } else {
+                    "NONE".to_string()
+                };
+                let upg_ov_saved = upg_ov
+                    .save(dbg_dir.join("capital_upgrade_btn_overlay.png"))
+                    .is_ok();
+
+                tracing::info!(
+                    "VisionTester [Capital Builder Menu LIVE]: chat_dismissed={} upg_tmpl={} roi={:?} upgrade_btn={} ov={}",
+                    chat_dismissed,
+                    upg_tmpl_exists,
+                    roi.upgrade_btn_rect,
+                    upg_desc,
+                    upg_ov_saved
+                );
+
+                let mut step6_note = String::new();
+                if let Some(u) = upg_hit.as_ref() {
+                    // Step 6: tap upgrade_button -> delay 1s -> verify upgrade window -> scan cc_gold_upgrade -> tap random ROI.
+                    let upg_rect = (u.x, u.y, u.w, u.h);
+                    crate::helpers::click::tap_rect_random(&*bot.emulator, upg_rect).await?;
+                    crate::control::sleep_control(std::time::Duration::from_secs(1)).await?;
+                    if !bot.screenshot_path.as_os_str().is_empty() {
+                        bot.emulator.take_screenshot(&bot.screenshot_path).await?;
+                    }
+                    let win_img = bot.capture.capture(None).await?;
+                    let win_open = crate::capital::is_capital_upgrade_window(&win_img);
+                    let win_px = crate::capital::probe_capital_upgrade_window_pixels(&win_img);
+                    let contrib_tmpl_exists = xbemod_vision::assets::exists(std::path::Path::new(
+                        crate::capital::CAPITAL_CC_GOLD_UPGRADE_TEMPLATE,
+                    ));
+                    let (c_hit, c_near) = crate::capital::detect_capital_contribute_btn(&win_img, &roi);
+
+                    let _ = win_img.save(dbg_dir.join("capital_upgrade_window_raw.png"));
+                    let mut win_ov = win_img.clone();
+                    draw_rect_bounds(
+                        &mut win_ov,
+                        crate::helpers::image_search::rect_bounds(roi.upgrade_window_contribute_rect),
+                        (0, 220, 255, 255),
+                        2,
+                    );
+                    for &(px, py, _) in &crate::capital::CAPITAL_UPGRADE_WINDOW_PIXELS {
+                        let col = if win_open {
+                            (0, 255, 120, 255)
+                        } else {
+                            (255, 80, 80, 255)
+                        };
+                        draw_rect_bounds(
+                            &mut win_ov,
+                            crate::helpers::image_search::rect_bounds((px as i32 - 4, py as i32 - 4, 9, 9)),
+                            col,
+                            2,
+                        );
+                    }
+                    let contrib_desc = if let Some(ch) = c_hit.as_ref() {
+                        draw_rect_bounds(
+                            &mut win_ov,
+                            crate::helpers::image_search::rect_bounds((ch.x, ch.y, ch.w, ch.h)),
+                            (0, 255, 120, 255),
+                            2,
+                        );
+                        format!(
+                            "MATCH xy=({},{}) size={}x{} center=({},{}) conf={:.3} scale={:.2}",
+                            ch.x,
+                            ch.y,
+                            ch.w,
+                            ch.h,
+                            ch.x + (ch.w as i32) / 2,
+                            ch.y + (ch.h as i32) / 2,
+                            ch.confidence,
+                            ch.scale
+                        )
+                    } else if let Some(cn) = c_near.as_ref() {
+                        draw_rect_bounds(
+                            &mut win_ov,
+                            crate::helpers::image_search::rect_bounds((cn.x, cn.y, cn.w, cn.h)),
+                            (255, 140, 0, 255),
+                            2,
+                        );
+                        format!(
+                            "NEAR_MISS xy=({},{}) size={}x{} center=({},{}) conf={:.3} scale={:.2} (< {:.2})",
+                            cn.x,
+                            cn.y,
+                            cn.w,
+                            cn.h,
+                            cn.x + (cn.w as i32) / 2,
+                            cn.y + (cn.h as i32) / 2,
+                            cn.confidence,
+                            cn.scale,
+                            roi.button_min_confidence
+                        )
+                    } else {
+                        "NONE".to_string()
+                    };
+                    let win_ov_saved = win_ov
+                        .save(dbg_dir.join("capital_upgrade_window_overlay.png"))
+                        .is_ok();
+
+                    let mut contributed = false;
+                    if win_open && c_hit.is_some() {
+                        crate::helpers::click::tap_rect_random(
+                            &*bot.emulator,
+                            roi.upgrade_window_contribute_rect,
+                        )
+                        .await?;
+                        contributed = true;
+                    }
+
+                    tracing::info!(
+                        "VisionTester [Capital Upgrade Window LIVE]: win_open={} px=[{}] contrib_tmpl={} roi={:?} contrib={} tapped_roi={} ov={}",
+                        win_open,
+                        win_px,
+                        contrib_tmpl_exists,
+                        roi.upgrade_window_contribute_rect,
+                        contrib_desc,
+                        contributed,
+                        win_ov_saved
+                    );
+                    step6_note = format!(
+                        " | win_open={} px=[{}] contrib_tmpl={} contrib={} tapped_roi={}",
+                        win_open, win_px, contrib_tmpl_exists, contrib_desc, contributed
+                    );
+                }
+
+                tap_note = format!(
+                    " | menu_open=true rows={} top_click={:?} chat_dismissed={} upg_tmpl={} upgrade_btn={}{} | overlays: capital_builder_menu_list_overlay.png, capital_upgrade_btn_overlay.png, capital_upgrade_window_overlay.png",
+                    rows.len(),
+                    cr,
+                    chat_dismissed,
+                    upg_tmpl_exists,
+                    upg_desc,
+                    step6_note
+                );
+            } else {
+                tap_note = format!(
+                    " | menu_open=true rows=0 (gold_tmpl={}) | overlay: capital_builder_menu_list_overlay.png",
+                    gold_tmpl_exists
+                );
+            }
+        } else {
+            tap_note = " | dry-run: skip tap".to_string();
+        }
+    }
+
+    Ok(format!(
+        "CapitalBuilderMenu [{}] | ClanCapital={} | Gold={:?} [w={:?} r={:?} oc={:.2}] | tmpl={} | {}{} | overlay: Logs/capital_crops/capital_builder_menu_overlay.png",
+        mode,
+        is_cc,
+        report.cc_gold.value,
+        report.cc_gold.white_text,
+        report.cc_gold.raw_text,
+        report.cc_gold.confidence,
+        tmpl_exists,
+        builder_desc,
+        tap_note
+    ))
+}

@@ -554,7 +554,7 @@ pub async fn test_read_cc_gold_ocr_manual(bot: &mut Bot) -> Result<String> {
     };
 
     if let Some(ref cap) = ocr_res.capacity {
-        bot.last_cc_gold = Some(cap.current);
+        bot.record_cc_gold(cap.current);
         if cap.max.is_some() {
             bot.last_cc_gold_max = cap.max;
         }
@@ -856,7 +856,7 @@ pub async fn collect_clan_capital_gold_with_options(
         read_cc_gold_capacity(&ocr_screen, &ocr, false)
     };
     if let Some(ref cap) = ocr_res.capacity {
-        bot.last_cc_gold = Some(cap.current);
+        bot.record_cc_gold(cap.current);
         if cap.max.is_some() {
             bot.last_cc_gold_max = cap.max;
         }
