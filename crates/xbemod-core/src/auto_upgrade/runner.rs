@@ -1,7 +1,7 @@
 //! Runner utama auto-upgrade: state machine ported from MyBot SearchUpgrade.
 
 use crate::auto_upgrade::actions::{
-    check_builder_potion, close_builder_menu, do_drawer_upgrade, do_upgrade,
+    check_builder_potion, check_lab_potion, close_builder_menu, do_drawer_upgrade, do_upgrade,
     find_th_in_upgrade_progress, is_goblin_builder, is_least_upgrade_time_over_one_day,
     is_second_goblin_hat, open_main_builder, refresh_village_report, switch_builder_tab,
 };
@@ -139,7 +139,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
         _total_builders
     );
 
-    let want_lab = config.lab.enabled && (config.town_hall_level == 0 || config.town_hall_level >= 3);
+    let want_lab = (config.lab.enabled || config.use_lab_potion) && (config.town_hall_level == 0 || config.town_hall_level >= 3);
     let want_blacksmith =
         config.blacksmith.enabled && (config.town_hall_level == 0 || config.town_hall_level >= 8);
     let want_pets =
@@ -210,9 +210,10 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
         }
     }
 
-    // 7. Check builder potion if free == 0, lalu refresh report hanya jika potion aktif
+    // 7. Check builder potion if free == 0 (sekalian intip Research Potion bila aktif), lalu refresh report hanya jika potion aktif
+    let mut lab_potion_seen: Option<bool> = None;
     if free_builders == 0 {
-        let potion_used = check_builder_potion(
+        let (potion_used, seen_lab_potion) = check_builder_potion(
             &*bot.emulator,
             &mut *bot.capture,
             &bot.screenshot_path,
@@ -222,6 +223,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
             &bot.screen_cfg,
         )
         .await?;
+        lab_potion_seen = seen_lab_potion;
         if potion_used {
             close_builder_menu(
                 &*bot.emulator,
@@ -498,6 +500,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
             UpgradeTab::Laboratory,
             &config,
             has_dark_hint,
+            lab_potion_seen,
             &mut gold,
             &mut elixir,
             &mut dark,
@@ -519,6 +522,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
             UpgradeTab::PetHouse,
             &config,
             has_dark_hint,
+            None,
             &mut gold,
             &mut elixir,
             &mut dark,
@@ -766,6 +770,7 @@ async fn run_drawer_single_tab(
     tab: UpgradeTab,
     config: &AutoUpgradeConfig,
     has_dark_hint: Option<bool>,
+    lab_potion_seen: Option<bool>,
     gold: &mut u64,
     elixir: &mut u64,
     dark: &mut u64,
@@ -809,6 +814,18 @@ async fn run_drawer_single_tab(
                     config,
                 )
                 .await?;
+                let _ = check_lab_potion(
+                    &*bot.emulator,
+                    &mut *bot.capture,
+                    &bot.screenshot_path,
+                    &bot.auto_upgrade_assets,
+                    &bot.auto_upgrade_roi,
+                    config,
+                    &bot.screen_cfg,
+                    lab_potion_seen,
+                )
+                .await?;
+                let _ = check_lab_potion(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path, &bot.auto_upgrade_assets, &bot.auto_upgrade_roi, config, &bot.screen_cfg, lab_potion_seen).await?;
             }
             tracing::info!(
                 "[{:?}] Progress bar aktif terdeteksi di baris atas (anti-Goblin guard), skip",
@@ -816,6 +833,11 @@ async fn run_drawer_single_tab(
             );
             return Ok(());
         }
+    }
+
+    if tab == UpgradeTab::Laboratory && !config.lab.enabled {
+        tracing::info!("[Laboratory] Skip scan upgrade: lab.enabled=false (hanya cek Lab Potion)");
+        return Ok(());
     }
 
     match tab {

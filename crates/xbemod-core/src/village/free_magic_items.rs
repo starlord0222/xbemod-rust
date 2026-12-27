@@ -1,7 +1,7 @@
 //! Free Magic Items (24h expiring bonus items):
 //! 1. Ensure `MainScreen` with `MainKind::Normal`.
 //! 2. Scan `assets/templates/collect/free_magic_box.png` in ROI `(630, 685, 200, 60)` -> `(bx, by)`.
-//! 3. Check red badge pixel at `(bx + 35, by - 9)` == `#CB1D36` (±20).
+//! 3. Check red badge pixel at `(bx + 35, by - 8)` == `#CB1D36` (±20).
 //! 4. Tap box rect `(bx - 15, by - 20, 60, 55)` and wait 1s for popup.
 //! 5. Scan ALL matches of `assets/templates/collect/use_free_magic.png` (2D NMS)
 //!    inside rect `(bx - 330, by - 188, 380, 50)`, sorted by `x` DESC (rightmost first).
@@ -30,7 +30,7 @@ pub const FREE_MAGIC_BOX_DIAG_CONF: f32 = 0.40;
 
 // Relative to matched box top-left `(bx, by)`
 pub const BADGE_OFFSET_X: i32 = 35;
-pub const BADGE_OFFSET_Y: i32 = -9;
+pub const BADGE_OFFSET_Y: i32 = -8;
 pub const BADGE_RGB: [u8; 3] = [0xCB, 0x1D, 0x36];
 pub const BADGE_COLOR_TOL: u8 = 20;
 
@@ -176,7 +176,7 @@ impl ConfirmButtonHit {
     }
 }
 
-/// Check red notification badge at `(box.x + 35, box.y - 9)` against `#CB1D36 ± 20`.
+/// Check red notification badge at `(box.x + 35, box.y - 8)` against `#CB1D36 ± 20`.
 pub fn check_free_magic_badge(screen: &Image, box_hit: &FreeMagicBoxHit) -> (bool, (i32, i32), String) {
     let (px, py) = box_hit.badge_point();
     let hex = pixel_hex(screen, px, py);
@@ -382,7 +382,7 @@ fn save_free_magic_confirm_overlay(screen: &Image, hit: Option<&ConfirmButtonHit
 
 /// Full flow (also used by Vision Tester):
 /// Normal MainScreen -> find box -> check red badge `#CB1D36` -> tap box ->
-/// scan `use_free_magic.png` sorted by `x` DESC -> tap rightmost item `(x-26, y, 90, 90)` ->
+/// scan `use_free_magic.png` sorted by `x` DESC -> tap rightmost item `(x, y+18, 75, 52)` ->
 /// scan `use_free_magic_confirm.png` in `(635, 545, 200, 70)` ->
 /// skip final click in `dry_run` (or tap confirm in live; send Discord `ManualAction` if missing) ->
 /// dismiss popup via `click_away`.
@@ -407,16 +407,41 @@ pub async fn collect_free_magic_items_with_mode(
     }
     let mut total_used = 0u32;
     let mut last_msg = String::new();
+    let mut retried_after_empty_popup = false;
     for attempt in 0..MAX_ITEMS_PER_RUN {
         let (used, msg) = run_free_magic_once(bot, false).await?;
         last_msg = msg;
         if used == 0 {
+            // Double-check once if a previous item was already used and the popup read 0 HIT
+            // (e.g. tray closing animation raced with the box tap).
+            if total_used > 0
+                && !retried_after_empty_popup
+                && last_msg.contains("popup 0 HIT")
+                && attempt + 1 < MAX_ITEMS_PER_RUN
+            {
+                retried_after_empty_popup = true;
+                tracing::info!(
+                    "free_magic_box: double-check retry after popup 0 HIT (total_used={})",
+                    total_used
+                );
+                sleep_control(Duration::from_millis(500)).await?;
+                continue;
+            }
             break;
         }
+        retried_after_empty_popup = false;
         total_used += used;
         if attempt + 1 < MAX_ITEMS_PER_RUN {
             sleep_control(NEXT_ITEM_SETTLE_DELAY).await?;
         }
+    }
+    if total_used > 0 {
+        click_away(&*bot.emulator).await?;
+        sleep_control(DISMISS_DELAY).await?;
+        tracing::info!(
+            "free_magic_box: {} item(s) used -> click_away (close tray)",
+            total_used
+        );
     }
     if total_used > 1 {
         last_msg = format!("free_magic_box: {} items used | last: {}", total_used, last_msg);
@@ -478,28 +503,45 @@ async fn run_free_magic_once(
         return Ok((0, msg));
     }
 
-    // Badge merah valid -> klik box untuk buka popup
-    let (bx_click, by_click, bw_click, bh_click) = h.click_rect();
-    tracing::info!(
-        "free_magic_box: {} | badge=({}, {}) {} OK -> tap box rect=({}, {}, {}, {})",
-        h.format_coords(),
-        badge_x,
-        badge_y,
-        badge_hex,
-        bx_click,
-        by_click,
-        bw_click,
-        bh_click
-    );
-    tap_rect_random(&*bot.emulator, (bx_click, by_click, bw_click, bh_click)).await?;
-    sleep_control(POPUP_OPEN_DELAY).await?;
-
-    let popup_img = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
     let use_rect = h.use_btn_scan_rect();
     let use_tmpl = Template::load(Path::new(USE_BTN_TEMPLATE_PATH))
         .with_context(|| format!("Gagal load template {}", USE_BTN_TEMPLATE_PATH))?;
-    let (use_hits, diag_best) = find_all_use_buttons(&popup_img, use_rect, &use_tmpl);
-    let _ = save_free_magic_popup_overlay(&popup_img, use_rect, &use_hits, diag_best.as_ref());
+
+    // Check if the popup tray is already open (common on iteration 2+ right after confirming an item);
+    // tapping the box again while open would close the tray and produce `popup 0 HIT`.
+    let (pre_hits, _) = find_all_use_buttons(&img, use_rect, &use_tmpl);
+    let (_popup_img, use_hits, diag_best) = if !pre_hits.is_empty() {
+        tracing::info!(
+            "free_magic_box: tray already open ({} HIT, x desc) | badge=({}, {}) {} OK -> skip tap box",
+            pre_hits.len(),
+            badge_x,
+            badge_y,
+            badge_hex
+        );
+        let _ = save_free_magic_popup_overlay(&img, use_rect, &pre_hits, None);
+        (img, pre_hits, None)
+    } else {
+        // Badge merah valid -> klik box untuk buka popup
+        let (bx_click, by_click, bw_click, bh_click) = h.click_rect();
+        tracing::info!(
+            "free_magic_box: {} | badge=({}, {}) {} OK -> tap box rect=({}, {}, {}, {})",
+            h.format_coords(),
+            badge_x,
+            badge_y,
+            badge_hex,
+            bx_click,
+            by_click,
+            bw_click,
+            bh_click
+        );
+        tap_rect_random(&*bot.emulator, (bx_click, by_click, bw_click, bh_click)).await?;
+        sleep_control(POPUP_OPEN_DELAY).await?;
+
+        let pimg = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+        let (hits, diag) = find_all_use_buttons(&pimg, use_rect, &use_tmpl);
+        let _ = save_free_magic_popup_overlay(&pimg, use_rect, &hits, diag.as_ref());
+        (pimg, hits, diag)
+    };
 
     let Some(target) = use_hits.first().copied() else {
         click_away(&*bot.emulator).await?;
@@ -641,7 +683,7 @@ mod tests {
             confidence: 1.0,
             matched: true,
         };
-        assert_eq!(hit.badge_point(), (823, 699));
+        assert_eq!(hit.badge_point(), (823, 700));
         assert_eq!(hit.click_rect(), (773, 688, 60, 55));
         assert_eq!(hit.use_btn_scan_rect(), (458, 520, 380, 50));
 
@@ -658,7 +700,7 @@ mod tests {
     #[test]
     fn badge_check_matches_cb1d36_within_tolerance() {
         let mut screen = Image::new(1080, 760);
-        screen.put_pixel(823, 699, Rgba([0xCB, 0x1D, 0x36, 255]));
+        screen.put_pixel(823, 700, Rgba([0xCB, 0x1D, 0x36, 255]));
         let hit = FreeMagicBoxHit {
             x: 788,
             y: 708,
@@ -669,7 +711,7 @@ mod tests {
         };
         let (ok, pt, hex) = check_free_magic_badge(&screen, &hit);
         assert!(ok);
-        assert_eq!(pt, (823, 699));
+        assert_eq!(pt, (823, 700));
         assert_eq!(hex, "#CB1D36");
     }
 

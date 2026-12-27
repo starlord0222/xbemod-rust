@@ -4837,6 +4837,7 @@ impl ConfigApp {
                 Some("Template, calibration, zoom diagnostics, collect & achievements testers"),
                 |s, ui| {
                     ui.add_enabled_ui(!s.running && !s.vision_pending, |ui| {
+                    ui.label(RichText::new("Calibration & Zoom").size(11.0).strong().color(TEXT_SECONDARY));
                     ui.horizontal_wrapped(|ui| {
                         let scope = if s.vision_all_sceneries {
                             xbemod_core::village::scenery::ScanScope::AllSceneries
@@ -5160,6 +5161,12 @@ impl ConfigApp {
                                 },
                             );
                         }
+                    });
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("Clan Castle & Super Troop").size(11.0).strong().color(TEXT_SECONDARY));
+                    ui.horizontal_wrapped(|ui| {
                         if ui
                             .button(format!("{}  Locate CC", icons::HOUSE))
                             .on_hover_text(
@@ -5256,10 +5263,14 @@ impl ConfigApp {
                             );
                         }
                     });
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
                     ui.separator();
                     ui.add_space(4.0);
                     let village_dry_run = s.vision_village_dry_run;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("Collect & Daily Actions").size(11.0).strong().color(TEXT_SECONDARY));
+                        ui.checkbox(&mut s.vision_village_dry_run, "Dry-run (no tap / claim)");
+                    });
                     ui.horizontal_wrapped(|ui| {
                         if ui
                             .button(format!("{}  Collect Resources", icons::COINS))
@@ -5427,137 +5438,6 @@ impl ConfigApp {
                                 .range(0..=200)
                                 .suffix(" px"),
                         );
-                        ui.checkbox(
-                            &mut s.vision_village_dry_run,
-                            "Dry-run (no tap / claim)",
-                        );
-                    });
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        if ui
-                            .button(format!("{}  Free Magic Box", icons::SPARKLE))
-                            .on_hover_text(
-                                "Normal MainScreen -> scan free_magic_box.png -> cek badge #CB1D36 -> tap box -> sort use_free_magic.png by x desc -> tap item paling kanan (x-26,y,90,90) -> scan use_free_magic_confirm.png di (635,545,200,70). Dry-run: skip final click + click_away + simpan overlay.",
-                            )
-                            .clicked()
-                        {
-                            let mode_lbl = if village_dry_run { "dry-run" } else { "live" };
-                            s.add_log(
-                                "INFO",
-                                &format!("VisionTester: running Free Magic Box ({})...", mode_lbl),
-                            );
-                            s.spawn_vision_task(
-                                VisionTarget::Village,
-                                false,
-                                false,
-                                "Running Free Magic Box...",
-                                move |mut b| async move {
-                                    match xbemod_core::village::free_magic_items::collect_free_magic_items_with_mode(
-                                        &mut b,
-                                        village_dry_run,
-                                    )
-                                    .await
-                                    {
-                                        Ok((_used, msg)) => Ok(VisionTaskResult {
-                                            target: VisionTarget::Village,
-                                            level: "INFO",
-                                            log: Some(format!("VisionTester [Free Magic Box]: {}", msg)),
-                                            status: msg,
-                                            scenery: None,
-                                            detected_th: None,
-                                        }),
-                                        Err(e) => Ok(VisionTaskResult::err(
-                                            VisionTarget::Village,
-                                            format!("free_magic_box error: {}", e),
-                                        )),
-                                    }
-                                },
-                            );
-                        }
-                        if ui
-                            .button(format!("{}  Clan Capital Gold", icons::COINS))
-                            .on_hover_text(
-                                "Normal MainScreen -> converge -> collapse_news.png (+1s) -> tap cc_gold.png -> tunggu ForgeWindow (500ms) -> scan cc_gold_collect.png di (100,385,850,60) -> tap rect(x-65,y-10,135,55) (+500ms) -> baca OCR (365,553,200,22) + dump glyph -> click_away (+500ms). Dry-run: skip klik collect.",
-                            )
-                            .clicked()
-                        {
-                            let mode_lbl = if village_dry_run { "dry-run" } else { "live" };
-                            s.add_log(
-                                "INFO",
-                                &format!("VisionTester: running Clan Capital Gold ({})...", mode_lbl),
-                            );
-                            s.spawn_vision_task(
-                                VisionTarget::Village,
-                                true,
-                                false,
-                                "Running Clan Capital Gold...",
-                                move |mut b| async move {
-                                    match xbemod_core::village::clan_capital::collect_clan_capital_gold_with_options(
-                                        &mut b,
-                                        village_dry_run,
-                                        true,
-                                    )
-                                    .await
-                                    {
-                                        Ok((_collected, msg)) => Ok(VisionTaskResult {
-                                            target: VisionTarget::Village,
-                                            level: "INFO",
-                                            log: Some(format!(
-                                                "VisionTester [Clan Capital Gold]: {}",
-                                                msg
-                                            )),
-                                            status: msg,
-                                            scenery: None,
-                                            detected_th: None,
-                                        }),
-                                        Err(e) => Ok(VisionTaskResult::err(
-                                            VisionTarget::Village,
-                                            format!("clan_capital_gold error: {}", e),
-                                        )),
-                                    }
-                                },
-                            );
-                        }
-                        if ui
-                            .button(format!("{}  Read CC Gold OCR", icons::SCAN))
-                            .on_hover_text(
-                                "Buka popup Forge secara manual lalu klik tombol ini untuk baca OCR kapasitas CC Gold di (365,553,200,22) & dump glyph ke Logs/village_crops/cc_gold_glyphs/.",
-                            )
-                            .clicked()
-                        {
-                            s.add_log("INFO", "VisionTester: reading CC Gold OCR (manual Forge)...");
-                            s.spawn_vision_task(
-                                VisionTarget::Village,
-                                true,
-                                false,
-                                "Reading CC Gold OCR...",
-                                move |mut b| async move {
-                                    match xbemod_core::village::clan_capital::test_read_cc_gold_ocr_manual(&mut b).await {
-                                        Ok(msg) => Ok(VisionTaskResult {
-                                            target: VisionTarget::Village,
-                                            level: "INFO",
-                                            log: Some(format!("VisionTester [CC Gold OCR]: {}", msg)),
-                                            status: msg,
-                                            scenery: None,
-                                            detected_th: None,
-                                        }),
-                                        Err(e) => Ok(VisionTaskResult::err(
-                                            VisionTarget::Village,
-                                            format!("cc_gold_ocr error: {}", e),
-                                        )),
-                                    }
-                                },
-                            );
-                        }
-                    });
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        let obs_normal = s.vision_obs_normal;
-                        let obs_event = s.vision_obs_event;
-                        let obs_stone = s.vision_obs_stone;
-                        let obs_mx = s.vision_gembox_margin_x;
-                        let obs_my = s.vision_gembox_margin_y;
-                        let obs_conf = s.vision_obs_min_conf;
                         if ui
                             .button(format!("{}  Daily Bonus", icons::SCAN))
                             .on_hover_text(
@@ -5683,6 +5563,135 @@ impl ConfigApp {
                                 },
                             );
                         }
+                    });
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Magic Items & Forge").size(11.0).strong().color(TEXT_SECONDARY));
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .button(format!("{}  Free Magic Box", icons::SPARKLE))
+                            .on_hover_text(
+                                "Normal MainScreen -> scan free_magic_box.png -> cek badge #CB1D36 -> tap box -> sort use_free_magic.png by x desc -> tap item paling kanan (x-26,y,90,90) -> scan use_free_magic_confirm.png di (635,545,200,70). Dry-run: skip final click + click_away + simpan overlay.",
+                            )
+                            .clicked()
+                        {
+                            let mode_lbl = if village_dry_run { "dry-run" } else { "live" };
+                            s.add_log(
+                                "INFO",
+                                &format!("VisionTester: running Free Magic Box ({})...", mode_lbl),
+                            );
+                            s.spawn_vision_task(
+                                VisionTarget::Village,
+                                false,
+                                false,
+                                "Running Free Magic Box...",
+                                move |mut b| async move {
+                                    match xbemod_core::village::free_magic_items::collect_free_magic_items_with_mode(
+                                        &mut b,
+                                        village_dry_run,
+                                    )
+                                    .await
+                                    {
+                                        Ok((_used, msg)) => Ok(VisionTaskResult {
+                                            target: VisionTarget::Village,
+                                            level: "INFO",
+                                            log: Some(format!("VisionTester [Free Magic Box]: {}", msg)),
+                                            status: msg,
+                                            scenery: None,
+                                            detected_th: None,
+                                        }),
+                                        Err(e) => Ok(VisionTaskResult::err(
+                                            VisionTarget::Village,
+                                            format!("free_magic_box error: {}", e),
+                                        )),
+                                    }
+                                },
+                            );
+                        }
+                        if ui
+                            .button(format!("{}  Clan Capital Gold", icons::COINS))
+                            .on_hover_text(
+                                "Normal MainScreen -> converge -> collapse_news.png (+1s) -> tap cc_gold.png -> tunggu ForgeWindow (500ms) -> scan cc_gold_collect.png di (100,385,850,60) -> tap rect(x-65,y-10,135,55) (+500ms) -> baca OCR (365,553,200,22) + dump glyph -> click_away (+500ms). Dry-run: skip klik collect.",
+                            )
+                            .clicked()
+                        {
+                            let mode_lbl = if village_dry_run { "dry-run" } else { "live" };
+                            s.add_log(
+                                "INFO",
+                                &format!("VisionTester: running Clan Capital Gold ({})...", mode_lbl),
+                            );
+                            s.spawn_vision_task(
+                                VisionTarget::Village,
+                                true,
+                                false,
+                                "Running Clan Capital Gold...",
+                                move |mut b| async move {
+                                    match xbemod_core::village::clan_capital::collect_clan_capital_gold_with_options(
+                                        &mut b,
+                                        village_dry_run,
+                                        true,
+                                    )
+                                    .await
+                                    {
+                                        Ok((_collected, msg)) => Ok(VisionTaskResult {
+                                            target: VisionTarget::Village,
+                                            level: "INFO",
+                                            log: Some(format!(
+                                                "VisionTester [Clan Capital Gold]: {}",
+                                                msg
+                                            )),
+                                            status: msg,
+                                            scenery: None,
+                                            detected_th: None,
+                                        }),
+                                        Err(e) => Ok(VisionTaskResult::err(
+                                            VisionTarget::Village,
+                                            format!("clan_capital_gold error: {}", e),
+                                        )),
+                                    }
+                                },
+                            );
+                        }
+                        if ui
+                            .button(format!("{}  Read CC Gold OCR", icons::SCAN))
+                            .on_hover_text(
+                                "Buka popup Forge secara manual lalu klik tombol ini untuk baca OCR kapasitas CC Gold di (365,553,200,22) & dump glyph ke Logs/village_crops/cc_gold_glyphs/.",
+                            )
+                            .clicked()
+                        {
+                            s.add_log("INFO", "VisionTester: reading CC Gold OCR (manual Forge)...");
+                            s.spawn_vision_task(
+                                VisionTarget::Village,
+                                true,
+                                false,
+                                "Reading CC Gold OCR...",
+                                move |mut b| async move {
+                                    match xbemod_core::village::clan_capital::test_read_cc_gold_ocr_manual(&mut b).await {
+                                        Ok(msg) => Ok(VisionTaskResult {
+                                            target: VisionTarget::Village,
+                                            level: "INFO",
+                                            log: Some(format!("VisionTester [CC Gold OCR]: {}", msg)),
+                                            status: msg,
+                                            scenery: None,
+                                            detected_th: None,
+                                        }),
+                                        Err(e) => Ok(VisionTaskResult::err(
+                                            VisionTarget::Village,
+                                            format!("cc_gold_ocr error: {}", e),
+                                        )),
+                                    }
+                                },
+                            );
+                        }
+                    });
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Obstacles").size(11.0).strong().color(TEXT_SECONDARY));
+                    ui.horizontal_wrapped(|ui| {
+                        let obs_normal = s.vision_obs_normal;
+                        let obs_event = s.vision_obs_event;
+                        let obs_stone = s.vision_obs_stone;
+                        let obs_mx = s.vision_gembox_margin_x;
+                        let obs_my = s.vision_gembox_margin_y;
+                        let obs_conf = s.vision_obs_min_conf;
                         if ui
                             .button(format!("{}  Clear Obstacles", icons::TREE))
                             .on_hover_text(
@@ -5970,6 +5979,579 @@ impl ConfigApp {
                 },
             );
 
+            }
+            if cat == 0 || cat == 4 {
+            self.card_with_icon(
+                ui,
+                icons::SWORD,
+                "Attack & Search Calibration",
+                Some("Test loot OCR & AttackBar detection on AttackPage (saves overlays to Logs/attack_crops)"),
+                |s, ui| {
+                    ui.add_enabled_ui(!s.running && !s.vision_pending, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button(format!("{}  Test Enemy Loot OCR", icons::COINS)).clicked() {
+                                s.add_log("INFO", "VisionTester: running Test Enemy Loot OCR...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Attack,
+                                    true,
+                                    false,
+                                    "Running Test Enemy Loot OCR...",
+                                    |mut b| async move {
+                                        if !b.screenshot_path.as_os_str().is_empty() {
+                                            b.emulator.take_screenshot(&b.screenshot_path).await?;
+                                        }
+                                        let img = b.capture.capture(None).await?;
+                                        let ocr = b.auto_upgrade_ocr.borrow();
+                                        let loot = xbemod_core::attack::read_enemy_loot(
+                                            &img,
+                                            &ocr,
+                                            &b.attack_roi,
+                                            true,
+                                        );
+                                        Ok(VisionTaskResult::ok(
+                                            VisionTarget::Attack,
+                                            format!(
+                                                "Enemy Loot -> G:{} E:{} D:{} (ok={}) | saved Logs/attack_crops/enemy_loot_overlay.png",
+                                                loot.gold, loot.elixir, loot.dark, loot.ok
+                                            ),
+                                        ))
+                                    },
+                                );
+                            }
+
+                            if ui.button(format!("{}  Scan AttackBar", icons::SCAN)).clicked() {
+                                s.add_log("INFO", "VisionTester: running Scan AttackBar...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Attack,
+                                    true,
+                                    true,
+                                    "Running Scan AttackBar...",
+                                    |mut b| async move {
+                                        if !b.screenshot_path.as_os_str().is_empty() {
+                                            b.emulator.take_screenshot(&b.screenshot_path).await?;
+                                        }
+                                        let img = b.capture.capture(None).await?;
+                                        let ocr = b.auto_upgrade_ocr.borrow();
+                                        let bar = xbemod_core::attack::scan_attack_bar(
+                                            &img,
+                                            &ocr,
+                                            &b.attack_roi,
+                                            &b.attack_assets,
+                                            true,
+                                        );
+                                        let desc: Vec<String> = bar
+                                            .slots
+                                            .iter()
+                                            .map(|sl| format!("[{}] {}x{}", sl.slot_index, sl.name, sl.amount))
+                                            .collect();
+                                        Ok(VisionTaskResult::ok(
+                                            VisionTarget::Attack,
+                                            format!(
+                                                "AttackBar ({} slots): {} | saved Logs/attack_crops/attack_bar_overlay.png",
+                                                bar.slots.len(),
+                                                if desc.is_empty() { "<empty>".into() } else { desc.join(", ") }
+                                            ),
+                                        ))
+                                    },
+                                );
+                            }
+
+                            if ui.button(format!("{}  Test Battle EBO", icons::EYE)).clicked() {
+                                s.add_log("INFO", "VisionTester: running Test Battle EBO...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Attack,
+                                    true,
+                                    false,
+                                    "Running Test Battle EBO...",
+                                    |mut b| async move {
+                                        if !b.screenshot_path.as_os_str().is_empty() {
+                                            b.emulator.take_screenshot(&b.screenshot_path).await?;
+                                        }
+                                        let img = b.capture.capture(None).await?;
+                                        let ocr = b.auto_upgrade_ocr.borrow();
+                                        let snap = xbemod_core::attack::inspect_battle_ebo(
+                                            &img,
+                                            &ocr,
+                                            &b.attack_roi,
+                                            true,
+                                        );
+                                        Ok(VisionTaskResult::ok(
+                                            VisionTarget::Attack,
+                                            format!(
+                                                "EBO -> pct={:?} raw={:?} | stars={} {:?} | storage_full={} {:?} ({}) | saved Logs/attack_crops/ebo_overlay.png",
+                                                snap.damage_pct,
+                                                snap.damage_raw,
+                                                snap.stars,
+                                                snap.star_hits,
+                                                snap.storage_full,
+                                                snap.storage_hits,
+                                                snap.storage_debug,
+                                            ),
+                                        ))
+                                    },
+                                );
+                            }
+
+                            if ui.button(format!("{}  Test SmartFarm Plan", icons::SCAN)).clicked() {
+                                s.add_log("INFO", "VisionTester: running Test SmartFarm Plan...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Attack,
+                                    true,
+                                    false,
+                                    "Running Test SmartFarm Plan...",
+                                    |mut b| async move {
+                                        if !b.screenshot_path.as_os_str().is_empty() {
+                                            b.emulator.take_screenshot(&b.screenshot_path).await?;
+                                        }
+                                        let img = b.capture.capture(None).await?;
+                                        let rep = xbemod_core::attack::inspect_smartfarm_plan(
+                                            &img,
+                                            &b.attack_roi,
+                                            true,
+                                        );
+                                        Ok(VisionTaskResult::ok(
+                                            VisionTarget::Attack,
+                                            format!(
+                                                "{} | saved Logs/attack_crops/smartfarm_debug.png",
+                                                rep.format_summary()
+                                            ),
+                                        ))
+                                    },
+                                );
+                            }
+
+                            if ui.button(format!("{}  Test Enemy Base Size", icons::CROSSHAIR)).clicked() {
+                                s.add_log("INFO", "VisionTester: running Test Enemy Base Size (AllSceneries)...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Attack,
+                                    false,
+                                    false,
+                                    "Running Test Enemy Base Size...",
+                                    |mut b| async move {
+                                        if !b.screenshot_path.as_os_str().is_empty() {
+                                            b.emulator.take_screenshot(&b.screenshot_path).await?;
+                                        }
+                                        let img = b.capture.capture(None).await?;
+                                        let msg = xbemod_core::village::size::inspect_enemy_base_size(&img);
+                                        Ok(VisionTaskResult::ok(VisionTarget::Attack, msg))
+                                    },
+                                );
+                            }
+
+                            if ui.button(format!("{}  Test ReturnHome Loot", icons::COINS)).clicked() {
+                                s.add_log("INFO", "VisionTester: running Test ReturnHome Loot (Gain + Bonus)...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Attack,
+                                    true,
+                                    false,
+                                    "Running Test ReturnHome Loot...",
+                                    |mut b| async move {
+                                        if !b.screenshot_path.as_os_str().is_empty() {
+                                            b.emulator.take_screenshot(&b.screenshot_path).await?;
+                                        }
+                                        let img = b.capture.capture(None).await?;
+                                        let ocr = b.auto_upgrade_ocr.borrow();
+                                        let rh = xbemod_core::attack::read_return_home_loot(
+                                            &img,
+                                            &ocr,
+                                            &b.attack_roi,
+                                            true,
+                                            true,
+                                        );
+                                        Ok(VisionTaskResult::ok(
+                                            VisionTarget::Attack,
+                                            format!(
+                                                "ReturnHome -> Gain(G={} E={} D={}) | Bonus(G={} E={} D={}) | saved Logs/attack_crops/return_home_overlay.png",
+                                                rh.gain.gold,
+                                                rh.gain.elixir,
+                                                rh.gain.dark,
+                                                rh.bonus.gold,
+                                                rh.bonus.elixir,
+                                                rh.bonus.dark,
+                                            ),
+                                        ))
+                                    },
+                                );
+                            }
+                        });
+                    });
+                    if !s.vision_attack_status.is_empty() {
+                        ui.add_space(8.0);
+                        egui::Frame::none()
+                            .fill(BG_INPUT)
+                            .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                            .rounding(Rounding::same(6.0))
+                            .inner_margin(Margin::symmetric(10.0, 6.0))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&s.vision_attack_status)
+                                            .monospace()
+                                            .color(TEXT_PRIMARY),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                    }
+                },
+            );
+
+            }
+            if cat == 0 || cat == 5 {
+            self.card_with_icon(
+                ui,
+                icons::HAMMER,
+                "Upgrade Menu & Auto-Upgrade (test-upgrades)",
+                Some("OCR reader, drawer inspect, Lab Potion & full-loop auto-upgrade runner"),
+                |s, ui| {
+                    ui.add_enabled_ui(!s.running && !s.vision_pending, |ui| {
+                        ui.label(RichText::new("Inspect & Tools").size(11.0).strong().color(TEXT_SECONDARY));
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .button(format!("{}  Read Upgrade Menu", icons::SCAN))
+                                .clicked()
+                            {
+                                s.spawn_vision_task(
+                                    VisionTarget::Upgrade,
+                                    false,
+                                    false,
+                                    "Running Read Upgrade Menu...",
+                                    |mut b| async move {
+                                        let corner = std::path::PathBuf::from("assets")
+                                            .join("templates")
+                                            .join("upgrade")
+                                            .join("corner.png");
+                                        let font = std::path::PathBuf::from("assets")
+                                            .join("ocr_symbols")
+                                            .join("coc-upgrademenu-name");
+                                        let rows = xbemod_core::vision_test::read_upgrade_menu(
+                                            &*b.emulator,
+                                            &mut *b.capture,
+                                            &b.screenshot_path,
+                                            &corner,
+                                            &font,
+                                            "coc-upgrademenu-name",
+                                        )
+                                        .await?;
+                                        Ok(VisionTaskResult::ok(
+                                            VisionTarget::Upgrade,
+                                            format!("{} rows", rows.len()),
+                                        ))
+                                    },
+                                );
+                            }
+
+                            if ui
+                                .button(format!("{}  Test BuilderMenu Entry (HV/BB)", icons::HAMMER))
+                                .on_hover_text(
+                                    "Tes flow ketat: 1) Wajib MainScreen (auto HV/BB) -> 2) Tap tombol Builder -> 3) Poll is_builder_menu (2.5s) & lapor diff pixel",
+                                )
+                                .clicked()
+                            {
+                                s.spawn_vision_task(
+                                    VisionTarget::Upgrade,
+                                    true,
+                                    false,
+                                    "Testing BuilderMenu Entry Flow (HV/BB)...",
+                                    |mut b| async move {
+                                        let msg = xbemod_core::vision_test::test_builder_menu_entry_flow(&mut b).await?;
+                                        Ok(VisionTaskResult::ok(VisionTarget::Upgrade, msg))
+                                    },
+                                );
+                            }
+
+                            if ui
+                                .button(format!("{}  Inspect Drawer Tab & HUD", icons::EYE))
+                                .on_hover_text(
+                                    "Deteksi Tab aktif (Buildings/Lab/Blacksmith/PetHouse), stok HUD kiri, progress bar, & kartu di drawer",
+                                )
+                                .clicked()
+                            {
+                                s.spawn_vision_task(
+                                    VisionTarget::Upgrade,
+                                    true,
+                                    false,
+                                    "Inspecting Upgrade Drawer Tab & HUD...",
+                                    |mut b| async move {
+                                        let msg = xbemod_core::vision_test::inspect_upgrade_drawer_tab(&mut b).await?;
+                                        Ok(VisionTaskResult::ok(VisionTarget::Upgrade, msg))
+                                    },
+                                );
+                            }
+                            if ui
+                                .button(format!("{}  Lab Potion", icons::SPARKLE))
+                                .on_hover_text("BuilderMenu -> tab Laboratory -> cek active_bar & least_upgrade_time > 1d -> MagicItemWindow -> dialogs/research_potion_img.png -> Use -> Confirm. Dry-run: stop sebelum klik confirm + overlay lab_potion_tab_overlay.png.")
+                                .clicked()
+                            {
+                                let upg_dry_run = s.vision_upgrade_dry_run;
+                                let mode_lbl = if upg_dry_run { "dry-run" } else { "live" };
+                                s.add_log("INFO", &format!("VisionTester: running Lab Potion ({})...", mode_lbl));
+                                s.spawn_vision_task(
+                                    VisionTarget::Upgrade,
+                                    false,
+                                    false,
+                                    "Running Lab Potion...",
+                                    move |mut b| async move {
+                                        match xbemod_core::vision_test::test_lab_potion(&mut b, upg_dry_run).await {
+                                            Ok(msg) => Ok(VisionTaskResult {
+                                                target: VisionTarget::Upgrade,
+                                                level: "INFO",
+                                                log: Some(format!("VisionTester [Lab Potion]: {}", msg)),
+                                                status: msg,
+                                                scenery: None,
+                                                detected_th: None,
+                                            }),
+                                            Err(e) => Ok(VisionTaskResult::err(
+                                                VisionTarget::Upgrade,
+                                                format!("lab_potion error: {}", e),
+                                            )),
+                                        }
+                                    },
+                                );
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Auto-Upgrade Actions").size(11.0).strong().color(TEXT_SECONDARY));
+                        ui.horizontal_wrapped(|ui| {
+
+                            if widgets::cta_button(
+                                ui,
+                                icons::HAMMER,
+                                "Test Auto-Upgrade (Full Loop)",
+                                ACCENT,
+                            )
+                            .on_hover_text(
+                                "Jalankan full loop run_auto_upgrade (non-blocking, pakai config profil saat ini)",
+                            )
+                            .clicked()
+                            {
+                                s.start_test_auto_upgrade();
+                            }
+
+                            if widgets::cta_button(
+                                ui,
+                                icons::SHIELD,
+                                "Test Upgrade Wall",
+                                ACCENT,
+                            )
+                            .on_hover_text(
+                                "Jalankan khusus run_wall_upgrade (2-pass Builder Menu -> cost termurah -> upgrade_more/add_wall, pakai config profil saat ini)",
+                            )
+                            .clicked()
+                            {
+                                s.start_test_wall_upgrade();
+                            }
+
+                            ui.checkbox(
+                                &mut s.vision_upgrade_dry_run,
+                                "Dry-run (stop sebelum klik Upgrade)",
+                            );
+                        });
+                    });
+                    if !s.vision_upgrade_status.is_empty() {
+                        ui.add_space(6.0);
+                        egui::Frame::none()
+                            .fill(BG_INPUT)
+                            .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                            .rounding(Rounding::same(6.0))
+                            .inner_margin(Margin::symmetric(10.0, 6.0))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&s.vision_upgrade_status)
+                                            .monospace()
+                                            .color(TEXT_PRIMARY),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                    }
+                },
+            );
+
+            }
+            if cat == 0 || cat == 6 {
+            self.card_with_icon(
+                ui,
+                icons::SHIELD,
+                "Clan Chat & Donate Window (donate)",
+                Some("Test chat_new_badge on MainScreen or DonateWindow anchor + relative troop/spell offsets"),
+                |s, ui| {
+                    ui.add_enabled_ui(!s.running && !s.vision_pending, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button(format!("{}  Test Chat Badge", icons::SCAN)).clicked() {
+                                s.add_log("INFO", "VisionTester: running Test Chat Badge...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Donate,
+                                    false,
+                                    false,
+                                    "Running Test Chat Badge...",
+                                    |mut b| async move {
+                                        let msg = xbemod_core::vision_test::test_chat_badge(
+                                            &*b.emulator,
+                                            &mut *b.capture,
+                                            &b.screenshot_path,
+                                            &b.screen_cfg,
+                                        )
+                                        .await?;
+                                        Ok(VisionTaskResult::ok(VisionTarget::Donate, msg))
+                                    },
+                                );
+                            }
+
+                            if ui.button(format!("{}  Test Donate Window", icons::USER)).clicked() {
+                                s.add_log("INFO", "VisionTester: running Test Donate Window...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Donate,
+                                    false,
+                                    false,
+                                    "Running Test Donate Window...",
+                                    |mut b| async move {
+                                        let msg = xbemod_core::vision_test::test_donate_window(
+                                            &*b.emulator,
+                                            &mut *b.capture,
+                                            &b.screenshot_path,
+                                            &b.screen_cfg,
+                                            &b.donate_roi,
+                                            b.config.advanced.template_confidence,
+                                        )
+                                        .await?;
+                                        Ok(VisionTaskResult::ok(VisionTarget::Donate, msg))
+                                    },
+                                );
+                            }
+
+                            if ui.button(format!("{}  Test Chat Scroll Btns", icons::ARROWS_CLOCKWISE)).clicked() {
+                                s.add_log("INFO", "VisionTester: running Test Chat Scroll Btns...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Donate,
+                                    false,
+                                    false,
+                                    "Running Test Chat Scroll Btns...",
+                                    |mut b| async move {
+                                        let msg = xbemod_core::vision_test::test_chat_scroll_buttons(
+                                            &*b.emulator,
+                                            &mut *b.capture,
+                                            &b.screenshot_path,
+                                            &b.screen_cfg,
+                                            &b.donate_roi,
+                                            b.config.advanced.template_confidence,
+                                        )
+                                        .await?;
+                                        Ok(VisionTaskResult::ok(VisionTarget::Donate, msg))
+                                    },
+                                );
+                            }
+
+                            if ui.button(format!("{}  Test Request Button", icons::CHECK)).clicked() {
+                                s.add_log("INFO", "VisionTester: running Test Request Button...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Donate,
+                                    false,
+                                    false,
+                                    "Running Test Request Button...",
+                                    |mut b| async move {
+                                        let msg = xbemod_core::vision_test::test_request_button(
+                                            &*b.emulator,
+                                            &mut *b.capture,
+                                            &b.screenshot_path,
+                                            &b.screen_cfg,
+                                            &b.donate_roi,
+                                            b.config.advanced.template_confidence,
+                                        )
+                                        .await?;
+                                        Ok(VisionTaskResult::ok(VisionTarget::Donate, msg))
+                                    },
+                                );
+                            }
+
+                            if ui.button(format!("{}  Test Donate Button", icons::CROSSHAIR)).clicked() {
+                                s.add_log("INFO", "VisionTester: running Test Donate Button...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Donate,
+                                    false,
+                                    false,
+                                    "Running Test Donate Button...",
+                                    |mut b| async move {
+                                        let msg = xbemod_core::vision_test::test_donate_button(
+                                            &*b.emulator,
+                                            &mut *b.capture,
+                                            &b.screenshot_path,
+                                            &b.screen_cfg,
+                                            &b.donate_roi,
+                                            b.config.advanced.template_confidence,
+                                        )
+                                        .await?;
+                                        Ok(VisionTaskResult::ok(VisionTarget::Donate, msg))
+                                    },
+                                );
+                            }
+
+                            if ui.button(format!("{}  Test Donate Cards", icons::SCAN)).clicked() {
+                                s.add_log("INFO", "VisionTester: running Test Donate Cards...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Donate,
+                                    false,
+                                    false,
+                                    "Running Test Donate Cards...",
+                                    |mut b| async move {
+                                        let msg = xbemod_core::vision_test::test_donate_cards(
+                                            &*b.emulator,
+                                            &mut *b.capture,
+                                            &b.screenshot_path,
+                                            &b.screen_cfg,
+                                            &b.donate_roi,
+                                            b.config.advanced.template_confidence,
+                                        )
+                                        .await?;
+                                        Ok(VisionTaskResult::ok(VisionTarget::Donate, msg))
+                                    },
+                                );
+                            }
+
+                            if widgets::cta_button(
+                                ui,
+                                icons::SHIELD,
+                                "Test Donate (Full Loop)",
+                                ACCENT,
+                            )
+                            .on_hover_text(
+                                "Jalankan full loop Donate (open_clan_chat -> opsional Request -> run_donate_cc_in_open_chat -> close_clan_chat)",
+                            )
+                            .clicked()
+                            {
+                                s.start_test_donate_full();
+                            }
+
+                            ui.checkbox(
+                                &mut s.vision_donate_include_request,
+                                "Include Request CC",
+                            );
+                        });
+                    });
+                    if !s.vision_donate_status.is_empty() {
+                        ui.add_space(6.0);
+                        egui::Frame::none()
+                            .fill(BG_INPUT)
+                            .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                            .rounding(Rounding::same(6.0))
+                            .inner_margin(Margin::symmetric(10.0, 6.0))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&s.vision_donate_status)
+                                            .monospace()
+                                            .color(TEXT_PRIMARY),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                    }
+                },
+            );
             }
             if cat == 0 || cat == 7 {
             self.card_with_icon(
@@ -6453,543 +7035,6 @@ impl ConfigApp {
                 },
             );
 
-            }
-            if cat == 0 || cat == 4 {
-            self.card_with_icon(
-                ui,
-                icons::SWORD,
-                "Attack & Search Calibration",
-                Some("Test loot OCR & AttackBar detection on AttackPage (saves overlays to Logs/attack_crops)"),
-                |s, ui| {
-                    ui.add_enabled_ui(!s.running && !s.vision_pending, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            if ui.button(format!("{}  Test Enemy Loot OCR", icons::COINS)).clicked() {
-                                s.add_log("INFO", "VisionTester: running Test Enemy Loot OCR...");
-                                s.spawn_vision_task(
-                                    VisionTarget::Attack,
-                                    true,
-                                    false,
-                                    "Running Test Enemy Loot OCR...",
-                                    |mut b| async move {
-                                        if !b.screenshot_path.as_os_str().is_empty() {
-                                            b.emulator.take_screenshot(&b.screenshot_path).await?;
-                                        }
-                                        let img = b.capture.capture(None).await?;
-                                        let ocr = b.auto_upgrade_ocr.borrow();
-                                        let loot = xbemod_core::attack::read_enemy_loot(
-                                            &img,
-                                            &ocr,
-                                            &b.attack_roi,
-                                            true,
-                                        );
-                                        Ok(VisionTaskResult::ok(
-                                            VisionTarget::Attack,
-                                            format!(
-                                                "Enemy Loot -> G:{} E:{} D:{} (ok={}) | saved Logs/attack_crops/enemy_loot_overlay.png",
-                                                loot.gold, loot.elixir, loot.dark, loot.ok
-                                            ),
-                                        ))
-                                    },
-                                );
-                            }
-
-                            if ui.button(format!("{}  Scan AttackBar", icons::SCAN)).clicked() {
-                                s.add_log("INFO", "VisionTester: running Scan AttackBar...");
-                                s.spawn_vision_task(
-                                    VisionTarget::Attack,
-                                    true,
-                                    true,
-                                    "Running Scan AttackBar...",
-                                    |mut b| async move {
-                                        if !b.screenshot_path.as_os_str().is_empty() {
-                                            b.emulator.take_screenshot(&b.screenshot_path).await?;
-                                        }
-                                        let img = b.capture.capture(None).await?;
-                                        let ocr = b.auto_upgrade_ocr.borrow();
-                                        let bar = xbemod_core::attack::scan_attack_bar(
-                                            &img,
-                                            &ocr,
-                                            &b.attack_roi,
-                                            &b.attack_assets,
-                                            true,
-                                        );
-                                        let desc: Vec<String> = bar
-                                            .slots
-                                            .iter()
-                                            .map(|sl| format!("[{}] {}x{}", sl.slot_index, sl.name, sl.amount))
-                                            .collect();
-                                        Ok(VisionTaskResult::ok(
-                                            VisionTarget::Attack,
-                                            format!(
-                                                "AttackBar ({} slots): {} | saved Logs/attack_crops/attack_bar_overlay.png",
-                                                bar.slots.len(),
-                                                if desc.is_empty() { "<empty>".into() } else { desc.join(", ") }
-                                            ),
-                                        ))
-                                    },
-                                );
-                            }
-
-                            if ui.button(format!("{}  Test Battle EBO", icons::EYE)).clicked() {
-                                s.add_log("INFO", "VisionTester: running Test Battle EBO...");
-                                s.spawn_vision_task(
-                                    VisionTarget::Attack,
-                                    true,
-                                    false,
-                                    "Running Test Battle EBO...",
-                                    |mut b| async move {
-                                        if !b.screenshot_path.as_os_str().is_empty() {
-                                            b.emulator.take_screenshot(&b.screenshot_path).await?;
-                                        }
-                                        let img = b.capture.capture(None).await?;
-                                        let ocr = b.auto_upgrade_ocr.borrow();
-                                        let snap = xbemod_core::attack::inspect_battle_ebo(
-                                            &img,
-                                            &ocr,
-                                            &b.attack_roi,
-                                            true,
-                                        );
-                                        Ok(VisionTaskResult::ok(
-                                            VisionTarget::Attack,
-                                            format!(
-                                                "EBO -> pct={:?} raw={:?} | stars={} {:?} | storage_full={} {:?} ({}) | saved Logs/attack_crops/ebo_overlay.png",
-                                                snap.damage_pct,
-                                                snap.damage_raw,
-                                                snap.stars,
-                                                snap.star_hits,
-                                                snap.storage_full,
-                                                snap.storage_hits,
-                                                snap.storage_debug,
-                                            ),
-                                        ))
-                                    },
-                                );
-                            }
-
-                            if ui.button(format!("{}  Test SmartFarm Plan", icons::SCAN)).clicked() {
-                                s.add_log("INFO", "VisionTester: running Test SmartFarm Plan...");
-                                s.spawn_vision_task(
-                                    VisionTarget::Attack,
-                                    true,
-                                    false,
-                                    "Running Test SmartFarm Plan...",
-                                    |mut b| async move {
-                                        if !b.screenshot_path.as_os_str().is_empty() {
-                                            b.emulator.take_screenshot(&b.screenshot_path).await?;
-                                        }
-                                        let img = b.capture.capture(None).await?;
-                                        let rep = xbemod_core::attack::inspect_smartfarm_plan(
-                                            &img,
-                                            &b.attack_roi,
-                                            true,
-                                        );
-                                        Ok(VisionTaskResult::ok(
-                                            VisionTarget::Attack,
-                                            format!(
-                                                "{} | saved Logs/attack_crops/smartfarm_debug.png",
-                                                rep.format_summary()
-                                            ),
-                                        ))
-                                    },
-                                );
-                            }
-
-                            if ui.button(format!("{}  Test Enemy Base Size", icons::CROSSHAIR)).clicked() {
-                                s.add_log("INFO", "VisionTester: running Test Enemy Base Size (AllSceneries)...");
-                                s.spawn_vision_task(
-                                    VisionTarget::Attack,
-                                    false,
-                                    false,
-                                    "Running Test Enemy Base Size...",
-                                    |mut b| async move {
-                                        if !b.screenshot_path.as_os_str().is_empty() {
-                                            b.emulator.take_screenshot(&b.screenshot_path).await?;
-                                        }
-                                        let img = b.capture.capture(None).await?;
-                                        let msg = xbemod_core::village::size::inspect_enemy_base_size(&img);
-                                        Ok(VisionTaskResult::ok(VisionTarget::Attack, msg))
-                                    },
-                                );
-                            }
-
-                            if ui.button(format!("{}  Test ReturnHome Loot", icons::COINS)).clicked() {
-                                s.add_log("INFO", "VisionTester: running Test ReturnHome Loot (Gain + Bonus)...");
-                                s.spawn_vision_task(
-                                    VisionTarget::Attack,
-                                    true,
-                                    false,
-                                    "Running Test ReturnHome Loot...",
-                                    |mut b| async move {
-                                        if !b.screenshot_path.as_os_str().is_empty() {
-                                            b.emulator.take_screenshot(&b.screenshot_path).await?;
-                                        }
-                                        let img = b.capture.capture(None).await?;
-                                        let ocr = b.auto_upgrade_ocr.borrow();
-                                        let rh = xbemod_core::attack::read_return_home_loot(
-                                            &img,
-                                            &ocr,
-                                            &b.attack_roi,
-                                            true,
-                                            true,
-                                        );
-                                        Ok(VisionTaskResult::ok(
-                                            VisionTarget::Attack,
-                                            format!(
-                                                "ReturnHome -> Gain(G={} E={} D={}) | Bonus(G={} E={} D={}) | saved Logs/attack_crops/return_home_overlay.png",
-                                                rh.gain.gold,
-                                                rh.gain.elixir,
-                                                rh.gain.dark,
-                                                rh.bonus.gold,
-                                                rh.bonus.elixir,
-                                                rh.bonus.dark,
-                                            ),
-                                        ))
-                                    },
-                                );
-                            }
-                        });
-                    });
-                    if !s.vision_attack_status.is_empty() {
-                        ui.add_space(8.0);
-                        egui::Frame::none()
-                            .fill(BG_INPUT)
-                            .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-                            .rounding(Rounding::same(6.0))
-                            .inner_margin(Margin::symmetric(10.0, 6.0))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&s.vision_attack_status)
-                                            .monospace()
-                                            .color(TEXT_PRIMARY),
-                                    )
-                                    .wrap(),
-                                );
-                            });
-                    }
-                },
-            );
-
-            }
-            if cat == 0 || cat == 5 {
-            self.card_with_icon(
-                ui,
-                icons::HAMMER,
-                "Upgrade Menu & Auto-Upgrade (test-upgrades)",
-                Some("OCR reader test & full-loop auto-upgrade runner"),
-                |s, ui| {
-                    ui.add_enabled_ui(!s.running && !s.vision_pending, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            if ui
-                                .button(format!("{}  Read Upgrade Menu", icons::SCAN))
-                                .clicked()
-                            {
-                                s.spawn_vision_task(
-                                    VisionTarget::Upgrade,
-                                    false,
-                                    false,
-                                    "Running Read Upgrade Menu...",
-                                    |mut b| async move {
-                                        let corner = std::path::PathBuf::from("assets")
-                                            .join("templates")
-                                            .join("upgrade")
-                                            .join("corner.png");
-                                        let font = std::path::PathBuf::from("assets")
-                                            .join("ocr_symbols")
-                                            .join("coc-upgrademenu-name");
-                                        let rows = xbemod_core::vision_test::read_upgrade_menu(
-                                            &*b.emulator,
-                                            &mut *b.capture,
-                                            &b.screenshot_path,
-                                            &corner,
-                                            &font,
-                                            "coc-upgrademenu-name",
-                                        )
-                                        .await?;
-                                        Ok(VisionTaskResult::ok(
-                                            VisionTarget::Upgrade,
-                                            format!("{} rows", rows.len()),
-                                        ))
-                                    },
-                                );
-                            }
-
-                            if ui
-                                .button(format!("{}  Test BuilderMenu Entry (HV/BB)", icons::HAMMER))
-                                .on_hover_text(
-                                    "Tes flow ketat: 1) Wajib MainScreen (auto HV/BB) -> 2) Tap tombol Builder -> 3) Poll is_builder_menu (2.5s) & lapor diff pixel",
-                                )
-                                .clicked()
-                            {
-                                s.spawn_vision_task(
-                                    VisionTarget::Upgrade,
-                                    true,
-                                    false,
-                                    "Testing BuilderMenu Entry Flow (HV/BB)...",
-                                    |mut b| async move {
-                                        let msg = xbemod_core::vision_test::test_builder_menu_entry_flow(&mut b).await?;
-                                        Ok(VisionTaskResult::ok(VisionTarget::Upgrade, msg))
-                                    },
-                                );
-                            }
-
-                            if ui
-                                .button(format!("{}  Inspect Drawer Tab & HUD", icons::EYE))
-                                .on_hover_text(
-                                    "Deteksi Tab aktif (Buildings/Lab/Blacksmith/PetHouse), stok HUD kiri, progress bar, & kartu di drawer",
-                                )
-                                .clicked()
-                            {
-                                s.spawn_vision_task(
-                                    VisionTarget::Upgrade,
-                                    true,
-                                    false,
-                                    "Inspecting Upgrade Drawer Tab & HUD...",
-                                    |mut b| async move {
-                                        let msg = xbemod_core::vision_test::inspect_upgrade_drawer_tab(&mut b).await?;
-                                        Ok(VisionTaskResult::ok(VisionTarget::Upgrade, msg))
-                                    },
-                                );
-                            }
-
-                            if widgets::cta_button(
-                                ui,
-                                icons::HAMMER,
-                                "Test Auto-Upgrade (Full Loop)",
-                                ACCENT,
-                            )
-                            .on_hover_text(
-                                "Jalankan full loop run_auto_upgrade (non-blocking, pakai config profil saat ini)",
-                            )
-                            .clicked()
-                            {
-                                s.start_test_auto_upgrade();
-                            }
-
-                            if widgets::cta_button(
-                                ui,
-                                icons::SHIELD,
-                                "Test Upgrade Wall",
-                                ACCENT,
-                            )
-                            .on_hover_text(
-                                "Jalankan khusus run_wall_upgrade (2-pass Builder Menu -> cost termurah -> upgrade_more/add_wall, pakai config profil saat ini)",
-                            )
-                            .clicked()
-                            {
-                                s.start_test_wall_upgrade();
-                            }
-
-                            ui.checkbox(
-                                &mut s.vision_upgrade_dry_run,
-                                "Dry-run (stop sebelum klik Upgrade)",
-                            );
-                        });
-                    });
-                    if !s.vision_upgrade_status.is_empty() {
-                        ui.add_space(6.0);
-                        egui::Frame::none()
-                            .fill(BG_INPUT)
-                            .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-                            .rounding(Rounding::same(6.0))
-                            .inner_margin(Margin::symmetric(10.0, 6.0))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&s.vision_upgrade_status)
-                                            .monospace()
-                                            .color(TEXT_PRIMARY),
-                                    )
-                                    .wrap(),
-                                );
-                            });
-                    }
-                },
-            );
-
-            }
-            if cat == 0 || cat == 6 {
-            self.card_with_icon(
-                ui,
-                icons::SHIELD,
-                "Clan Chat & Donate Window (donate)",
-                Some("Test chat_new_badge on MainScreen or DonateWindow anchor + relative troop/spell offsets"),
-                |s, ui| {
-                    ui.add_enabled_ui(!s.running && !s.vision_pending, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            if ui.button(format!("{}  Test Chat Badge", icons::SCAN)).clicked() {
-                                s.add_log("INFO", "VisionTester: running Test Chat Badge...");
-                                s.spawn_vision_task(
-                                    VisionTarget::Donate,
-                                    false,
-                                    false,
-                                    "Running Test Chat Badge...",
-                                    |mut b| async move {
-                                        let msg = xbemod_core::vision_test::test_chat_badge(
-                                            &*b.emulator,
-                                            &mut *b.capture,
-                                            &b.screenshot_path,
-                                            &b.screen_cfg,
-                                        )
-                                        .await?;
-                                        Ok(VisionTaskResult::ok(VisionTarget::Donate, msg))
-                                    },
-                                );
-                            }
-
-                            if ui.button(format!("{}  Test Donate Window", icons::USER)).clicked() {
-                                s.add_log("INFO", "VisionTester: running Test Donate Window...");
-                                s.spawn_vision_task(
-                                    VisionTarget::Donate,
-                                    false,
-                                    false,
-                                    "Running Test Donate Window...",
-                                    |mut b| async move {
-                                        let msg = xbemod_core::vision_test::test_donate_window(
-                                            &*b.emulator,
-                                            &mut *b.capture,
-                                            &b.screenshot_path,
-                                            &b.screen_cfg,
-                                            &b.donate_roi,
-                                            b.config.advanced.template_confidence,
-                                        )
-                                        .await?;
-                                        Ok(VisionTaskResult::ok(VisionTarget::Donate, msg))
-                                    },
-                                );
-                            }
-
-                            if ui.button(format!("{}  Test Chat Scroll Btns", icons::ARROWS_CLOCKWISE)).clicked() {
-                                s.add_log("INFO", "VisionTester: running Test Chat Scroll Btns...");
-                                s.spawn_vision_task(
-                                    VisionTarget::Donate,
-                                    false,
-                                    false,
-                                    "Running Test Chat Scroll Btns...",
-                                    |mut b| async move {
-                                        let msg = xbemod_core::vision_test::test_chat_scroll_buttons(
-                                            &*b.emulator,
-                                            &mut *b.capture,
-                                            &b.screenshot_path,
-                                            &b.screen_cfg,
-                                            &b.donate_roi,
-                                            b.config.advanced.template_confidence,
-                                        )
-                                        .await?;
-                                        Ok(VisionTaskResult::ok(VisionTarget::Donate, msg))
-                                    },
-                                );
-                            }
-
-                            if ui.button(format!("{}  Test Request Button", icons::CHECK)).clicked() {
-                                s.add_log("INFO", "VisionTester: running Test Request Button...");
-                                s.spawn_vision_task(
-                                    VisionTarget::Donate,
-                                    false,
-                                    false,
-                                    "Running Test Request Button...",
-                                    |mut b| async move {
-                                        let msg = xbemod_core::vision_test::test_request_button(
-                                            &*b.emulator,
-                                            &mut *b.capture,
-                                            &b.screenshot_path,
-                                            &b.screen_cfg,
-                                            &b.donate_roi,
-                                            b.config.advanced.template_confidence,
-                                        )
-                                        .await?;
-                                        Ok(VisionTaskResult::ok(VisionTarget::Donate, msg))
-                                    },
-                                );
-                            }
-
-                            if ui.button(format!("{}  Test Donate Button", icons::CROSSHAIR)).clicked() {
-                                s.add_log("INFO", "VisionTester: running Test Donate Button...");
-                                s.spawn_vision_task(
-                                    VisionTarget::Donate,
-                                    false,
-                                    false,
-                                    "Running Test Donate Button...",
-                                    |mut b| async move {
-                                        let msg = xbemod_core::vision_test::test_donate_button(
-                                            &*b.emulator,
-                                            &mut *b.capture,
-                                            &b.screenshot_path,
-                                            &b.screen_cfg,
-                                            &b.donate_roi,
-                                            b.config.advanced.template_confidence,
-                                        )
-                                        .await?;
-                                        Ok(VisionTaskResult::ok(VisionTarget::Donate, msg))
-                                    },
-                                );
-                            }
-
-                            if ui.button(format!("{}  Test Donate Cards", icons::SCAN)).clicked() {
-                                s.add_log("INFO", "VisionTester: running Test Donate Cards...");
-                                s.spawn_vision_task(
-                                    VisionTarget::Donate,
-                                    false,
-                                    false,
-                                    "Running Test Donate Cards...",
-                                    |mut b| async move {
-                                        let msg = xbemod_core::vision_test::test_donate_cards(
-                                            &*b.emulator,
-                                            &mut *b.capture,
-                                            &b.screenshot_path,
-                                            &b.screen_cfg,
-                                            &b.donate_roi,
-                                            b.config.advanced.template_confidence,
-                                        )
-                                        .await?;
-                                        Ok(VisionTaskResult::ok(VisionTarget::Donate, msg))
-                                    },
-                                );
-                            }
-
-                            if widgets::cta_button(
-                                ui,
-                                icons::SHIELD,
-                                "Test Donate (Full Loop)",
-                                ACCENT,
-                            )
-                            .on_hover_text(
-                                "Jalankan full loop Donate (open_clan_chat -> opsional Request -> run_donate_cc_in_open_chat -> close_clan_chat)",
-                            )
-                            .clicked()
-                            {
-                                s.start_test_donate_full();
-                            }
-
-                            ui.checkbox(
-                                &mut s.vision_donate_include_request,
-                                "Include Request CC",
-                            );
-                        });
-                    });
-                    if !s.vision_donate_status.is_empty() {
-                        ui.add_space(6.0);
-                        egui::Frame::none()
-                            .fill(BG_INPUT)
-                            .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-                            .rounding(Rounding::same(6.0))
-                            .inner_margin(Margin::symmetric(10.0, 6.0))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&s.vision_donate_status)
-                                            .monospace()
-                                            .color(TEXT_PRIMARY),
-                                    )
-                                    .wrap(),
-                                );
-                            });
-                    }
-                },
-            );
             }
         });
     }

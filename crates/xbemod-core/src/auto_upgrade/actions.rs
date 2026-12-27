@@ -430,44 +430,35 @@ async fn close_magic_items_cleanly(
     Ok(())
 }
 
-/// Cek & aktifkan Builder Potion secara aman (semua langkah diverifikasi template).
-pub async fn check_builder_potion(
+async fn open_magic_items_from_menu(
     emulator: &dyn EmulatorControl,
     capture: &mut dyn ScreenCapture,
     screenshot_path: &Path,
+    screen: &Image,
     assets: &AutoUpgradeAssets,
     roi: &AutoUpgradeRoiConfig,
-    config: &AutoUpgradeConfig,
     screen_cfg: &CoCScreenConfig,
+    label: &str,
 ) -> Result<bool> {
-    if !config.use_builder_potion {
-        return Ok(false);
-    }
-
-    let screen = grab_screen(emulator, capture, screenshot_path).await?;
-    if !is_least_upgrade_time_over_one_day(&screen, assets, roi).await {
-        tracing::info!("Skip Builder Potion: least upgrade time <= 1 hari");
-        return Ok(false);
-    }
-
     let Some(magic_btn_tpl) = &assets.magic_items else {
-        tracing::warn!("check_builder_potion: template menu/magic_items_btn.png belum dimuat");
+        tracing::warn!("{}: template menu/magic_items_btn.png belum dimuat", label);
         return Ok(false);
     };
     let Some(magic_btn_match) = match_in_rect(
-        &screen,
+        screen,
         magic_btn_tpl,
         rect_bounds(roi.magic_items_btn_region),
         0.80,
     ) else {
         if let Some(hint) = match_in_rect(
-            &screen,
+            screen,
             magic_btn_tpl,
             (0, 0, screen.width() as i32, screen.height() as i32),
             0.60,
         ) {
             tracing::info!(
-                "Skip Builder Potion: magic_items_btn tidak di {:?}, ditemukan di ({}, {}, w={}, h={}) conf={:.2}",
+                "Skip {}: magic_items_btn tidak di {:?}, ditemukan di ({}, {}, w={}, h={}) conf={:.2}",
+                label,
                 roi.magic_items_btn_region,
                 hint.x,
                 hint.y,
@@ -477,14 +468,21 @@ pub async fn check_builder_potion(
             );
         } else {
             tracing::info!(
-                "Skip Builder Potion: magic_items_btn.png tidak ditemukan di {:?}",
+                "Skip {}: magic_items_btn.png tidak ditemukan di {:?}",
+                label,
                 roi.magic_items_btn_region
             );
         }
         return Ok(false);
     };
 
-    tracing::info!("Magic Items button ditemukan, membuka window Magic Items");
+    tracing::info!(
+        "{}: Magic Items button ditemukan di ({}, {}) conf={:.2}, membuka window Magic Items",
+        label,
+        magic_btn_match.x,
+        magic_btn_match.y,
+        magic_btn_match.confidence
+    );
     tap_rect_random(
         emulator,
         (magic_btn_match.x, magic_btn_match.y, magic_btn_match.w, magic_btn_match.h),
@@ -502,36 +500,67 @@ pub async fn check_builder_potion(
     .await
     .is_err()
     {
-        tracing::warn!("check_builder_potion: MagicItemWindow tidak muncul dalam 2500ms");
+        tracing::warn!("{}: MagicItemWindow tidak muncul dalam 2500ms", label);
         return Ok(false);
     }
     wait_ms(300).await;
+    Ok(true)
+}
 
-    let Some(potion_tpl) = &assets.builder_potion else {
-        tracing::warn!("check_builder_potion: template dialogs/builder_potion_img.png belum dimuat");
-        close_magic_items_cleanly(emulator, capture, screenshot_path, screen_cfg).await?;
-        return Ok(false);
-    };
-
-    let magic_screen = grab_screen(emulator, capture, screenshot_path).await?;
+async fn activate_potion_in_open_magic_window(
+    emulator: &dyn EmulatorControl,
+    capture: &mut dyn ScreenCapture,
+    screenshot_path: &Path,
+    magic_screen: &Image,
+    potion_tpl: &xbemod_vision::Template,
+    assets: &AutoUpgradeAssets,
+    roi: &AutoUpgradeRoiConfig,
+    config: &AutoUpgradeConfig,
+    screen_cfg: &CoCScreenConfig,
+    label: &str,
+    tpl_name: &str,
+) -> Result<bool> {
     let Some(potion_match) = match_in_rect(
-        &magic_screen,
+        magic_screen,
         potion_tpl,
         rect_bounds(roi.magic_items_potion_region),
         0.80,
     ) else {
-        tracing::info!(
-            "Skip Builder Potion: builder_potion_img.png tidak ditemukan di {:?}",
-            roi.magic_items_potion_region
-        );
+        if let Some(hint) = match_in_rect(
+            magic_screen,
+            potion_tpl,
+            rect_bounds(roi.magic_items_potion_region),
+            0.50,
+        ) {
+            tracing::info!(
+                "Skip {}: {} near-miss di ({}, {}, w={}, h={}) conf={:.3} (ROI={:?})",
+                label,
+                tpl_name,
+                hint.x,
+                hint.y,
+                hint.w,
+                hint.h,
+                hint.confidence,
+                roi.magic_items_potion_region
+            );
+        } else {
+            tracing::info!(
+                "Skip {}: {} tidak ditemukan di {:?} (best < 0.50)",
+                label,
+                tpl_name,
+                roi.magic_items_potion_region
+            );
+        }
         close_magic_items_cleanly(emulator, capture, screenshot_path, screen_cfg).await?;
         return Ok(false);
     };
 
     tracing::info!(
-        "Builder Potion ditemukan di ({}, {}), membuka detail Sell/Use",
+        "{} ditemukan di ({}, {}) conf={:.3}, membuka detail Sell/Use",
+        label,
         potion_match.x,
-        potion_match.y
+        potion_match.y,
+        potion_match.confidence
     );
     tap_rect_random(
         emulator,
@@ -541,7 +570,7 @@ pub async fn check_builder_potion(
     wait_ms(600).await;
 
     let Some(use_tpl) = &assets.magic_items_use else {
-        tracing::warn!("check_builder_potion: template dialogs/magic_items_use.png belum dimuat");
+        tracing::warn!("{}: template dialogs/magic_items_use.png belum dimuat", label);
         close_magic_items_cleanly(emulator, capture, screenshot_path, screen_cfg).await?;
         return Ok(false);
     };
@@ -554,7 +583,8 @@ pub async fn check_builder_potion(
         0.80,
     ) else {
         tracing::info!(
-            "Skip Builder Potion: tombol Use tidak ditemukan di {:?} (stok kosong / boost sudah aktif)",
+            "Skip {}: tombol Use tidak ditemukan di {:?} (stok kosong / boost sudah aktif)",
+            label,
             roi.magic_items_use_region
         );
         close_magic_items_cleanly(emulator, capture, screenshot_path, screen_cfg).await?;
@@ -562,7 +592,8 @@ pub async fn check_builder_potion(
     };
 
     tracing::info!(
-        "Aktifkan Builder Potion (klik tombol Use di ({}, {}) conf={:.2})",
+        "Aktifkan {} (klik tombol Use di ({}, {}) conf={:.2})",
+        label,
         use_match.x,
         use_match.y,
         use_match.confidence
@@ -576,7 +607,8 @@ pub async fn check_builder_potion(
 
     let Some(confirm_tpl) = &assets.magic_items_use_confirm else {
         tracing::warn!(
-            "check_builder_potion: template dialogs/magic_items_use_confirm.png belum dimuat"
+            "{}: template dialogs/magic_items_use_confirm.png belum dimuat",
+            label
         );
         close_magic_items_cleanly(emulator, capture, screenshot_path, screen_cfg).await?;
         return Ok(false);
@@ -592,7 +624,8 @@ pub async fn check_builder_potion(
         {
             if config.test_mode {
                 tracing::info!(
-                    "Builder Potion (DRY-RUN): tombol confirm ditemukan di ({}, {}) conf={:.2} (attempt {}/3) — stop sebelum klik confirm",
+                    "{} (DRY-RUN): tombol confirm ditemukan di ({}, {}) conf={:.2} (attempt {}/3) — stop sebelum klik confirm",
+                    label,
                     confirm_match.x,
                     confirm_match.y,
                     confirm_match.confidence,
@@ -602,7 +635,8 @@ pub async fn check_builder_potion(
                 return Ok(false);
             }
             tracing::info!(
-                "Konfirmasi penggunaan Builder Potion di ({}, {}) conf={:.2} (attempt {}/3)",
+                "Konfirmasi penggunaan {} di ({}, {}) conf={:.2} (attempt {}/3)",
+                label,
                 confirm_match.x,
                 confirm_match.y,
                 confirm_match.confidence,
@@ -634,7 +668,8 @@ pub async fn check_builder_potion(
             let step = detect_screen(&analyzer, s, screen_cfg);
             if matches!(step, ScreenStep::MainScreen | ScreenStep::BuilderMenu) {
                 tracing::info!(
-                    "Builder Potion: layar sudah kembali ke {:?} tanpa dialog confirm",
+                    "{}: layar sudah kembali ke {:?} tanpa dialog confirm",
+                    label,
                     step
                 );
                 return Ok(true);
@@ -646,7 +681,8 @@ pub async fn check_builder_potion(
                 0.60,
             ) {
                 tracing::warn!(
-                    "check_builder_potion: confirm tidak di {:?}, hint di ({}, {}, w={}, h={}) conf={:.2}",
+                    "{}: confirm tidak di {:?}, hint di ({}, {}, w={}, h={}) conf={:.2}",
+                    label,
                     roi.magic_items_use_confirm_region,
                     hint.x,
                     hint.y,
@@ -656,7 +692,8 @@ pub async fn check_builder_potion(
                 );
             } else {
                 tracing::warn!(
-                    "check_builder_potion: magic_items_use_confirm.png tidak ditemukan di {:?} (screen={:?})",
+                    "{}: magic_items_use_confirm.png tidak ditemukan di {:?} (screen={:?})",
+                    label,
                     roi.magic_items_use_confirm_region,
                     step
                 );
@@ -668,6 +705,178 @@ pub async fn check_builder_potion(
 
     close_magic_items_cleanly(emulator, capture, screenshot_path, screen_cfg).await?;
     Ok(true)
+}
+
+/// Cek & aktifkan Builder Potion secara aman.
+/// Mengembalikan `(builder_potion_used, lab_potion_seen)` di mana `lab_potion_seen`
+/// terisi `Some(true/false)` hanya bila `config.use_lab_potion` aktif dan `MagicItemWindow` terbuka.
+pub async fn check_builder_potion(
+    emulator: &dyn EmulatorControl,
+    capture: &mut dyn ScreenCapture,
+    screenshot_path: &Path,
+    assets: &AutoUpgradeAssets,
+    roi: &AutoUpgradeRoiConfig,
+    config: &AutoUpgradeConfig,
+    screen_cfg: &CoCScreenConfig,
+) -> Result<(bool, Option<bool>)> {
+    if !config.use_builder_potion {
+        return Ok((false, None));
+    }
+
+    let screen = grab_screen(emulator, capture, screenshot_path).await?;
+    if !is_least_upgrade_time_over_one_day(&screen, assets, roi).await {
+        tracing::info!("Skip Builder Potion: least upgrade time <= 1 hari");
+        return Ok((false, None));
+    }
+
+    if !open_magic_items_from_menu(
+        emulator,
+        capture,
+        screenshot_path,
+        &screen,
+        assets,
+        roi,
+        screen_cfg,
+        "Builder Potion",
+    )
+    .await?
+    {
+        return Ok((false, None));
+    }
+
+    let magic_screen = grab_screen(emulator, capture, screenshot_path).await?;
+
+    // Peek Research Potion while MagicItemWindow is already open so Lab tab can skip reopening when missing.
+    let lab_potion_seen = if config.use_lab_potion {
+        if let Some(lab_tpl) = &assets.research_potion {
+            if let Some(m) = match_in_rect(
+                &magic_screen,
+                lab_tpl,
+                rect_bounds(roi.magic_items_potion_region),
+                0.80,
+            ) {
+                tracing::info!(
+                    "Peek Lab Potion: FOUND pos=({}, {}) conf={:.3} (ROI={:?})",
+                    m.x,
+                    m.y,
+                    m.confidence,
+                    roi.magic_items_potion_region
+                );
+                Some(true)
+            } else if let Some(hint) = match_in_rect(
+                &magic_screen,
+                lab_tpl,
+                rect_bounds(roi.magic_items_potion_region),
+                0.50,
+            ) {
+                tracing::info!(
+                    "Peek Lab Potion: NOT FOUND (near-miss pos=({}, {}) conf={:.3} ROI={:?})",
+                    hint.x,
+                    hint.y,
+                    hint.confidence,
+                    roi.magic_items_potion_region
+                );
+                Some(false)
+            } else {
+                tracing::info!(
+                    "Peek Lab Potion: NOT FOUND in {:?} (best < 0.50)",
+                    roi.magic_items_potion_region
+                );
+                Some(false)
+            }
+        } else {
+            tracing::warn!("Peek Lab Potion: template dialogs/research_potion_img.png belum dimuat");
+            None
+        }
+    } else {
+        None
+    };
+
+    let Some(potion_tpl) = &assets.builder_potion else {
+        tracing::warn!("Builder Potion: template dialogs/builder_potion_img.png belum dimuat");
+        close_magic_items_cleanly(emulator, capture, screenshot_path, screen_cfg).await?;
+        return Ok((false, lab_potion_seen));
+    };
+
+    let used = activate_potion_in_open_magic_window(
+        emulator,
+        capture,
+        screenshot_path,
+        &magic_screen,
+        potion_tpl,
+        assets,
+        roi,
+        config,
+        screen_cfg,
+        "Builder Potion",
+        "dialogs/builder_potion_img.png",
+    )
+    .await?;
+    Ok((used, lab_potion_seen))
+}
+
+/// Cek & aktifkan Research (Lab) Potion saat upgrade aktif di Laboratory > 1 hari.
+/// Bila `lab_potion_seen == Some(false)` (hasil intip saat `check_builder_potion`), langsung skip tanpa membuka `MagicItemWindow`.
+pub async fn check_lab_potion(
+    emulator: &dyn EmulatorControl,
+    capture: &mut dyn ScreenCapture,
+    screenshot_path: &Path,
+    assets: &AutoUpgradeAssets,
+    roi: &AutoUpgradeRoiConfig,
+    config: &AutoUpgradeConfig,
+    screen_cfg: &CoCScreenConfig,
+    lab_potion_seen: Option<bool>,
+) -> Result<bool> {
+    if !config.use_lab_potion {
+        return Ok(false);
+    }
+    if lab_potion_seen == Some(false) {
+        tracing::info!("Skip Lab Potion: research_potion_img.png tidak ada saat intip MagicItemWindow");
+        return Ok(false);
+    }
+
+    let screen = grab_screen(emulator, capture, screenshot_path).await?;
+    if !is_least_upgrade_time_over_one_day(&screen, assets, roi).await {
+        tracing::info!("Skip Lab Potion: least upgrade time <= 1 hari");
+        return Ok(false);
+    }
+
+    if !open_magic_items_from_menu(
+        emulator,
+        capture,
+        screenshot_path,
+        &screen,
+        assets,
+        roi,
+        screen_cfg,
+        "Lab Potion",
+    )
+    .await?
+    {
+        return Ok(false);
+    }
+
+    let Some(potion_tpl) = &assets.research_potion else {
+        tracing::warn!("Lab Potion: template dialogs/research_potion_img.png belum dimuat");
+        close_magic_items_cleanly(emulator, capture, screenshot_path, screen_cfg).await?;
+        return Ok(false);
+    };
+
+    let magic_screen = grab_screen(emulator, capture, screenshot_path).await?;
+    activate_potion_in_open_magic_window(
+        emulator,
+        capture,
+        screenshot_path,
+        &magic_screen,
+        potion_tpl,
+        assets,
+        roi,
+        config,
+        screen_cfg,
+        "Lab Potion",
+        "dialogs/research_potion_img.png",
+    )
+    .await
 }
 
 /// Cek apakah jendela Gem terbuka melalui satu pixel ROI auto-upgrade.

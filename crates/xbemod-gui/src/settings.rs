@@ -306,6 +306,21 @@ impl ConfigApp {
                     .wrap(),
                 );
 
+                ui.add_space(6.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.upgrade.use_lab_potion,
+                    xbemod_common::tr("settings.upgrades.use_lab_potion"),
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(xbemod_common::tr("settings.upgrades.use_lab_potion_desc"))
+                            .small()
+                            .color(TEXT_MUTED),
+                    )
+                    .wrap(),
+                );
+
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(6.0);

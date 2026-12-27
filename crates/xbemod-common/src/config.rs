@@ -497,6 +497,8 @@ pub struct UpgradeConfig {
     pub hero_reserved_builder: i32,
     /// Activate Builder Potion when 0 builders are free and min upgrade time > 1d.
     pub use_builder_potion: bool,
+    /// Activate Research Potion in Laboratory when current lab upgrade time > 1d.
+    pub use_lab_potion: bool,
     /// Use Books of Heroes when upgrading heroes.
     pub use_hero_books: bool,
     /// Minimum upgrade duration (days) to trigger hero books.
@@ -538,6 +540,7 @@ impl Default for UpgradeConfig {
             upgrade_wall_save_builder: false,
             hero_reserved_builder: 0,
             use_builder_potion: false,
+            use_lab_potion: false,
             use_hero_books: false,
             hero_min_upgrade_days: 0,
             smart_min_gold: 50_000,

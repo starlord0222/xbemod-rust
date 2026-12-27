@@ -5130,3 +5130,69 @@ pub async fn test_clan_games_challenge_progress(
 
     Ok(report)
 }
+
+/// Vision Tester: BuilderMenu -> Laboratory tab -> ROI overlay + check_lab_potion.
+pub async fn test_lab_potion(bot: &mut crate::Bot, dry_run: bool) -> Result<String> {
+    use crate::auto_upgrade::actions::{
+        check_lab_potion, is_least_upgrade_time_over_one_day, open_main_builder, switch_builder_tab,
+    };
+    use crate::auto_upgrade::models::UpgradeTab;
+    use crate::auto_upgrade::vision::has_active_top_progress_bar;
+    use crate::helpers::pixels::{draw_rect, grab_screen};
+
+    if bot.auto_upgrade_assets.tab_lab.is_none() {
+        let au_dir = std::path::Path::new("assets").join("templates").join("auto_upgrade");
+        bot.auto_upgrade_assets = crate::auto_upgrade::assets::AutoUpgradeAssets::load(&au_dir);
+    }
+    tracing::info!(
+        "VisionTester [Lab Potion]: assets tab_lab={} least_time_d={} research_potion={}",
+        bot.auto_upgrade_assets.tab_lab.is_some(),
+        bot.auto_upgrade_assets.least_time_d.is_some(),
+        bot.auto_upgrade_assets.research_potion.is_some(),
+    );
+
+    if !open_main_builder(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path, &bot.auto_upgrade_roi, &bot.screen_cfg).await? {
+        return Ok("lab_potion: gagal membuka BuilderMenu".to_string());
+    }
+    if !switch_builder_tab(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path, &bot.auto_upgrade_assets, &*bot.auto_upgrade_ocr.borrow(), &bot.auto_upgrade_roi, UpgradeTab::Laboratory).await? {
+        return Ok("lab_potion: gagal pindah ke tab Laboratory".to_string());
+    }
+    let screen = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+    let active_bar = has_active_top_progress_bar(&screen, &bot.auto_upgrade_roi);
+    let over_1d = is_least_upgrade_time_over_one_day(&screen, &bot.auto_upgrade_assets, &bot.auto_upgrade_roi).await;
+    let d_conf = bot.auto_upgrade_assets.least_time_d.as_ref().and_then(|tpl| {
+        let (rx, ry, rw, rh) = bot.auto_upgrade_roi.least_upgrade_time;
+        xbemod_vision::TemplateMatcher { min_confidence: 0.0, ..Default::default() }
+            .find_best_region(&screen, tpl, (rx, ry, rx + rw as i32, ry + rh as i32))
+            .map(|m| m.confidence)
+    });
+
+    let dir = xbemod_common::logs_path("village_crops");
+    let _ = std::fs::create_dir_all(&dir);
+    let mut ov = screen.clone();
+    let (lx, ly, lw, lh) = bot.auto_upgrade_roi.least_upgrade_time;
+    draw_rect(&mut ov, lx, ly, lw, lh, if over_1d { (0, 255, 120, 255) } else { (255, 140, 0, 255) }, 2);
+    let (mx, my, mw, mh) = bot.auto_upgrade_roi.magic_items_btn_region;
+    draw_rect(&mut ov, mx, my, mw, mh, (0, 220, 255, 255), 2);
+    let ov_saved = ov.save(dir.join("lab_potion_tab_overlay.png")).is_ok();
+    let ov_note = if ov_saved { " | overlay: Logs/village_crops/lab_potion_tab_overlay.png" } else { "" };
+    let mode = if dry_run { "DRY-RUN" } else { "LIVE" };
+
+    tracing::info!(
+        "VisionTester [Lab Potion]: active_bar={} over_1d={} d_conf={:?} least_roi={:?} magic_btn_roi={:?} overlay={}",
+        active_bar, over_1d, d_conf, bot.auto_upgrade_roi.least_upgrade_time, bot.auto_upgrade_roi.magic_items_btn_region, ov_saved
+    );
+    if !active_bar {
+        return Ok(format!("lab_potion [{}]: active_bar=false over_1d={} d_conf={:?} -> skip{}", mode, over_1d, d_conf, ov_note));
+    }
+
+    let prev_use = bot.auto_upgrade_config.use_lab_potion;
+    let prev_test = bot.auto_upgrade_config.test_mode;
+    bot.auto_upgrade_config.use_lab_potion = true;
+    bot.auto_upgrade_config.test_mode = dry_run;
+    let res = check_lab_potion(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path, &bot.auto_upgrade_assets, &bot.auto_upgrade_roi, &bot.auto_upgrade_config, &bot.screen_cfg, None).await;
+    bot.auto_upgrade_config.use_lab_potion = prev_use;
+    bot.auto_upgrade_config.test_mode = prev_test;
+    let used = res?;
+    Ok(format!("lab_potion [{}]: active_bar=true over_1d={} d_conf={:?} used={}{}", mode, over_1d, d_conf, used, ov_note))
+}

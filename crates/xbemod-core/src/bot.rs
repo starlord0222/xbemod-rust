@@ -969,6 +969,7 @@ impl Bot {
         cfg.enabled
             && (free_builders > 0
                 || cfg.use_builder_potion
+                || cfg.use_lab_potion
                 || cfg.lab.enabled
                 || cfg.blacksmith.enabled
                 || cfg.pet_house.enabled)
@@ -1015,7 +1016,7 @@ impl Bot {
             );
         } else if !self.any_upgrade_module_eligible(report.free_builders) {
             tracing::info!(
-                "Skip auto-upgrade: builders 0/{} (use_builder_potion=false, lab/blacksmith/pet_house=false)",
+                "Skip auto-upgrade: builders 0/{} (use_builder_potion=false, use_lab_potion=false, lab/blacksmith/pet_house=false)",
                 report.total_builders
             );
         } else {
