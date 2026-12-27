@@ -1,9 +1,9 @@
 //! Collect Clan Capital Gold (The Forge):
 //! 1. Ensure `MainScreen` with `MainKind::Normal`.
 //! 2. Converge camera (`converge_view`).
-//! 3. Scan `assets/templates/collect/collapse_news.png` inside `(300, 570, 240, 190)` (`xywh`).
+//! 3. Scan `assets/templates/collect/collapse_news.png` inside `(300, 570, 300, 190)` (`xywh`).
 //!    If matched: tap to collapse news/events panel and wait 1s.
-//! 4. Scan `assets/templates/collect/cc_gold/cc_gold.png` inside `(300, 570, 240, 190)` (`xywh`).
+//! 4. Scan `assets/templates/collect/cc_gold/cc_gold.png` inside `(300, 570, 300, 190)` (`xywh`).
 //!    If matched: tap its center coordinate, wait 500ms, then poll `wait_for_forge_window`
 //!    (`assets/templates/screens/forge_window.png` in `(500, 125, 90, 60)`) every 500ms.
 //! 5. Scan ALL `assets/templates/collect/cc_gold/cc_gold_collect.png` inside `(100, 385, 850, 60)` (`xywh`)
@@ -30,7 +30,7 @@ use std::time::Duration;
 use xbemod_vision::{ColorAnalyzer, Image, ImageBuf, SymbolOcr, Template, TemplateMatcher};
 
 /// Scan ROI `(x, y, w, h)` for both `collapse_news.png` and `cc_gold.png`.
-pub const CC_GOLD_SCAN_ROI_XYWH: (i32, i32, i32, i32) = (300, 570, 240, 190);
+pub const CC_GOLD_SCAN_ROI_XYWH: (i32, i32, i32, i32) = (300, 570, 300, 190);
 /// Scan ROI `(x, y, w, h)` inside the Forge popup for `cc_gold_collect.png` buttons.
 pub const FORGE_COLLECT_ROI_XYWH: (i32, i32, i32, i32) = (100, 385, 850, 60);
 /// OCR ROI `(x, y, w, h)` inside the Forge popup for Capital Gold capacity (`current / max`).
@@ -641,7 +641,7 @@ pub async fn collect_clan_capital_gold_with_options(
         || xbemod_common::save_debug_images(bot.config.advanced.debug_images);
     let mode_lbl = if dry_run { "DRY-RUN" } else { "LIVE" };
 
-    // 2. Scan & collapse button news jika muncul di ROI (300,570,240,190).
+    // 2. Scan & collapse button news jika muncul di ROI (300,570,300,190).
     let mut screen = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
     let collapse_path = Path::new(COLLAPSE_NEWS_TEMPLATE_PATH);
     let mut collapse_note = "collapse=none".to_string();
@@ -685,7 +685,7 @@ pub async fn collect_clan_capital_gold_with_options(
         tracing::warn!("cc_gold: template {} tidak ditemukan", COLLAPSE_NEWS_TEMPLATE_PATH);
     }
 
-    // 3. Scan `cc_gold.png` di ROI (300,570,240,190).
+    // 3. Scan `cc_gold.png` di ROI (300,570,300,190).
     let cc_path = Path::new(CC_GOLD_TEMPLATE_PATH);
     if !xbemod_vision::assets::exists(cc_path) {
         let msg = format!("cc_gold: template {} tidak ditemukan", CC_GOLD_TEMPLATE_PATH);
@@ -908,7 +908,7 @@ mod tests {
 
     #[test]
     fn scan_roi_xyxy_and_collect_click_rect() {
-        assert_eq!(rect_xywh_to_xyxy(CC_GOLD_SCAN_ROI_XYWH), (300, 570, 540, 760));
+        assert_eq!(rect_xywh_to_xyxy(CC_GOLD_SCAN_ROI_XYWH), (300, 570, 600, 760));
         assert_eq!(rect_xywh_to_xyxy(FORGE_COLLECT_ROI_XYWH), (100, 385, 950, 445));
         assert_eq!(collect_click_rect(170, 410), (105, 400, 135, 55));
         assert_eq!(collect_click_rect(30, 5), (0, 0, 135, 55));
