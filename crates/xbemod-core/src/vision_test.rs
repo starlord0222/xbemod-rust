@@ -5674,3 +5674,273 @@ pub async fn test_capital_open_builder_menu(bot: &mut crate::Bot, dry_run: bool)
         tap_note
     ))
 }
+
+#[derive(Debug, Clone, PartialEq)]
+enum DebugFnArg {
+    Num(f64),
+    Str(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct DebugFnCall {
+    name: String,
+    args: Vec<DebugFnArg>,
+}
+
+const RUN_FN_HELP: &str = "Commands: help() | click(x,y[,times[,delay_ms|\"label\"]]) | swipe(x1,y1,x2,y2[,ms]) | key(code) | clickaway() | pixel(x,y) | screen() | screenshot()";
+
+fn parse_debug_fn(input: &str) -> Result<DebugFnCall> {
+    let s = input.trim();
+    if s.is_empty() {
+        anyhow::bail!("empty command. {}", RUN_FN_HELP);
+    }
+    let open = s
+        .find('(')
+        .ok_or_else(|| anyhow::anyhow!("missing '(' in {:?}. {}", s, RUN_FN_HELP))?;
+    if !s.ends_with(')') {
+        anyhow::bail!("missing closing ')' in {:?}. {}", s, RUN_FN_HELP);
+    }
+    let name = s[..open].trim().to_ascii_lowercase();
+    if name.is_empty() {
+        anyhow::bail!("missing function name. {}", RUN_FN_HELP);
+    }
+    let inner = s[open + 1..s.len() - 1].trim();
+    let mut args = Vec::new();
+    if !inner.is_empty() {
+        let mut chars = inner.chars().peekable();
+        loop {
+            while matches!(chars.peek(), Some(' ' | '\t' | '\r' | '\n')) {
+                chars.next();
+            }
+            if chars.peek().is_none() {
+                break;
+            }
+            if let Some(&q @ ('"' | '\'')) = chars.peek() {
+                chars.next();
+                let mut val = String::new();
+                let mut closed = false;
+                while let Some(c) = chars.next() {
+                    if c == '\\' {
+                        if let Some(esc) = chars.next() {
+                            val.push(esc);
+                        }
+                    } else if c == q {
+                        closed = true;
+                        break;
+                    } else {
+                        val.push(c);
+                    }
+                }
+                if !closed {
+                    anyhow::bail!("unterminated string literal in {:?}", input);
+                }
+                args.push(DebugFnArg::Str(val));
+            } else {
+                let mut tok = String::new();
+                while let Some(&c) = chars.peek() {
+                    if c == ',' {
+                        break;
+                    }
+                    tok.push(c);
+                    chars.next();
+                }
+                let tok = tok.trim();
+                if tok.is_empty() {
+                    anyhow::bail!("empty argument in {:?}", input);
+                }
+                let n: f64 = tok
+                    .parse()
+                    .map_err(|_| anyhow::anyhow!("invalid numeric arg {:?} in {:?}", tok, input))?;
+                args.push(DebugFnArg::Num(n));
+            }
+            while matches!(chars.peek(), Some(' ' | '\t' | '\r' | '\n')) {
+                chars.next();
+            }
+            match chars.peek() {
+                Some(',') => {
+                    chars.next();
+                }
+                None => break,
+                Some(c) => anyhow::bail!("unexpected char {:?} in {:?}", c, input),
+            }
+        }
+    }
+    Ok(DebugFnCall { name, args })
+}
+
+fn arg_i32(args: &[DebugFnArg], idx: usize, name: &str) -> Result<i32> {
+    match args.get(idx) {
+        Some(DebugFnArg::Num(n)) if n.is_finite() => Ok(n.round() as i32),
+        Some(other) => anyhow::bail!("arg #{} ({}) expected number, got {:?}", idx + 1, name, other),
+        None => anyhow::bail!("missing arg #{} ({})", idx + 1, name),
+    }
+}
+
+/// Execute a lightweight diagnostic command from the Vision Tester `Run Function` bar.
+pub async fn run_debug_function(bot: &mut crate::Bot, expr: &str) -> Result<String> {
+    let call = parse_debug_fn(expr)?;
+    tracing::info!("RunFn: exec name={} args={:?}", call.name, call.args);
+
+    match call.name.as_str() {
+        "help" => Ok(RUN_FN_HELP.to_string()),
+        "click" | "tap" => {
+            if call.args.len() < 2 {
+                anyhow::bail!("usage: click(x, y[, times[, delay_ms|\"label\"]])");
+            }
+            let x = arg_i32(&call.args, 0, "x")?.clamp(0, 1079);
+            let y = arg_i32(&call.args, 1, "y")?.clamp(0, 759);
+            let times = if call.args.len() >= 3 {
+                arg_i32(&call.args, 2, "times")?.clamp(1, 200) as usize
+            } else {
+                1
+            };
+            let mut delay_ms: u64 = 100;
+            let mut label: Option<String> = None;
+            if let Some(a3) = call.args.get(3) {
+                match a3 {
+                    DebugFnArg::Num(n) if n.is_finite() => {
+                        delay_ms = (n.round() as i64).clamp(0, 5000) as u64;
+                    }
+                    DebugFnArg::Str(s) => label = Some(s.clone()),
+                    _ => {}
+                }
+            }
+            if let Some(DebugFnArg::Str(s)) = call.args.get(4) {
+                label = Some(s.clone());
+            }
+            tracing::info!(
+                "RunFn click: ({},{}) times={} delay_ms={} label={:?}",
+                x,
+                y,
+                times,
+                delay_ms,
+                label
+            );
+            for i in 0..times {
+                bot.emulator.tap(x, y).await?;
+                if i + 1 < times && delay_ms > 0 {
+                    crate::control::sleep_control(std::time::Duration::from_millis(delay_ms)).await?;
+                }
+            }
+            let tag = label
+                .as_deref()
+                .map(|s| format!(" {:?}", s))
+                .unwrap_or_default();
+            Ok(format!(
+                "click OK: ({},{}) x{} delay={}ms{}",
+                x, y, times, delay_ms, tag
+            ))
+        }
+        "swipe" => {
+            if call.args.len() < 4 {
+                anyhow::bail!("usage: swipe(x1, y1, x2, y2[, duration_ms])");
+            }
+            let x1 = arg_i32(&call.args, 0, "x1")?.clamp(0, 1079);
+            let y1 = arg_i32(&call.args, 1, "y1")?.clamp(0, 759);
+            let x2 = arg_i32(&call.args, 2, "x2")?.clamp(0, 1079);
+            let y2 = arg_i32(&call.args, 3, "y2")?.clamp(0, 759);
+            let ms = if call.args.len() >= 5 {
+                arg_i32(&call.args, 4, "duration_ms")?.clamp(1, 10000) as u32
+            } else {
+                500
+            };
+            bot.emulator.swipe(x1, y1, x2, y2, ms).await?;
+            Ok(format!("swipe OK: ({},{})->({},{}) {}ms", x1, y1, x2, y2, ms))
+        }
+        "key" => {
+            let code = arg_i32(&call.args, 0, "keycode")?;
+            bot.emulator.key_event(code).await?;
+            Ok(format!("key OK: code={}", code))
+        }
+        "clickaway" => {
+            crate::helpers::click::click_away(bot.emulator.as_ref()).await?;
+            Ok("clickaway OK".to_string())
+        }
+        "pixel" => {
+            let x = arg_i32(&call.args, 0, "x")?;
+            let y = arg_i32(&call.args, 1, "y")?;
+            if !bot.screenshot_path.as_os_str().is_empty() {
+                bot.emulator.take_screenshot(&bot.screenshot_path).await?;
+            }
+            let img = bot.capture.capture(None).await?;
+            if x < 0 || y < 0 || (x as u32) >= img.width() || (y as u32) >= img.height() {
+                anyhow::bail!("pixel ({},{}) out of bounds {}x{}", x, y, img.width(), img.height());
+            }
+            let px = xbemod_vision::ColorAnalyzer::new()
+                .pixel_color(&img, x as u32, y as u32)
+                .ok_or_else(|| anyhow::anyhow!("failed to read pixel ({},{})", x, y))?;
+            let [r, g, b, _] = px.0;
+            Ok(format!(
+                "pixel ({},{}) = #{:02X}{:02X}{:02X} rgb=({},{},{})",
+                x, y, r, g, b, r, g, b
+            ))
+        }
+        "screen" => {
+            if !bot.screenshot_path.as_os_str().is_empty() {
+                bot.emulator.take_screenshot(&bot.screenshot_path).await?;
+            }
+            let img = bot.capture.capture(None).await?;
+            let (step, kind, matches) = crate::inspect_screen(&img, &bot.screen_cfg);
+            Ok(format!(
+                "screen={:?} kind={:?} matches={:?}",
+                step, kind, matches
+            ))
+        }
+        "screenshot" => {
+            if !bot.screenshot_path.as_os_str().is_empty() {
+                bot.emulator.take_screenshot(&bot.screenshot_path).await?;
+            }
+            let img = bot.capture.capture(None).await?;
+            let dir = xbemod_common::logs_path("vision_debug");
+            let _ = std::fs::create_dir_all(&dir);
+            let out = dir.join("run_fn_screenshot.png");
+            img.save(&out)?;
+            Ok(format!(
+                "screenshot saved: {} ({}x{})",
+                out.display(),
+                img.width(),
+                img.height()
+            ))
+        }
+        other => anyhow::bail!("unknown command {:?}. {}", other, RUN_FN_HELP),
+    }
+}
+
+#[cfg(test)]
+mod run_fn_tests {
+    use super::*;
+
+    #[test]
+    fn parses_click_with_label() {
+        let c = parse_debug_fn("click(400, 500, 20, \"test click 20x\")").unwrap();
+        assert_eq!(c.name, "click");
+        assert_eq!(
+            c.args,
+            vec![
+                DebugFnArg::Num(400.0),
+                DebugFnArg::Num(500.0),
+                DebugFnArg::Num(20.0),
+                DebugFnArg::Str("test click 20x".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_no_arg_and_swipe() {
+        let h = parse_debug_fn("Help()").unwrap();
+        assert_eq!(h.name, "help");
+        assert!(h.args.is_empty());
+
+        let sw = parse_debug_fn("swipe(513,655,513,400,1000)").unwrap();
+        assert_eq!(sw.name, "swipe");
+        assert_eq!(sw.args.len(), 5);
+    }
+
+    #[test]
+    fn rejects_malformed_input() {
+        assert!(parse_debug_fn("").is_err());
+        assert!(parse_debug_fn("click(1,2").is_err());
+        assert!(parse_debug_fn("click").is_err());
+        assert!(parse_debug_fn("click(1,\"unclosed)").is_err());
+    }
+}

@@ -252,6 +252,7 @@ enum VisionTarget {
     Donate,
     Capital,
     ClanGames,
+    RunFn,
 }
 
 struct VisionTaskResult {
@@ -401,6 +402,8 @@ pub struct ConfigApp {
     pub vision_capital_pan_before_scan: bool,
     pub vision_capital_raid_dry_run: bool,
     pub vision_screen_status: String,
+    pub vision_fn_input: String,
+    pub vision_fn_status: String,
     pub vision_attack_status: String,
     pub vision_upgrade_status: String,
     pub vision_upgrade_dry_run: bool,
@@ -635,6 +638,8 @@ impl ConfigApp {
             vision_capital_pan_before_scan: true,
             vision_capital_raid_dry_run: true,
             vision_screen_status: String::new(),
+            vision_fn_input: String::new(),
+            vision_fn_status: String::new(),
             vision_attack_status: String::new(),
             vision_upgrade_status: String::new(),
             vision_upgrade_dry_run: false,
@@ -934,6 +939,7 @@ impl ConfigApp {
             VisionTarget::Donate => self.vision_donate_status = status,
             VisionTarget::Capital => self.vision_capital_status = status,
             VisionTarget::ClanGames => self.vision_clan_games_status = status,
+            VisionTarget::RunFn => self.vision_fn_status = status,
         }
     }
 
@@ -4651,6 +4657,53 @@ impl ConfigApp {
                         self.open_logs_subdir(None);
                     }
                 });
+
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Fn:").size(11.5).color(TEXT_MUTED));
+                    let resp = ui.add_enabled(
+                        !self.running && !self.vision_pending,
+                        egui::TextEdit::singleline(&mut self.vision_fn_input)
+                            .hint_text("click(400,500,20, \"test click 20x\")")
+                            .desired_width(320.0),
+                    );
+                    let enter_pressed = resp.lost_focus()
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let run_clicked = ui
+                        .add_enabled(
+                            !self.running && !self.vision_pending,
+                            egui::Button::new(format!("{} Run", icons::PLAY)),
+                        )
+                        .clicked();
+                    if ui
+                        .button("?")
+                        .on_hover_text("Show supported Run Function commands")
+                        .clicked()
+                    {
+                        self.vision_fn_status = "Commands: help() | click(x,y[,times[,delay_ms|\"label\"]]) | swipe(x1,y1,x2,y2[,ms]) | key(code) | clickaway() | pixel(x,y) | screen() | screenshot()".to_string();
+                    }
+                    if (run_clicked || enter_pressed) && !self.vision_fn_input.trim().is_empty() {
+                        let expr = self.vision_fn_input.clone();
+                        self.spawn_vision_task(
+                            VisionTarget::RunFn,
+                            false,
+                            false,
+                            "Running debug function...",
+                            move |mut b| async move {
+                                let msg = xbemod_core::vision_test::run_debug_function(&mut b, &expr).await?;
+                                Ok(VisionTaskResult::ok(VisionTarget::RunFn, msg))
+                            },
+                        );
+                    }
+                });
+                if !self.vision_fn_status.is_empty() {
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(&self.vision_fn_status)
+                            .size(11.0)
+                            .color(TEXT_SECONDARY),
+                    );
+                }
 
                 if img_on || ocr_on {
                     ui.add_space(3.0);
@@ -9261,6 +9314,8 @@ mod tests {
             vision_capital_pan_before_scan: true,
             vision_capital_raid_dry_run: true,
             vision_screen_status: String::new(),
+            vision_fn_input: String::new(),
+            vision_fn_status: String::new(),
             vision_attack_status: String::new(),
             vision_upgrade_status: String::new(),
             vision_upgrade_dry_run: false,
