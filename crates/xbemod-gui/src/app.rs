@@ -3991,6 +3991,18 @@ impl ConfigApp {
                                     &mut s.config.village.trader_buy_research_pot,
                                     xbemod_common::tr("village.trader_buy_research"),
                                 );
+                                ui.checkbox(
+                                    &mut s.config.village.trader_buy_builder_gold,
+                                    xbemod_common::tr("village.trader_buy_builder_gold"),
+                                );
+                                ui.checkbox(
+                                    &mut s.config.village.trader_buy_builder_elixir,
+                                    xbemod_common::tr("village.trader_buy_builder_elixir"),
+                                );
+                                ui.checkbox(
+                                    &mut s.config.village.trader_buy_clock_tower_pot,
+                                    xbemod_common::tr("village.trader_buy_clock_tower"),
+                                );
                             });
                             ui.add_space(4.0);
                             ui.horizontal_wrapped(|ui| {

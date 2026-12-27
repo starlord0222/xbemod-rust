@@ -769,7 +769,11 @@ pub const TRADER_STARRY_ORE_TEMPLATE: &str = "assets/templates/collect/trader/st
 pub const TRADER_GLOWY_ORE_TEMPLATE: &str = "assets/templates/collect/trader/glowy_ore.png";
 pub const TRADER_SHINY_ORE_TEMPLATE: &str = "assets/templates/collect/trader/shiny_ore.png";
 pub const TRADER_RESEARCH_POT_TEMPLATE: &str = "assets/templates/collect/trader/research_pot.png";
-pub const TRADER_RAID_ITEM_MIN_CONF: f32 = 0.94;
+pub const TRADER_BUILDER_GOLD_TEMPLATE: &str = "assets/templates/collect/trader/builder_gold.png";
+pub const TRADER_BUILDER_ELIXIR_TEMPLATE: &str = "assets/templates/collect/trader/builder_elixir.png";
+pub const TRADER_CLOCK_TOWER_POT_TEMPLATE: &str = "assets/templates/collect/trader/clock_towe_potion.png";
+pub const TRADER_RAID_ITEM_MIN_CONF: f32 = 0.95;
+pub const TRADER_RAID_P2_SCROLL_COUNT: usize = 2;
 pub const TRADER_RAID_SCROLL_DRAG: (i32, i32, i32, i32) = (513, 655, 513, 400);
 pub const TRADER_RAID_SCROLL_MS: u32 = 1000;
 pub const TRADER_RAID_SCROLL_COUNT: usize = 4;
@@ -779,6 +783,9 @@ pub const TRADER_RAID_ITEMS: &[(&str, &str)] = &[
     ("glowy_ore", TRADER_GLOWY_ORE_TEMPLATE),
     ("shiny_ore", TRADER_SHINY_ORE_TEMPLATE),
     ("research_pot", TRADER_RESEARCH_POT_TEMPLATE),
+    ("builder_gold", TRADER_BUILDER_GOLD_TEMPLATE),
+    ("builder_elixir", TRADER_BUILDER_ELIXIR_TEMPLATE),
+    ("clock_tower_pot", TRADER_CLOCK_TOWER_POT_TEMPLATE),
 ];
 
 /// Scan each Raid Medal item template in `TRADER_RAID_ITEM_ROI_XYWH` with `min_confidence = 0.0`.
@@ -981,7 +988,17 @@ pub async fn test_trader_raid_scan(bot: &mut Bot, dry_run: bool) -> Result<Strin
 
     let (sx, sy, ex, ey) = TRADER_RAID_SCROLL_DRAG;
     let mut last_str = String::new();
-    let mut found_step: Option<(usize, String)> = None;
+    let mut found_pages: Vec<String> = Vec::new();
+    for (lbl, exists, best) in &p0_items {
+        if *exists {
+            if let Some(m) = best {
+                if m.confidence >= TRADER_RAID_ITEM_MIN_CONF {
+                    let (cx, cy) = m.center();
+                    found_pages.push(format!("{}@P0({},{})={:.3}", lbl, cx, cy, m.confidence));
+                }
+            }
+        }
+    }
     for i in 1..=TRADER_RAID_SCROLL_COUNT {
         check_control().await?;
         let _ = bot.emulator.swipe(sx, sy, ex, ey, TRADER_RAID_SCROLL_MS).await;
@@ -1003,11 +1020,13 @@ pub async fn test_trader_raid_scan(bot: &mut Bot, dry_run: bool) -> Result<Strin
             &dbg_dir.join(&ov_name),
         );
         let pi_str = fmt_raid_items(&pi_items);
-        if found_step.is_none() {
-            if let Some((_, true, Some(m))) = pi_items.iter().find(|(lbl, _, _)| *lbl == "research_pot") {
-                if m.confidence >= TRADER_RAID_ITEM_MIN_CONF {
-                    let (cx, cy) = m.center();
-                    found_step = Some((i, format!("({},{})@{:.3}", cx, cy, m.confidence)));
+        for (lbl, exists, best) in &pi_items {
+            if *exists {
+                if let Some(m) = best {
+                    if m.confidence >= TRADER_RAID_ITEM_MIN_CONF {
+                        let (cx, cy) = m.center();
+                        found_pages.push(format!("{}@P{}({},{})={:.3}", lbl, i, cx, cy, m.confidence));
+                    }
                 }
             }
         }
@@ -1026,13 +1045,14 @@ pub async fn test_trader_raid_scan(bot: &mut Bot, dry_run: bool) -> Result<Strin
         last_str = pi_str;
     }
 
-    let rp_note = match found_step {
-        Some((s, info)) => format!("FOUND@P{} {}", s, info),
-        None => "NOT_FOUND".to_string(),
+    let found_note = if found_pages.is_empty() {
+        "NONE".to_string()
+    } else {
+        found_pages.join(", ")
     };
     Ok(format!(
-        "TraderRaid [LIVE]: {} | switch={} | P0: {} | research_pot={} | P{}: {} | files: trader_raid_p0..p{}_*.png",
-        raid_str, switch_note, p0_str, rp_note, TRADER_RAID_SCROLL_COUNT, last_str, TRADER_RAID_SCROLL_COUNT
+        "TraderRaid [LIVE]: {} | switch={} | found=[{}] | P{}: {} | files: trader_raid_p0..p{}_*.png",
+        raid_str, switch_note, found_note, TRADER_RAID_SCROLL_COUNT, last_str, TRADER_RAID_SCROLL_COUNT
     ))
 }
 
@@ -1057,6 +1077,9 @@ pub struct TraderRaidBuyOptions {
     pub buy_starry_ore: bool,
     pub buy_glowy_ore: bool,
     pub buy_shiny_ore: bool,
+    pub buy_builder_gold: bool,
+    pub buy_builder_elixir: bool,
+    pub buy_clock_tower_pot: bool,
     pub buy_research_pot: bool,
     pub min_save_medals: u64,
 }
@@ -1067,6 +1090,9 @@ impl Default for TraderRaidBuyOptions {
             buy_starry_ore: true,
             buy_glowy_ore: true,
             buy_shiny_ore: true,
+            buy_builder_gold: false,
+            buy_builder_elixir: false,
+            buy_clock_tower_pot: false,
             buy_research_pot: true,
             min_save_medals: 1000,
         }
@@ -1448,7 +1474,19 @@ pub async fn buy_trader_raid_items(
         p0_targets.push(("shiny_ore", TRADER_SHINY_ORE_TEMPLATE));
     }
 
+    let mut p2_targets: Vec<(&'static str, &'static str)> = Vec::new();
+    if opts.buy_builder_gold {
+        p2_targets.push(("builder_gold", TRADER_BUILDER_GOLD_TEMPLATE));
+    }
+    if opts.buy_builder_elixir {
+        p2_targets.push(("builder_elixir", TRADER_BUILDER_ELIXIR_TEMPLATE));
+    }
+    if opts.buy_clock_tower_pot {
+        p2_targets.push(("clock_tower_pot", TRADER_CLOCK_TOWER_POT_TEMPLATE));
+    }
+
     let mut should_stop = false;
+    let mut current_page: usize = 0;
     if !p0_targets.is_empty() {
         let (m_after, stop) = buy_items_on_current_page(
             bot,
@@ -1464,9 +1502,32 @@ pub async fn buy_trader_raid_items(
         should_stop = stop;
     }
 
+    let (sx, sy, ex, ey) = TRADER_RAID_SCROLL_DRAG;
+    if !dry_run && !should_stop && !p2_targets.is_empty() {
+        let steps = TRADER_RAID_P2_SCROLL_COUNT.saturating_sub(current_page);
+        for _ in 0..steps {
+            check_control().await?;
+            let _ = bot.emulator.swipe(sx, sy, ex, ey, TRADER_RAID_SCROLL_MS).await;
+            sleep_control(Duration::from_millis(1000)).await?;
+        }
+        current_page = TRADER_RAID_P2_SCROLL_COUNT;
+        let (m_after, stop) = buy_items_on_current_page(
+            bot,
+            &p2_targets,
+            "P2",
+            opts.min_save_medals,
+            false,
+            &mut report,
+            &dbg_dir.join("trader_raid_buy_p2_overlay.png"),
+        )
+        .await?;
+        report.medal_end = m_after;
+        should_stop = stop;
+    }
+
     if !dry_run && !should_stop && opts.buy_research_pot {
-        let (sx, sy, ex, ey) = TRADER_RAID_SCROLL_DRAG;
-        for _ in 0..TRADER_RAID_SCROLL_COUNT {
+        let steps = TRADER_RAID_SCROLL_COUNT.saturating_sub(current_page);
+        for _ in 0..steps {
             check_control().await?;
             let _ = bot.emulator.swipe(sx, sy, ex, ey, TRADER_RAID_SCROLL_MS).await;
             sleep_control(Duration::from_millis(1000)).await?;
@@ -1512,6 +1573,9 @@ pub async fn test_trader_raid_buy(bot: &mut Bot, dry_run: bool, min_save_medals:
         buy_starry_ore: true,
         buy_glowy_ore: true,
         buy_shiny_ore: true,
+        buy_builder_gold: true,
+        buy_builder_elixir: true,
+        buy_clock_tower_pot: true,
         buy_research_pot: true,
         min_save_medals,
     };
@@ -1552,6 +1616,9 @@ pub async fn run_trader_routine(bot: &mut Bot) -> Result<String> {
         buy_starry_ore: v.trader_buy_starry_ore,
         buy_glowy_ore: v.trader_buy_glowy_ore,
         buy_shiny_ore: v.trader_buy_shiny_ore,
+        buy_builder_gold: v.trader_buy_builder_gold,
+        buy_builder_elixir: v.trader_buy_builder_elixir,
+        buy_clock_tower_pot: v.trader_buy_clock_tower_pot,
         buy_research_pot: v.trader_buy_research_pot,
         min_save_medals: v.trader_min_save_medals,
     };
@@ -1559,6 +1626,9 @@ pub async fn run_trader_routine(bot: &mut Bot) -> Result<String> {
         && (opts.buy_starry_ore
             || opts.buy_glowy_ore
             || opts.buy_shiny_ore
+            || opts.buy_builder_gold
+            || opts.buy_builder_elixir
+            || opts.buy_clock_tower_pot
             || opts.buy_research_pot);
     if !do_free && !do_raid {
         return Ok("nothing_enabled".to_string());

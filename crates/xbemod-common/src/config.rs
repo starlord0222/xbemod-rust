@@ -837,6 +837,15 @@ pub struct VillageTasksConfig {
     /// Buy Research Potion with Raid Medals in Trader.
     #[serde(default = "default_trader_true")]
     pub trader_buy_research_pot: bool,
+    /// Buy Builder Gold with Raid Medals in Trader.
+    #[serde(default)]
+    pub trader_buy_builder_gold: bool,
+    /// Buy Builder Elixir with Raid Medals in Trader.
+    #[serde(default)]
+    pub trader_buy_builder_elixir: bool,
+    /// Buy Clock Tower Potion with Raid Medals in Trader.
+    #[serde(default)]
+    pub trader_buy_clock_tower_pot: bool,
     /// Minimum Raid Medals to keep (stops buying when balance < min_save + 350).
     #[serde(default = "default_trader_min_save_medals")]
     pub trader_min_save_medals: u64,
@@ -942,6 +951,9 @@ impl Default for VillageTasksConfig {
             trader_buy_glowy_ore: true,
             trader_buy_shiny_ore: true,
             trader_buy_research_pot: true,
+            trader_buy_builder_gold: false,
+            trader_buy_builder_elixir: false,
+            trader_buy_clock_tower_pot: false,
             trader_min_save_medals: default_trader_min_save_medals(),
             capital_attack_enabled: false,
             capital_attack_interval_secs: default_capital_attack_interval_secs(),
