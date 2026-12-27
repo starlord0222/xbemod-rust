@@ -1,0 +1,49 @@
+# xbemod-rust Feature Roadmap (MBR Parity Notes)
+
+Ringkasan fitur dari referensi `xbeMOD v1.2.6[#140]` (MyBot v7.9.9) yang disepakati untuk dikerjakan secara bertahap di `xbemod-rust` (`v0.5.3+`).
+
+## 1. Quick Wins (Siap Dikerjakan)
+- [ ] **Trader Raid Medals — Item Tambahan**: Tambah `Builder Gold`, `Builder Elixir`, dan `Clock Tower Potion` (template PNG di `assets/templates/collect/trader/`, verifikasi halaman scroll via Vision Tester `Trader Raid Scan`, option/config/GUI/i18n). Pertimbangkan biaya per item bila perlu presisi di luar `TRADER_MAX_ITEM_COST = 350`.
+- [ ] **Clear Tombstones**: Selipkan deteksi & tap tombstone di alur `collect` resource Main Village.
+- [ ] **Collect LootCart**: Deteksi & klaim LootCart di Main Village.
+- [ ] **Builder Base — `Remove Obstacles`**: Bersihkan obstacle BB untuk tambahan gems (gunakan pola proteksi/overlay mirip Main Village).
+- [ ] **Builder Base — `Star Lab` Order**: Tambahkan config `order` & `upgrade_any` untuk Star Laboratory (ikuti gaya Lab Main Village).
+- [x] **Android Util — `Enable/Disable Touches`**: Tombol utilitas ADB untuk mengaktifkan/menonaktifkan sentuhan layar emulator.
+- [ ] **Vision Tester — `Run Function`**: Input perintah/fungsi cepat langsung dari GUI (contoh: `click(400,500,20, "test click 20x")`).
+
+## 2. Fitur Inti Menengah
+- [ ] **Sell Magic Items (di `MagicItemWindow`)**: Modal seluruh template magic item, jual langsung dari `MagicItemWindow` (bukan dari Daily Bonus) untuk menambah gems dan membersihkan tombol boost hero/troop saat attack.
+- [ ] **Auto Request Specific Troop**: Edit isi slot request Clan Castle (Troop/Spell/Siege + qty) langsung di popup request CoC.
+- [ ] **Hero Preference (Main Village)**: Pilih hero yang diinginkan; pengecekan & perubahan dilakukan di `ArmyOverview` sebelum berangkat attack.
+- [ ] **Siege Preference (Main Village)**: Cek Siege di attack bar; jika tidak sesuai preference, switch ke Siege pilihan.
+- [ ] **Auto Upgrade — Books & Pet Potion**:
+  - [ ] `Book of Fighting` (`> X days`)
+  - [ ] `Book of Spell` (`> X days`)
+  - [ ] `Book of Heroes` (`> X days`)
+  - [ ] `Use Pet Potion`
+- [ ] **Builder Base — `Optimize BOB Control`**: Prioritaskan quest pembukaan 6th Builder.
+
+## 3. Belakangan / Menunggu Kondisi Khusus
+- [ ] **Sell Item From MagicBox**: Alur `free_magic_items` sudah ada; tinggal tunggu kejadian storage penuh untuk menangkap template.
+- [ ] **Use Reinforcement Cake**: Tunggu akun yang sedang memiliki Reinforcement Cake untuk probe template & ROI.
+- [ ] **Collect Event (`Cookie`, dll.)**: Tunggu event aktif untuk probe & template.
+- [ ] **Enable Hero Journey**: Collect reward dari tab reward Hero Hall.
+- [ ] **Join Tournament Match (`But No Attack`)**: Masuk match tournament tanpa melakukan serangan penuh.
+- [ ] **Attack CSV**: Audit kode CSV asli dan perluas fleksibilitas runner CSV di Rust.
+- [ ] **Builder Base — `Enable Custom Army` & `Attack Side`**: Sementara gunakan alur attack standar saat ini.
+
+## 4. Masih Dipertimbangkan
+- [ ] **Set Clan Castle to Sleep**
+
+## 5. Dinyatakan Tidak Perlu / Sudah Cukup di Rust
+- Halt Attack kompleks ala MBR (`Resume` thresholds, `When star bonus available`).
+- `Skip First Check Routine` & `Skip Builder Base` saat Halt Attack.
+- `Check Donate Early` & `Check AutoUpgrade Early` (di Rust sudah otomatis dicek terus).
+- `Skip BB Routine on 6th Builder`.
+- `Enable Extra Attack` + `Attack count` (di Rust sudah langsung diatur lewat jatah attack per switch).
+- `Use Attack from: Active Base`.
+- Style BB Wall Upgrade MBR (tetap pakai opt-in gaya Rust).
+- Toggle BB `End Battle on 2 Stars` (tetap always surrender di 2 stars, tidak perlu stage 2).
+- Style Auto-Upgrade terpisah MBR (tetap satu alur terpadu Buildings/Lab/Blacksmith/PetHouse gaya Rust).
+- Bot `Stats` ala MBR (status akun & Capital Raid di Rust sudah cukup / lebih lengkap).
+- Fitur MBR lama yang obsolete di CoC modern (`Train Army -> Options`, `Force Single PB logoff`, `Dock Android into Bot`, `Use minitouch`).

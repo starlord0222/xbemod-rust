@@ -7627,6 +7627,132 @@ impl ConfigApp {
         }
     }
 
+    pub(crate) fn set_show_touches(&mut self, enable: bool) {
+        let adb_path: PathBuf = if let Some(paths) = self.emu_paths() {
+            paths.adb
+        } else {
+            let custom = self.config.general.adb_path.trim();
+            if !custom.is_empty() && std::path::Path::new(custom).exists() {
+                PathBuf::from(custom)
+            } else {
+                let msg = xbemod_common::tr("settings.adb.no_adb").to_string();
+                self.add_log("ERROR", &msg);
+                self.adb_shell_status = msg;
+                return;
+            }
+        };
+
+        let mut serial = self
+            .bot_telemetry
+            .as_ref()
+            .and_then(|arc| arc.lock().ok())
+            .map(|t| t.adb_serial.clone())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_default();
+
+        if serial.is_empty() {
+            if let (Some(paths), Some(idx)) = (self.emu_paths(), self.emu_index()) {
+                if let Ok(s) = self.rt.block_on(detect_settings(&paths, idx)) {
+                    if !s.adb_serial.is_empty() {
+                        serial = s.adb_serial.clone();
+                        self.idle_adb_serial = serial.clone();
+                    }
+                    self.emu.detected = Some(s);
+                }
+            }
+        }
+
+        if serial.is_empty() {
+            serial = self
+                .emu
+                .detected
+                .as_ref()
+                .map(|d| d.adb_serial.clone())
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    if self.idle_adb_serial.is_empty() {
+                        None
+                    } else {
+                        Some(self.idle_adb_serial.clone())
+                    }
+                })
+                .unwrap_or_default();
+        }
+
+        if serial.is_empty() {
+            let msg = xbemod_common::tr("settings.adb.touches_no_serial").to_string();
+            self.add_log("WARN", &msg);
+            self.adb_shell_status = msg;
+            return;
+        }
+
+        let val = if enable { "1" } else { "0" };
+        let port = xbemod_emulator::adb_server_port();
+        tracing::info!(
+            "ADB touches: serial={} port={} show_touches={}",
+            serial,
+            port,
+            val
+        );
+
+        let mut cmd = std::process::Command::new(&adb_path);
+        cmd.env("ANDROID_ADB_SERVER_PORT", &port).args([
+            "-s",
+            &serial,
+            "shell",
+            "settings",
+            "put",
+            "system",
+            "show_touches",
+            val,
+        ]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+
+        match cmd.output() {
+            Ok(out) if out.status.success() => {
+                let msg = xbemod_common::tr_fmt(
+                    "settings.adb.touches_ok",
+                    &[("val", val), ("serial", &serial), ("port", &port.to_string())],
+                );
+                tracing::info!("ADB touches OK: {}", msg);
+                self.add_log("INFO", &msg);
+                self.adb_shell_status = msg;
+            }
+            Ok(out) => {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let detail = if !stderr.is_empty() {
+                    stderr
+                } else if !stdout.is_empty() {
+                    stdout
+                } else {
+                    format!("exit={:?}", out.status.code())
+                };
+                let msg = xbemod_common::tr_fmt(
+                    "settings.adb.touches_err",
+                    &[("val", val), ("serial", &serial), ("err", &detail)],
+                );
+                tracing::warn!("ADB touches FAIL: {}", msg);
+                self.add_log("ERROR", &msg);
+                self.adb_shell_status = msg;
+            }
+            Err(e) => {
+                let msg = xbemod_common::tr_fmt(
+                    "settings.adb.touches_err",
+                    &[("val", val), ("serial", &serial), ("err", &e.to_string())],
+                );
+                tracing::warn!("ADB touches ERR: {}", msg);
+                self.add_log("ERROR", &msg);
+                self.adb_shell_status = msg;
+            }
+        }
+    }
+
     pub(crate) fn open_prefs_folder(&mut self) {
         let dir_str = self.prefs_dir_input.trim();
         if dir_str.is_empty() {

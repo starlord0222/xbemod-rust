@@ -728,6 +728,11 @@ windows_only = "Open ADB Shell is only supported on Windows"
 console_no_serial = "ADB console opened (serial not detected yet - running adb devices on port {port})."
 shell_opened = "ADB shell opened for {serial} (port {port})."
 shell_open_err = "Failed to open ADB shell: {err}"
+enable_touches = "Enable Touches"
+disable_touches = "Disable Touches"
+touches_no_serial = "ADB serial not detected — make sure the emulator is running."
+touches_ok = "show_touches={val} applied on {serial} (port {port})."
+touches_err = "Failed to set show_touches={val} on {serial}: {err}"
 
 [status]
 prefs_empty = "shared_prefs folder path is empty."

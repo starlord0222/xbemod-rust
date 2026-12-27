@@ -2469,6 +2469,26 @@ impl ConfigApp {
                     {
                         s.open_adb_shell();
                     }
+                    if ui
+                        .button(format!(
+                            "{}  {}",
+                            icons::EYE,
+                            xbemod_common::tr("settings.adb.enable_touches")
+                        ))
+                        .clicked()
+                    {
+                        s.set_show_touches(true);
+                    }
+                    if ui
+                        .button(format!(
+                            "{}  {}",
+                            icons::EYE_SLASH,
+                            xbemod_common::tr("settings.adb.disable_touches")
+                        ))
+                        .clicked()
+                    {
+                        s.set_show_touches(false);
+                    }
                     ui.label(
                         RichText::new(xbemod_common::tr_fmt(
                             "settings.adb.info",
