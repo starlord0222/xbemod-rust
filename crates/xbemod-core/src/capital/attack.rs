@@ -1592,6 +1592,7 @@ pub async fn run_capital_single_battle(
     let mut frosts_cast = 0u32;
     let mut lightnings_cast = 0u32;
     let mut poll_tick = 0u32;
+    let mut speedup_tapped = false;
     let frost_cooldown = Duration::from_millis(roi.frost_cooldown_ms);
     let lightning_cooldown = Duration::from_millis(CAPITAL_LIGHTNING_COOLDOWN_MS);
     let battle_deadline = Instant::now() + Duration::from_secs(roi.capital_max_battle_secs);
@@ -1620,6 +1621,15 @@ pub async fn run_capital_single_battle(
             sleep_control(Duration::from_millis(450)).await?;
             continue;
         }
+
+        crate::helpers::pixels::maybe_tap_battle_speedup(
+            &*bot.emulator,
+            &frame,
+            started.elapsed(),
+            &mut speedup_tapped,
+            "Capital",
+        )
+        .await;
 
         poll_tick += 1;
         let frost_cd_ok = last_frost_at

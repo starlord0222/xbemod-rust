@@ -825,7 +825,6 @@ async fn run_drawer_single_tab(
                     lab_potion_seen,
                 )
                 .await?;
-                let _ = check_lab_potion(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path, &bot.auto_upgrade_assets, &bot.auto_upgrade_roi, config, &bot.screen_cfg, lab_potion_seen).await?;
             }
             tracing::info!(
                 "[{:?}] Progress bar aktif terdeteksi di baris atas (anti-Goblin guard), skip",

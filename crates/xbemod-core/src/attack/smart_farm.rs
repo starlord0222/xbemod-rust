@@ -1836,6 +1836,7 @@ pub(crate) async fn monitor_battle_with_spells(
     let mut last_pct: Option<u8> = None;
     let mut last_pct_change = Instant::now();
     let mut last_stars: u8 = 0;
+    let mut speedup_tapped = false;
     let won: Option<bool>;
     let end_reason: String;
     let mut final_loot = *target_loot;
@@ -1950,6 +1951,14 @@ pub(crate) async fn monitor_battle_with_spells(
                     }
                 }
                 activate_due_hero_abilities(bot, &mut dropped_heroes, "Battle").await;
+                crate::helpers::pixels::maybe_tap_battle_speedup(
+                    &*bot.emulator,
+                    &img,
+                    deploy_started.elapsed(),
+                    &mut speedup_tapped,
+                    "MV",
+                )
+                .await;
 
                 if let Some(due) = event_rescan_at {
                     if Instant::now() >= due {

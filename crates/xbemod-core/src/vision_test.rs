@@ -5134,7 +5134,8 @@ pub async fn test_clan_games_challenge_progress(
 /// Vision Tester: BuilderMenu -> Laboratory tab -> ROI overlay + check_lab_potion.
 pub async fn test_lab_potion(bot: &mut crate::Bot, dry_run: bool) -> Result<String> {
     use crate::auto_upgrade::actions::{
-        check_lab_potion, is_least_upgrade_time_over_one_day, open_main_builder, switch_builder_tab,
+        check_lab_potion, is_least_upgrade_time_over_one_day, open_main_builder,
+        probe_research_potion_used, switch_builder_tab, RESEARCH_POTION_USED_ROI,
     };
     use crate::auto_upgrade::models::UpgradeTab;
     use crate::auto_upgrade::vision::has_active_top_progress_bar;
@@ -5145,10 +5146,11 @@ pub async fn test_lab_potion(bot: &mut crate::Bot, dry_run: bool) -> Result<Stri
         bot.auto_upgrade_assets = crate::auto_upgrade::assets::AutoUpgradeAssets::load(&au_dir);
     }
     tracing::info!(
-        "VisionTester [Lab Potion]: assets tab_lab={} least_time_d={} research_potion={}",
+        "VisionTester [Lab Potion]: assets tab_lab={} least_time_d={} research_potion={} research_potion_used={}",
         bot.auto_upgrade_assets.tab_lab.is_some(),
         bot.auto_upgrade_assets.least_time_d.is_some(),
         bot.auto_upgrade_assets.research_potion.is_some(),
+        bot.auto_upgrade_assets.research_potion_used.is_some(),
     );
 
     if !open_main_builder(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path, &bot.auto_upgrade_roi, &bot.screen_cfg).await? {
@@ -5166,6 +5168,8 @@ pub async fn test_lab_potion(bot: &mut crate::Bot, dry_run: bool) -> Result<Stri
             .find_best_region(&screen, tpl, (rx, ry, rx + rw as i32, ry + rh as i32))
             .map(|m| m.confidence)
     });
+    let (used_active, used_hit) = probe_research_potion_used(&screen, &bot.auto_upgrade_assets);
+    let used_conf = used_hit.map(|h| h.4);
 
     let dir = xbemod_common::logs_path("village_crops");
     let _ = std::fs::create_dir_all(&dir);
@@ -5174,16 +5178,21 @@ pub async fn test_lab_potion(bot: &mut crate::Bot, dry_run: bool) -> Result<Stri
     draw_rect(&mut ov, lx, ly, lw, lh, if over_1d { (0, 255, 120, 255) } else { (255, 140, 0, 255) }, 2);
     let (mx, my, mw, mh) = bot.auto_upgrade_roi.magic_items_btn_region;
     draw_rect(&mut ov, mx, my, mw, mh, (0, 220, 255, 255), 2);
+    let (ux, uy, uw, uh) = RESEARCH_POTION_USED_ROI;
+    draw_rect(&mut ov, ux, uy, uw, uh, if used_active { (0, 255, 120, 255) } else { (255, 180, 0, 255) }, 2);
+    if let Some((hx, hy, hw, hh, _)) = used_hit {
+        draw_rect(&mut ov, hx, hy, hw, hh, if used_active { (0, 255, 120, 255) } else { (255, 140, 0, 255) }, 2);
+    }
     let ov_saved = ov.save(dir.join("lab_potion_tab_overlay.png")).is_ok();
     let ov_note = if ov_saved { " | overlay: Logs/village_crops/lab_potion_tab_overlay.png" } else { "" };
     let mode = if dry_run { "DRY-RUN" } else { "LIVE" };
 
     tracing::info!(
-        "VisionTester [Lab Potion]: active_bar={} over_1d={} d_conf={:?} least_roi={:?} magic_btn_roi={:?} overlay={}",
-        active_bar, over_1d, d_conf, bot.auto_upgrade_roi.least_upgrade_time, bot.auto_upgrade_roi.magic_items_btn_region, ov_saved
+        "VisionTester [Lab Potion]: active_bar={} over_1d={} d_conf={:?} used_active={} used_conf={:?} used_roi={:?} least_roi={:?} magic_btn_roi={:?} overlay={}",
+        active_bar, over_1d, d_conf, used_active, used_conf, RESEARCH_POTION_USED_ROI, bot.auto_upgrade_roi.least_upgrade_time, bot.auto_upgrade_roi.magic_items_btn_region, ov_saved
     );
     if !active_bar {
-        return Ok(format!("lab_potion [{}]: active_bar=false over_1d={} d_conf={:?} -> skip{}", mode, over_1d, d_conf, ov_note));
+        return Ok(format!("lab_potion [{}]: active_bar=false over_1d={} d_conf={:?} used_active={} used_conf={:?} -> skip{}", mode, over_1d, d_conf, used_active, used_conf, ov_note));
     }
 
     let prev_use = bot.auto_upgrade_config.use_lab_potion;
@@ -5194,7 +5203,7 @@ pub async fn test_lab_potion(bot: &mut crate::Bot, dry_run: bool) -> Result<Stri
     bot.auto_upgrade_config.use_lab_potion = prev_use;
     bot.auto_upgrade_config.test_mode = prev_test;
     let used = res?;
-    Ok(format!("lab_potion [{}]: active_bar=true over_1d={} d_conf={:?} used={}{}", mode, over_1d, d_conf, used, ov_note))
+    Ok(format!("lab_potion [{}]: active_bar=true over_1d={} d_conf={:?} used_active={} used_conf={:?} used={}{}", mode, over_1d, d_conf, used_active, used_conf, used, ov_note))
 }
 
 /// Vision Tester (Trader steps 1..3): converge -> scan trader.png in barrel ROI -> tap (+1s) -> verify TraderWindow.

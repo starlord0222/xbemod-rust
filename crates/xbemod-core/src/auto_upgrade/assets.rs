@@ -29,6 +29,7 @@ pub struct AutoUpgradeAssets {
     pub keep_assign: Option<Template>,
     pub builder_potion: Option<Template>,
     pub research_potion: Option<Template>,
+    pub research_potion_used: Option<Template>,
     pub magic_items_use: Option<Template>,
     pub magic_items_use_confirm: Option<Template>,
     pub apprentice_available: Option<Template>,
@@ -131,6 +132,7 @@ impl AutoUpgradeAssets {
         //assets.keep_assign = load_one("dialogs/keep_assign.png");
         assets.builder_potion = load_one("dialogs/builder_potion_img.png");
         assets.research_potion = load_one("dialogs/research_potion_img.png");
+        assets.research_potion_used = load_opt("dialogs/research_potion_used.png");
         assets.magic_items_use = load_one("dialogs/magic_items_use.png");
         assets.magic_items_use_confirm = load_one("dialogs/magic_items_use_confirm.png");
         assets.apprentice_available = load_one("dialogs/apprentice_available.png");

@@ -284,3 +284,44 @@ pub fn draw_text_5x7(
         cx += 6 * s;
     }
 }
+
+/// Speed-up button check pixel `(1035, 465)` (`#DBF785`) and tap ROI `(1010, 460, 55, 55)`
+/// active on `AttackPage` once battle time exceeds 2 minutes.
+pub const BATTLE_SPEEDUP_PX: (i32, i32) = (1035, 465);
+pub const BATTLE_SPEEDUP_RGBA: (u8, u8, u8, u8) = (0xDB, 0xF7, 0x85, 255);
+pub const BATTLE_SPEEDUP_TOL: u8 = 25;
+pub const BATTLE_SPEEDUP_TAP_ROI: (i32, i32, u32, u32) = (1010, 460, 55, 55);
+pub const BATTLE_SPEEDUP_MIN_ELAPSED: Duration = Duration::from_secs(120);
+
+/// If battle elapsed > 2m, `already_tapped` is false, and pixel `(1035, 465)` matches `#DBF785`,
+/// tap `(1010, 460, 55, 55)` once, mark `already_tapped = true`, and log `"speeding up battle"`.
+pub async fn maybe_tap_battle_speedup(
+    emulator: &dyn EmulatorControl,
+    img: &Image,
+    elapsed: Duration,
+    already_tapped: &mut bool,
+    mode_tag: &str,
+) -> bool {
+    if *already_tapped || elapsed <= BATTLE_SPEEDUP_MIN_ELAPSED {
+        return false;
+    }
+    if !check_pixel(img, BATTLE_SPEEDUP_PX, BATTLE_SPEEDUP_RGBA, BATTLE_SPEEDUP_TOL) {
+        return false;
+    }
+    let px = img.get_pixel(BATTLE_SPEEDUP_PX.0 as u32, BATTLE_SPEEDUP_PX.1 as u32);
+    tracing::info!(
+        "speeding up battle [{}] elapsed={:.1}s px=(1035,465)=#{:02X}{:02X}{:02X} -> tap {:?}",
+        mode_tag,
+        elapsed.as_secs_f32(),
+        px[0],
+        px[1],
+        px[2],
+        BATTLE_SPEEDUP_TAP_ROI
+    );
+    if let Err(e) = crate::helpers::click::tap_rect_random(emulator, BATTLE_SPEEDUP_TAP_ROI).await {
+        tracing::warn!("speeding up battle [{}] tap failed: {}", mode_tag, e);
+        return false;
+    }
+    *already_tapped = true;
+    true
+}

@@ -817,6 +817,33 @@ pub async fn check_builder_potion(
 
 /// Cek & aktifkan Research (Lab) Potion saat upgrade aktif di Laboratory > 1 hari.
 /// Bila `lab_potion_seen == Some(false)` (hasil intip saat `check_builder_potion`), langsung skip tanpa membuka `MagicItemWindow`.
+/// ROI `(600, 280, 50, 90)` on Laboratory tab where `research_potion_used.png` appears while boost is active.
+pub const RESEARCH_POTION_USED_ROI: (i32, i32, u32, u32) = (600, 280, 50, 90);
+pub const RESEARCH_POTION_USED_MIN_CONF: f32 = 0.85;
+
+/// Scan `dialogs/research_potion_used.png` inside `RESEARCH_POTION_USED_ROI`.
+/// Returns `(is_active, Option<(x, y, w, h, conf)>)` using `min_confidence = 0.0` for transparent logging.
+pub fn probe_research_potion_used(
+    screen: &Image,
+    assets: &AutoUpgradeAssets,
+) -> (bool, Option<(i32, i32, u32, u32, f32)>) {
+    let Some(tpl) = &assets.research_potion_used else {
+        return (false, None);
+    };
+    let best = xbemod_vision::TemplateMatcher {
+        min_confidence: 0.0,
+        ..Default::default()
+    }
+    .find_best_region(screen, tpl, rect_bounds(RESEARCH_POTION_USED_ROI));
+    match best {
+        Some(m) => (
+            m.confidence >= RESEARCH_POTION_USED_MIN_CONF,
+            Some((m.x, m.y, m.w, m.h, m.confidence)),
+        ),
+        None => (false, None),
+    }
+}
+
 pub async fn check_lab_potion(
     emulator: &dyn EmulatorControl,
     capture: &mut dyn ScreenCapture,
@@ -836,6 +863,15 @@ pub async fn check_lab_potion(
     }
 
     let screen = grab_screen(emulator, capture, screenshot_path).await?;
+    let (used_active, used_hit) = probe_research_potion_used(&screen, assets);
+    if used_active {
+        let (ux, uy, _, _, uconf) = used_hit.unwrap();
+        tracing::info!(
+            "Skip Lab Potion: research_potion_used sudah aktif di ({},{}) conf={:.3} (ROI={:?})",
+            ux, uy, uconf, RESEARCH_POTION_USED_ROI
+        );
+        return Ok(false);
+    }
     if !is_least_upgrade_time_over_one_day(&screen, assets, roi).await {
         tracing::info!("Skip Lab Potion: least upgrade time <= 1 hari");
         return Ok(false);
@@ -863,7 +899,7 @@ pub async fn check_lab_potion(
     };
 
     let magic_screen = grab_screen(emulator, capture, screenshot_path).await?;
-    activate_potion_in_open_magic_window(
+    let activated = activate_potion_in_open_magic_window(
         emulator,
         capture,
         screenshot_path,
@@ -876,7 +912,21 @@ pub async fn check_lab_potion(
         "Lab Potion",
         "dialogs/research_potion_img.png",
     )
-    .await
+    .await?;
+
+    if activated && !config.test_mode {
+        if let Ok(after) = grab_screen(emulator, capture, screenshot_path).await {
+            let (verified, vhit) = probe_research_potion_used(&after, assets);
+            tracing::info!(
+                "Lab Potion verify (research_potion_used in {:?}): active={} hit={:?}",
+                RESEARCH_POTION_USED_ROI,
+                verified,
+                vhit.map(|(x, y, _, _, c)| format!("({},{})@{:.3}", x, y, c))
+            );
+        }
+    }
+
+    Ok(activated)
 }
 
 /// Cek apakah jendela Gem terbuka melalui satu pixel ROI auto-upgrade.

@@ -1039,6 +1039,7 @@ pub async fn run_builder_base_attack(
     let max_dur = Duration::from_secs(roi.bb_max_battle_secs);
     let mut slot_last_ability: Vec<Option<Instant>> = vec![None; slots.len()];
     let mut all_dead_streak = 0u8;
+    let mut speedup_tapped = false;
 
     loop {
         check_control().await?;
@@ -1057,6 +1058,19 @@ pub async fn run_builder_base_attack(
             tracing::info!("BB Attack: battle selesai (ReturnHome)");
             surrender_and_return_home_bb(bot, roi).await?;
             break;
+        }
+
+        if is_bb_end_battle_visible(&img, roi)
+            || detect_screen(&analyzer, &img, &cfg) == ScreenStep::AttackPage
+        {
+            crate::helpers::pixels::maybe_tap_battle_speedup(
+                &*bot.emulator,
+                &img,
+                started.elapsed(),
+                &mut speedup_tapped,
+                "BB",
+            )
+            .await;
         }
 
         let stars = detect_bb_stars(&img, roi);
