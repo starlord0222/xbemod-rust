@@ -11,6 +11,21 @@ use std::path::Path;
 use xbemod_emulator::EmulatorControl;
 use xbemod_vision::ScreenCapture;
 
+/// Compute horizontal "Available" search bounds `(x0, y0, x1, y1)` anchored to the left of
+/// the matched helper face icon so a lower row (e.g., Goblin Builder/Researcher) is never matched.
+pub fn available_roi_left_of_icon(
+    icon_x: i32,
+    icon_y: i32,
+    icon_h: u32,
+    fallback_roi: (i32, i32, u32, u32),
+) -> (i32, i32, i32, i32) {
+    let cy = icon_y + (icon_h as i32) / 2;
+    let x0 = (icon_x - 95).max(fallback_roi.0.min(520));
+    let x1 = icon_x + 8;
+    let half_h = ((icon_h as i32) / 2 + 8).clamp(16, 22);
+    (x0, cy - half_h, x1, cy + half_h)
+}
+
 /// Flow bersama untuk mengaktifkan Builder Apprentice (tab Buildings) atau Lab Assistant (tab Laboratory).
 async fn check_helper_assign(
     label: &str,
@@ -86,35 +101,38 @@ async fn check_helper_assign(
         return Ok(false);
     };
 
-    // 4. Cek indikator "Available" (kalau template tersedia), lalu klik titik match-nya
+    // 4. Cek indikator "Available" sejajar ke kiri dari icon_match (agar tidak nyasar ke baris Goblin)
     let click_target = if let Some(avail_tpl) = &assets.apprentice_available {
-        let Some(avail_match) = match_in_rect(
-            &screen,
-            avail_tpl,
-            rect_bounds(roi.apprentice_available_region),
-            0.70,
-        ) else {
+        let avail_bounds = available_roi_left_of_icon(
+            icon_match.x,
+            icon_match.y,
+            icon_match.h,
+            roi.apprentice_available_region,
+        );
+        let Some(avail_match) = match_in_rect(&screen, avail_tpl, avail_bounds, 0.70) else {
             if let Some(hint) = match_in_rect(
                 &screen,
                 avail_tpl,
-                (0, 0, screen.width() as i32, screen.height() as i32),
-                0.50,
+                rect_bounds(roi.apprentice_available_region),
+                0.70,
             ) {
                 tracing::info!(
-                    "{} Available tidak di {:?}, tapi ditemukan di ({}, {}, w={}, h={}) conf={:.2}",
+                    "{} icon@({},{}) tidak Available di strip baris {:?} (ada Available di baris lain @({},{}) conf={:.2}, skip)",
                     label,
-                    roi.apprentice_available_region,
+                    icon_match.x,
+                    icon_match.y,
+                    avail_bounds,
                     hint.x,
                     hint.y,
-                    hint.w,
-                    hint.h,
                     hint.confidence
                 );
             } else {
                 tracing::info!(
-                    "{} not Available (tidak ketemu di {:?} maupun layar penuh)",
+                    "{} not Available di strip baris {:?} (icon@({},{}))",
                     label,
-                    roi.apprentice_available_region
+                    avail_bounds,
+                    icon_match.x,
+                    icon_match.y
                 );
             }
             return Ok(false);
@@ -256,4 +274,25 @@ pub async fn check_lab_assistant(
         config,
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::available_roi_left_of_icon;
+
+    #[test]
+    fn available_roi_anchors_to_icon_row_and_excludes_goblin() {
+        let fallback = (550, 240, 100, 100);
+        // Lab Assistant 25x25 around (612, 250) -> row cy=262
+        let (x0, y0, x1, y1) = available_roi_left_of_icon(612, 250, 25, fallback);
+        assert!((x0..=x1).contains(&588));
+        assert!((y0..=y1).contains(&266));
+        assert!(!(y0..=y1).contains(&308));
+
+        // Builder Apprentice 15x15 around (617, 255) -> row cy=262
+        let (bx0, by0, bx1, by1) = available_roi_left_of_icon(617, 255, 15, fallback);
+        assert!((bx0..=bx1).contains(&588));
+        assert!((by0..=by1).contains(&266));
+        assert!(!(by0..=by1).contains(&308));
+    }
 }
