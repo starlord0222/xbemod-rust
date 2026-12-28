@@ -4300,6 +4300,16 @@ impl ConfigApp {
                                     &mut s.config.village.trader_buy_clock_tower_pot,
                                     xbemod_common::tr("village.trader_buy_clock_tower"),
                                 );
+                                ui.checkbox(
+                                    &mut s.config.village.trader_buy_hero_pot,
+                                    xbemod_common::tr("village.trader_buy_hero_pot"),
+                                );
+                                ui.end_row();
+
+                                ui.checkbox(
+                                    &mut s.config.village.trader_buy_power_pot,
+                                    xbemod_common::tr("village.trader_buy_power_pot"),
+                                );
                                 ui.label("");
                                 ui.end_row();
                             });
@@ -4382,6 +4392,20 @@ impl ConfigApp {
                             xbemod_common::tr("village.bb_clock_tower"),
                         )
                         .on_hover_text(xbemod_common::tr("village.bb_clock_tower_tip"));
+                        ui.add_space(4.0);
+                        widgets::toggle_switch(
+                            ui,
+                            &mut s.config.village.bb_clear_obstacles,
+                            xbemod_common::tr("village.bb_clear_obstacles"),
+                        )
+                        .on_hover_text(xbemod_common::tr("village.bb_clear_obstacles_tip"));
+                        ui.add_space(4.0);
+                        widgets::toggle_switch(
+                            ui,
+                            &mut s.config.village.bb_clear_obstacles_stone,
+                            xbemod_common::tr("village.bb_clear_obstacles_stone"),
+                        )
+                        .on_hover_text(xbemod_common::tr("village.bb_clear_obstacles_stone_tip"));
                     });
                 });
 

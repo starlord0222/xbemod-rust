@@ -400,6 +400,19 @@ pub fn scan_bb_obstacles(
     })
 }
 
+/// Production entrypoint: clear Builder Base obstacles based on profile config
+/// (`bb_clear_obstacles` / `bb_clear_obstacles_stone`), with Shovel & 500k resource guards.
+pub async fn clear_bb_obstacles(bot: &mut Bot) -> Result<u32> {
+    let opts = BbObstacleClearOptions {
+        clear_normal: bot.config.village.bb_clear_obstacles,
+        clear_stone: bot.config.village.bb_clear_obstacles_stone,
+        dry_run: false,
+        ..Default::default()
+    };
+    let (removed, _msg) = clear_bb_obstacles_with_options(bot, opts).await?;
+    Ok(removed)
+}
+
 /// Scan (and optionally remove) Builder Base obstacles with Shovel (`stash_button`) protection.
 pub async fn clear_bb_obstacles_with_options(
     bot: &mut Bot,

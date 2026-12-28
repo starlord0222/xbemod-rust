@@ -868,6 +868,12 @@ pub struct VillageTasksConfig {
     /// Buy Clock Tower Potion with Raid Medals in Trader.
     #[serde(default)]
     pub trader_buy_clock_tower_pot: bool,
+    /// Buy Hero Potion with Raid Medals in Trader.
+    #[serde(default)]
+    pub trader_buy_hero_pot: bool,
+    /// Buy Power Potion with Raid Medals in Trader.
+    #[serde(default)]
+    pub trader_buy_power_pot: bool,
     /// Minimum Raid Medals to keep (stops buying when balance < min_save + 350).
     #[serde(default = "default_trader_min_save_medals")]
     pub trader_min_save_medals: u64,
@@ -894,6 +900,12 @@ pub struct VillageTasksConfig {
     pub builder_base_enabled: bool,
     /// Collect Builder Gold, Builder Elixir, Gem Mine, and Elixir Cart in Builder Base.
     pub builder_base_collect: bool,
+    /// Remove normal Builder Base obstacles (BL trees/stumps/grove & BH roots, Shovel-safe, >= 500k Gold/Elixir).
+    #[serde(default)]
+    pub bb_clear_obstacles: bool,
+    /// Remove Builder Base stone obstacles (BL/BH stone, default off).
+    #[serde(default)]
+    pub bb_clear_obstacles_stone: bool,
     /// Run Builder Base upgrade routine (Master Builder & Star Laboratory).
     pub builder_base_upgrade: bool,
     /// Builder Base Master Builder building priority order & fallback settings.
@@ -991,6 +1003,8 @@ impl Default for VillageTasksConfig {
             trader_buy_builder_gold: false,
             trader_buy_builder_elixir: false,
             trader_buy_clock_tower_pot: false,
+            trader_buy_hero_pot: false,
+            trader_buy_power_pot: false,
             trader_min_save_medals: default_trader_min_save_medals(),
             capital_attack_enabled: false,
             capital_attack_interval_secs: default_capital_attack_interval_secs(),
@@ -1001,6 +1015,8 @@ impl Default for VillageTasksConfig {
             clan_games_config: crate::clan_games::ClanGamesConfig::default(),
             builder_base_enabled: false,
             builder_base_collect: true,
+            bb_clear_obstacles: false,
+            bb_clear_obstacles_stone: false,
             builder_base_upgrade: false,
             bb_buildings: BbBuildingsConfig::default(),
             bb_lab: default_bb_lab(),

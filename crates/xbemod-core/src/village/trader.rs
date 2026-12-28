@@ -772,8 +772,11 @@ pub const TRADER_RESEARCH_POT_TEMPLATE: &str = "assets/templates/collect/trader/
 pub const TRADER_BUILDER_GOLD_TEMPLATE: &str = "assets/templates/collect/trader/builder_gold.png";
 pub const TRADER_BUILDER_ELIXIR_TEMPLATE: &str = "assets/templates/collect/trader/builder_elixir.png";
 pub const TRADER_CLOCK_TOWER_POT_TEMPLATE: &str = "assets/templates/collect/trader/clock_tower_potion.png";
+pub const TRADER_HERO_POT_TEMPLATE: &str = "assets/templates/collect/trader/hero_pot.png";
+pub const TRADER_POWER_POT_TEMPLATE: &str = "assets/templates/collect/trader/power_pot.png";
 pub const TRADER_RAID_ITEM_MIN_CONF: f32 = 0.95;
 pub const TRADER_RAID_P2_SCROLL_COUNT: usize = 2;
+pub const TRADER_RAID_P3_SCROLL_COUNT: usize = 3;
 pub const TRADER_RAID_SCROLL_DRAG: (i32, i32, i32, i32) = (513, 655, 513, 400);
 pub const TRADER_RAID_SCROLL_MS: u32 = 1000;
 pub const TRADER_RAID_SCROLL_COUNT: usize = 4;
@@ -786,6 +789,8 @@ pub const TRADER_RAID_ITEMS: &[(&str, &str)] = &[
     ("builder_gold", TRADER_BUILDER_GOLD_TEMPLATE),
     ("builder_elixir", TRADER_BUILDER_ELIXIR_TEMPLATE),
     ("clock_tower_pot", TRADER_CLOCK_TOWER_POT_TEMPLATE),
+    ("hero_pot", TRADER_HERO_POT_TEMPLATE),
+    ("power_pot", TRADER_POWER_POT_TEMPLATE),
 ];
 
 /// Scan each Raid Medal item template in `TRADER_RAID_ITEM_ROI_XYWH` with `min_confidence = 0.0`.
@@ -1080,6 +1085,8 @@ pub struct TraderRaidBuyOptions {
     pub buy_builder_gold: bool,
     pub buy_builder_elixir: bool,
     pub buy_clock_tower_pot: bool,
+    pub buy_hero_pot: bool,
+    pub buy_power_pot: bool,
     pub buy_research_pot: bool,
     pub min_save_medals: u64,
 }
@@ -1093,6 +1100,8 @@ impl Default for TraderRaidBuyOptions {
             buy_builder_gold: false,
             buy_builder_elixir: false,
             buy_clock_tower_pot: false,
+            buy_hero_pot: false,
+            buy_power_pot: false,
             buy_research_pot: true,
             min_save_medals: 1000,
         }
@@ -1485,6 +1494,14 @@ pub async fn buy_trader_raid_items(
         p2_targets.push(("clock_tower_pot", TRADER_CLOCK_TOWER_POT_TEMPLATE));
     }
 
+    let mut p3_targets: Vec<(&'static str, &'static str)> = Vec::new();
+    if opts.buy_hero_pot {
+        p3_targets.push(("hero_pot", TRADER_HERO_POT_TEMPLATE));
+    }
+    if opts.buy_power_pot {
+        p3_targets.push(("power_pot", TRADER_POWER_POT_TEMPLATE));
+    }
+
     let mut should_stop = false;
     let mut current_page: usize = 0;
     if !p0_targets.is_empty() {
@@ -1519,6 +1536,28 @@ pub async fn buy_trader_raid_items(
             false,
             &mut report,
             &dbg_dir.join("trader_raid_buy_p2_overlay.png"),
+        )
+        .await?;
+        report.medal_end = m_after;
+        should_stop = stop;
+    }
+
+    if !dry_run && !should_stop && !p3_targets.is_empty() {
+        let steps = TRADER_RAID_P3_SCROLL_COUNT.saturating_sub(current_page);
+        for _ in 0..steps {
+            check_control().await?;
+            let _ = bot.emulator.swipe(sx, sy, ex, ey, TRADER_RAID_SCROLL_MS).await;
+            sleep_control(Duration::from_millis(1000)).await?;
+        }
+        current_page = TRADER_RAID_P3_SCROLL_COUNT;
+        let (m_after, stop) = buy_items_on_current_page(
+            bot,
+            &p3_targets,
+            "P3",
+            opts.min_save_medals,
+            false,
+            &mut report,
+            &dbg_dir.join("trader_raid_buy_p3_overlay.png"),
         )
         .await?;
         report.medal_end = m_after;
@@ -1567,16 +1606,19 @@ pub async fn buy_trader_raid_items(
     Ok(report)
 }
 
-/// Vision Tester wrapper for `buy_trader_raid_items` (enables all 4 items with the given `min_save_medals`).
+/// Vision Tester wrapper for `buy_trader_raid_items` following the profile's Trader item toggles.
 pub async fn test_trader_raid_buy(bot: &mut Bot, dry_run: bool, min_save_medals: u64) -> Result<String> {
+    let v = &bot.config.village;
     let opts = TraderRaidBuyOptions {
-        buy_starry_ore: true,
-        buy_glowy_ore: true,
-        buy_shiny_ore: true,
-        buy_builder_gold: true,
-        buy_builder_elixir: true,
-        buy_clock_tower_pot: true,
-        buy_research_pot: true,
+        buy_starry_ore: v.trader_buy_starry_ore,
+        buy_glowy_ore: v.trader_buy_glowy_ore,
+        buy_shiny_ore: v.trader_buy_shiny_ore,
+        buy_builder_gold: v.trader_buy_builder_gold,
+        buy_builder_elixir: v.trader_buy_builder_elixir,
+        buy_clock_tower_pot: v.trader_buy_clock_tower_pot,
+        buy_hero_pot: v.trader_buy_hero_pot,
+        buy_power_pot: v.trader_buy_power_pot,
+        buy_research_pot: v.trader_buy_research_pot,
         min_save_medals,
     };
     let r = buy_trader_raid_items(bot, &opts, dry_run).await?;
@@ -1619,6 +1661,8 @@ pub async fn run_trader_routine(bot: &mut Bot) -> Result<String> {
         buy_builder_gold: v.trader_buy_builder_gold,
         buy_builder_elixir: v.trader_buy_builder_elixir,
         buy_clock_tower_pot: v.trader_buy_clock_tower_pot,
+        buy_hero_pot: v.trader_buy_hero_pot,
+        buy_power_pot: v.trader_buy_power_pot,
         buy_research_pot: v.trader_buy_research_pot,
         min_save_medals: v.trader_min_save_medals,
     };
@@ -1629,6 +1673,8 @@ pub async fn run_trader_routine(bot: &mut Bot) -> Result<String> {
             || opts.buy_builder_gold
             || opts.buy_builder_elixir
             || opts.buy_clock_tower_pot
+            || opts.buy_hero_pot
+            || opts.buy_power_pot
             || opts.buy_research_pot);
     if !do_free && !do_raid {
         return Ok("nothing_enabled".to_string());

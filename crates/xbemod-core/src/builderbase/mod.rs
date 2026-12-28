@@ -438,7 +438,7 @@ pub fn has_any_builderbase_task(
     v: &xbemod_common::config::VillageTasksConfig,
     s: &xbemod_common::config::SchedulerConfig,
 ) -> bool {
-    let routine_active = v.builder_base_enabled && (v.builder_base_collect || s.clock_tower);
+    let routine_active = v.builder_base_enabled && (v.builder_base_collect || s.clock_tower || v.bb_clear_obstacles || v.bb_clear_obstacles_stone);
     let attack_active = v.builder_base_attack;
     let upgrade_active =
         v.builder_base_upgrade && (v.bb_buildings.enabled || v.bb_lab.enabled || v.wallbb_enabled);
@@ -504,6 +504,20 @@ pub async fn run_builderbase_routine(bot: &mut Bot) -> Result<()> {
                 bot.set_telemetry_step(xbemod_common::tr("step.bb_collect"));
                 let boosted = collect::try_clock_tower_boost(bot, &roi, false).await?;
                 tracing::info!("BB Clock Tower saja selesai: boosted={}", boosted);
+            }
+
+            if bot.config.village.bb_clear_obstacles || bot.config.village.bb_clear_obstacles_stone {
+                bot.set_telemetry_step(xbemod_common::tr("step.bb_obstacles"));
+                match obstacles::clear_bb_obstacles(bot).await {
+                    Ok(removed) => {
+                        if removed > 0 {
+                            tracing::info!("BB Obstacles selesai: removed={}", removed);
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!("BB Obstacles error (lanjut routine): {}", e);
+                    }
+                }
             }
         }
 
@@ -682,6 +696,12 @@ mod tests {
         v.builder_base_enabled = true;
         v.builder_base_collect = false;
         s.clock_tower = false;
+        assert!(!has_any_builderbase_task(&v, &s));
+
+        // Routine enabled with bb_clear_obstacles only -> active
+        v.bb_clear_obstacles = true;
+        assert!(has_any_builderbase_task(&v, &s));
+        v.bb_clear_obstacles = false;
         assert!(!has_any_builderbase_task(&v, &s));
 
         // Routine enabled with clock_tower only -> active
