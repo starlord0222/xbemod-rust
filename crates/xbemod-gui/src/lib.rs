@@ -7,6 +7,7 @@ pub mod app;
 pub mod settings;
 pub mod theme;
 pub mod tray;
+pub mod update_check;
 pub mod vision_lab_ui;
 pub mod widgets;
 

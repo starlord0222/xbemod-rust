@@ -452,6 +452,7 @@ pub struct ConfigApp {
     lock_alert_modal: Option<LockAlertModal>,
     cg_challenge_search: String,
     last_window_title: String,
+    update_checker: crate::update_check::UpdateCheckerState,
     rt: tokio::runtime::Runtime,
 }
 
@@ -467,6 +468,7 @@ const NAV_LOGS: usize = 1;
 const NAV_ATTACK_REPORT: usize = 2;
 const NAV_ACCOUNTS: usize = 3;
 const NAV_EMULATOR: usize = 12;
+const NAV_ABOUT: usize = 14;
 
 const NAV: &[NavItem] = &[
     NavItem {
@@ -699,6 +701,7 @@ impl ConfigApp {
             lock_alert_modal: None,
             cg_challenge_search: String::new(),
             last_window_title: String::new(),
+            update_checker: crate::update_check::UpdateCheckerState::new(),
             rt: tokio::runtime::Runtime::new().expect("failed to build tokio runtime"),
         };
         app.sync_emulator_visibility();
@@ -1349,6 +1352,8 @@ impl eframe::App for ConfigApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(desired_title));
         }
         self.poll_bg_messages();
+        self.update_checker.maybe_start_initial(ctx);
+        self.update_checker.poll();
         self.poll_tray_events(ctx);
         self.track_window_state(ctx);
 
@@ -1596,6 +1601,8 @@ impl eframe::App for ConfigApp {
                                 Some(attack_count.to_string())
                             } else if i == NAV_ACCOUNTS {
                                 acct_badge
+                            } else if i == NAV_ABOUT {
+                                self.update_checker.available_badge().map(|v| v.to_string())
                             } else {
                                 None
                             };
@@ -9774,6 +9781,7 @@ mod tests {
             lock_alert_modal: None,
             cg_challenge_search: String::new(),
             last_window_title: String::new(),
+            update_checker: crate::update_check::UpdateCheckerState::new(),
             rt: tokio::runtime::Runtime::new().unwrap(),
         }
     }
@@ -9877,11 +9885,103 @@ impl ConfigApp {
                         icons::ROBOT,
                         xbemod_common::tr("about.studio_title"),
                         Some(studio_sub.as_str()),
-                        |_s, ui| {
+                        |s, ui| {
                             ui.label(
                                 RichText::new(xbemod_common::tr("about.studio_desc"))
                                     .color(TEXT_SECONDARY),
                             );
+                            ui.add_space(8.0);
+                            ui.separator();
+                            ui.add_space(6.0);
+                            {
+                                use crate::update_check::UpdateCheckStatus;
+                                let mut check_clicked = false;
+                                let mut open_url: Option<String> = None;
+                                let mut notes: Option<String> = None;
+                                let is_checking = matches!(
+                                    s.update_checker.status,
+                                    UpdateCheckStatus::Checking
+                                );
+                                ui.horizontal_wrapped(|ui| {
+                                    match &s.update_checker.status {
+                                        UpdateCheckStatus::Idle => {}
+                                        UpdateCheckStatus::Checking => {
+                                            ui.spinner();
+                                            ui.label(
+                                                RichText::new(xbemod_common::tr("about.update_checking"))
+                                                    .color(TEXT_SECONDARY),
+                                            );
+                                        }
+                                        UpdateCheckStatus::UpToDate(tag) => {
+                                            let txt = xbemod_common::tr_fmt(
+                                                "about.update_up_to_date",
+                                                &[("version", tag)],
+                                            );
+                                            widgets::status_badge(ui, &txt, SUCCESS);
+                                        }
+                                        UpdateCheckStatus::Available(info) => {
+                                            let txt = xbemod_common::tr_fmt(
+                                                "about.update_available",
+                                                &[("version", &info.tag_name)],
+                                            );
+                                            widgets::status_badge(ui, &txt, ACCENT_HOVER);
+                                            if ui
+                                                .button(format!(
+                                                    "{}  {}",
+                                                    icons::GLOBE,
+                                                    xbemod_common::tr("about.update_open_btn")
+                                                ))
+                                                .clicked()
+                                            {
+                                                open_url = Some(info.html_url.clone());
+                                            }
+                                            if !info.body.is_empty() {
+                                                notes = Some(info.body.clone());
+                                            }
+                                        }
+                                        UpdateCheckStatus::Error(err) => {
+                                            ui.label(
+                                                RichText::new(xbemod_common::tr("about.update_error"))
+                                                    .small()
+                                                    .color(TEXT_MUTED),
+                                            )
+                                            .on_hover_text(err);
+                                        }
+                                    }
+                                    if ui
+                                        .add_enabled(
+                                            !is_checking,
+                                            egui::Button::new(format!(
+                                                "{}  {}",
+                                                icons::ARROWS_CLOCKWISE,
+                                                xbemod_common::tr("about.update_check_btn")
+                                            )),
+                                        )
+                                        .clicked()
+                                    {
+                                        check_clicked = true;
+                                    }
+                                });
+                                if let Some(body) = notes {
+                                    ui.add_space(4.0);
+                                    egui::CollapsingHeader::new(
+                                        RichText::new(xbemod_common::tr("about.update_notes"))
+                                            .small()
+                                            .color(TEXT_SECONDARY),
+                                    )
+                                    .id_source("about_release_notes")
+                                    .default_open(false)
+                                    .show(ui, |ui| {
+                                        ui.label(RichText::new(body).small().color(TEXT_SECONDARY));
+                                    });
+                                }
+                                if let Some(url) = open_url {
+                                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                                }
+                                if check_clicked {
+                                    s.update_checker.start_check(ui.ctx());
+                                }
+                            }
                             ui.add_space(10.0);
                             ui.label(
                                 RichText::new(xbemod_common::tr("about.what_works"))
