@@ -1,6 +1,6 @@
 # xbeMod — User Guide
 
-> Based on **v0.5.4** (commit `a980c7c`).
+> Based on **v0.5.5** (commit `6d77b9d`).
 
 **xbeMod** is an automated Clash of Clans bot for Windows supporting **MuMu Player 12** and **BlueStacks 5**. It can run with a full desktop **GUI** or in **Headless CLI** mode.
 
