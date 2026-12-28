@@ -32,6 +32,8 @@ struct AccountState {
     last_free_magic_check: Option<Instant>,
     last_clan_capital_check: Option<Instant>,
     last_clear_obstacles_check: Option<Instant>,
+    last_tombstones_check: Option<Instant>,
+    last_loot_cart_check: Option<Instant>,
     last_upgrade_check: Option<Instant>,
     last_request: Option<Instant>,
     last_donate: Option<Instant>,
@@ -172,6 +174,8 @@ pub struct Bot {
     pub last_free_magic_check: Option<Instant>,
     pub last_clan_capital_check: Option<Instant>,
     pub last_clear_obstacles_check: Option<Instant>,
+    pub last_tombstones_check: Option<Instant>,
+    pub last_loot_cart_check: Option<Instant>,
     pub last_upgrade_check: Option<Instant>,
     pub last_request: Option<Instant>,
     pub last_donate: Option<Instant>,
@@ -445,6 +449,8 @@ impl Bot {
             last_free_magic_check: None,
             last_clan_capital_check: None,
             last_clear_obstacles_check: None,
+            last_tombstones_check: None,
+            last_loot_cart_check: None,
             last_upgrade_check: None,
             last_request: None,
             last_donate: None,
@@ -1669,6 +1675,42 @@ impl Bot {
         Ok(())
     }
 
+    async fn check_clear_tombstones(&mut self) -> Result<()> {
+        if !self.config.village.clear_tombstones {
+            return Ok(());
+        }
+        self.set_telemetry_step(xbemod_common::tr("step.clear_tombstones"));
+        match crate::village::tombstones::clear_tombstones(self).await {
+            Ok(true) => {
+                tracing::info!("Clear Tombstones: tombstone berhasil dibersihkan.");
+            }
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!("Clear Tombstones gagal: {e:#}");
+            }
+        }
+        self.last_tombstones_check = Some(Instant::now());
+        Ok(())
+    }
+
+    async fn check_collect_loot_cart(&mut self) -> Result<()> {
+        if !self.config.village.collect_loot_cart {
+            return Ok(());
+        }
+        self.set_telemetry_step(xbemod_common::tr("step.collect_loot_cart"));
+        match crate::village::loot_cart::collect_loot_cart(self).await {
+            Ok(true) => {
+                tracing::info!("Collect Loot Cart: berhasil diklaim.");
+            }
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!("Collect Loot Cart gagal: {e:#}");
+            }
+        }
+        self.last_loot_cart_check = Some(Instant::now());
+        Ok(())
+    }
+
     pub(crate) fn record_clan_games_status(
         &mut self,
         score: Option<u32>,
@@ -1997,6 +2039,8 @@ impl Bot {
                     last_free_magic_check: self.last_free_magic_check,
                     last_clan_capital_check: self.last_clan_capital_check,
                     last_clear_obstacles_check: self.last_clear_obstacles_check,
+                    last_tombstones_check: self.last_tombstones_check,
+                    last_loot_cart_check: self.last_loot_cart_check,
                     last_upgrade_check: self.last_upgrade_check,
                     last_request: self.last_request,
                     last_donate: self.last_donate,
@@ -2040,6 +2084,8 @@ impl Bot {
         self.last_free_magic_check = next_state.last_free_magic_check;
         self.last_clan_capital_check = next_state.last_clan_capital_check;
         self.last_clear_obstacles_check = next_state.last_clear_obstacles_check;
+        self.last_tombstones_check = next_state.last_tombstones_check;
+        self.last_loot_cart_check = next_state.last_loot_cart_check;
         self.last_upgrade_check = next_state.last_upgrade_check;
         self.last_request = next_state.last_request;
         self.last_donate = next_state.last_donate;
@@ -2493,6 +2539,29 @@ impl Bot {
                 return Ok(cont);
             }
             self.last_collect = Some(Instant::now());
+        }
+
+        if self.config.village.clear_tombstones
+            && is_cooldown_due(self.last_tombstones_check, self.collect_interval, Instant::now())
+        {
+            if let Some(cont) = self.ensure_converged().await? {
+                return Ok(cont);
+            }
+            self.check_clear_tombstones().await?;
+            if let Some(cont) = self.check_abort() {
+                return Ok(cont);
+            }
+        }
+        if self.config.village.collect_loot_cart
+            && is_cooldown_due(self.last_loot_cart_check, self.collect_interval, Instant::now())
+        {
+            if let Some(cont) = self.ensure_converged().await? {
+                return Ok(cont);
+            }
+            self.check_collect_loot_cart().await?;
+            if let Some(cont) = self.check_abort() {
+                return Ok(cont);
+            }
         }
 
         // 7. Post-attack village checks (Daily Bonus, Achievements, Free Magic Items, Clan Capital Gold, Clear Obstacles)

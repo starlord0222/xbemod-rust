@@ -4,8 +4,8 @@ Ringkasan fitur dari referensi `xbeMOD v1.2.6[#140]` (MyBot v7.9.9) yang disepak
 
 ## 1. Quick Wins (Siap Dikerjakan)
 - [x] **Trader Raid Medals — Item Tambahan**: Tambah `Builder Gold`, `Builder Elixir`, `Clock Tower Potion`, `Hero Potion`, dan `Power Potion` (template PNG di `assets/templates/collect/trader/`, verifikasi halaman scroll via Vision Tester `Trader Raid Scan`, option/config/GUI/i18n). Pertimbangkan biaya per item bila perlu presisi di luar `TRADER_MAX_ITEM_COST = 350`.
-- [ ] **Clear Tombstones**: Selipkan deteksi & tap tombstone di alur `collect` resource Main Village.
-- [ ] **Collect LootCart**: Deteksi & klaim LootCart di Main Village.
+- [x] **Clear Tombstones**: Selipkan deteksi & tap tombstone di alur `collect` resource Main Village.
+- [x] **Collect LootCart**: Deteksi & klaim LootCart di Main Village.
 - [x] **Builder Base — `Remove Obstacles`**: Bersihkan obstacle BB untuk tambahan gems (gunakan pola proteksi/overlay mirip Main Village).
 - [x] **Builder Base — `Star Lab` Order**: Tambahkan config `order` & `upgrade_any` untuk Star Laboratory (ikuti gaya Lab Main Village).
 - [x] **Android Util — `Enable/Disable Touches`**: Tombol utilitas ADB untuk mengaktifkan/menonaktifkan sentuhan layar emulator.

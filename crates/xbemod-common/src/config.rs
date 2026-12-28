@@ -799,6 +799,12 @@ pub struct VillageTasksConfig {
     /// Collect Gold/Elixir/Dark Elixir from Clan Castle Treasury.
     #[serde(default)]
     pub collect_treasury: bool,
+    /// Clear tombstones in Main Village (single highest-confidence tap inside village_diamond).
+    #[serde(default)]
+    pub clear_tombstones: bool,
+    /// Collect Loot Cart in Main Village (no window, tap icon then collect button).
+    #[serde(default)]
+    pub collect_loot_cart: bool,
     /// Auto-boost selected Super Troops (max 2) via the Super Troop barrel.
     #[serde(default)]
     pub boost_super_troop: bool,
@@ -978,6 +984,8 @@ impl Default for VillageTasksConfig {
             collect_enabled: true,
             collect_gembox: false,
             collect_treasury: false,
+            clear_tombstones: false,
+            collect_loot_cart: false,
             boost_super_troop: false,
             boost_super_troop_list: Vec::new(),
             boost_super_troop_use_potion: false,

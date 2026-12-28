@@ -3963,6 +3963,18 @@ impl ConfigApp {
                 ui.add_space(4.0);
                 widgets::toggle_switch(
                     ui,
+                    &mut s.config.village.clear_tombstones,
+                    xbemod_common::tr("village.clear_tombstones"),
+                );
+                ui.add_space(4.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.collect_loot_cart,
+                    xbemod_common::tr("village.collect_loot_cart"),
+                );
+                ui.add_space(4.0);
+                widgets::toggle_switch(
+                    ui,
                     &mut s.config.village.clan_capital_gold,
                     xbemod_common::tr("village.clan_capital_forge"),
                 );
@@ -5882,6 +5894,92 @@ impl ConfigApp {
                                         Err(e) => Ok(VisionTaskResult::err(
                                             VisionTarget::Village,
                                             format!("collect error: {}", e),
+                                        )),
+                                    }
+                                },
+                            );
+                        }
+                        if ui
+                            .button("Test Tombstones")
+                            .on_hover_text(
+                                "Scan tombstone*.png inside village_diamond (respects dry-run checkbox) -> tap highest-confidence match once",
+                            )
+                            .clicked()
+                        {
+                            let mode_lbl = if village_dry_run { "dry-run" } else { "live" };
+                            s.add_log(
+                                "INFO",
+                                &format!("VisionTester: running Test Tombstones ({})...", mode_lbl),
+                            );
+                            s.spawn_vision_task(
+                                VisionTarget::Village,
+                                false,
+                                false,
+                                "Running Test Tombstones...",
+                                move |mut b| async move {
+                                    match xbemod_core::village::tombstones::clear_tombstones_with_mode(
+                                        &mut b,
+                                        village_dry_run,
+                                    )
+                                    .await
+                                    {
+                                        Ok(msg) => Ok(VisionTaskResult {
+                                            target: VisionTarget::Village,
+                                            level: "INFO",
+                                            log: Some(format!(
+                                                "VisionTester [Tombstones]: {}",
+                                                msg
+                                            )),
+                                            status: msg,
+                                            scenery: None,
+                                            detected_th: None,
+                                        }),
+                                        Err(e) => Ok(VisionTaskResult::err(
+                                            VisionTarget::Village,
+                                            format!("tombstones error: {}", e),
+                                        )),
+                                    }
+                                },
+                            );
+                        }
+                        if ui
+                            .button("Test LootCart")
+                            .on_hover_text(
+                                "Scan lootcart*.png in (20,160,210,175) (respects dry-run) -> tap -> wait 1s -> find collect_lootcart.png in (400,560,300,100) -> tap",
+                            )
+                            .clicked()
+                        {
+                            let mode_lbl = if village_dry_run { "dry-run" } else { "live" };
+                            s.add_log(
+                                "INFO",
+                                &format!("VisionTester: running Test LootCart ({})...", mode_lbl),
+                            );
+                            s.spawn_vision_task(
+                                VisionTarget::Village,
+                                false,
+                                false,
+                                "Running Test LootCart...",
+                                move |mut b| async move {
+                                    match xbemod_core::village::loot_cart::collect_loot_cart_with_mode(
+                                        &mut b,
+                                        village_dry_run,
+                                    )
+                                    .await
+                                    {
+                                        Ok(msg) => Ok(VisionTaskResult {
+                                            target: VisionTarget::Village,
+                                            level: "INFO",
+                                            log: Some(format!(
+                                                "VisionTester [LootCart]: {}",
+                                                msg
+                                            )),
+                                            status: msg,
+                                            scenery: None,
+                                            detected_th: None,
+                                        }),
+                                        Err(e) => Ok(VisionTaskResult::err(
+                                            VisionTarget::Village,
+                                            format!("loot_cart error: {}", e),
                                         )),
                                     }
                                 },
