@@ -658,7 +658,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
     tap_rect_random(&*bot.emulator, bot.attack_roi.multiplayer_find_match_btn).await?;
     sleep_control(Duration::from_millis(800)).await?;
 
-    // 3. Handle ArmyOverviewWindow / ConfirmAttackWindow (Break Shield) / direct AttackPage
+    // 3. Handle ArmyOverviewWindow / OkCancelPage (Break Shield) / direct AttackPage
     let timeout = Duration::from_secs(bot.attack_roi.attack_page_timeout_secs);
     let mut deadline = tokio::time::Instant::now() + timeout;
     let mut clicked_overview = false;
@@ -755,9 +755,9 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
                 sleep_control(Duration::from_millis(600)).await?;
                 continue;
             }
-            ScreenStep::ConfirmAttackWindow => {
+            ScreenStep::OkCancelPage => {
                 if !clicked_confirm {
-                    tracing::info!("Search: ConfirmAttackWindow (Break Shield?) terdeteksi, tap OK");
+                    tracing::info!("Search: OkCancelPage (Break Shield?) terdeteksi, tap OK");
                     tap_rect_random(&*bot.emulator, bot.attack_roi.confirm_attack_ok_btn).await?;
                     clicked_confirm = true;
                     sleep_control(Duration::from_millis(600)).await?;
@@ -951,7 +951,7 @@ pub async fn end_battle_and_return_home_with_report(bot: &mut Bot) -> Result<Ret
                         capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path)
                             .await?;
                     let next_step = detect_screen_in_context(&analyzer, &after, &bot.screen_cfg, ScreenContext::Attack);
-                    if matches!(next_step, ScreenStep::ConfirmSurrenderWindow | ScreenStep::ConfirmAttackWindow | ScreenStep::AttackPage) {
+                    if matches!(next_step, ScreenStep::ConfirmSurrenderWindow | ScreenStep::OkCancelPage | ScreenStep::AttackPage) {
                         tracing::info!("Attack: tap confirm Surrender OK (tunggu 6s)...");
                         tap_rect_random(&*bot.emulator, bot.attack_roi.surrender_ok_btn).await?;
                         deadline += sleep_control(Duration::from_secs(6)).await?;
@@ -959,7 +959,7 @@ pub async fn end_battle_and_return_home_with_report(bot: &mut Bot) -> Result<Ret
                     }
                 }
             }
-            ScreenStep::ConfirmSurrenderWindow | ScreenStep::ConfirmAttackWindow => {
+            ScreenStep::ConfirmSurrenderWindow | ScreenStep::OkCancelPage => {
                 tracing::info!("Attack: {:?} terdeteksi -> tap confirm Surrender OK (tunggu 6s)...", step);
                 tap_rect_random(&*bot.emulator, bot.attack_roi.surrender_ok_btn).await?;
                 deadline += sleep_control(Duration::from_secs(6)).await?;

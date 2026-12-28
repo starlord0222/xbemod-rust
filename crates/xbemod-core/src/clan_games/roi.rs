@@ -30,7 +30,7 @@ pub struct ClanGamesRoiConfig {
     pub row3_rect: (i32, i32, u32, u32),
     /// Region containing the `Challenge Cooldown` popup title marker.
     pub cooldown_title_rect: (i32, i32, u32, u32),
-    /// Green OK button inside `ConfirmAttackWindow` (shared by Trash confirmation).
+    /// Green OK button inside `OkCancelPage` (shared by Trash confirmation).
     pub confirm_ok_btn: (i32, i32),
     /// Yellow border pixel on slot 1 indicating an active challenge (`#EBC841`).
     pub active_slot1_pixel: (i32, i32, [u8; 3]),

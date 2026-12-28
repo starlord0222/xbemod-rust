@@ -1,4 +1,4 @@
-//! Clan Games challenge purge (Start -> wait up to 8s for Trash -> ConfirmAttackWindow OK).
+//! Clan Games challenge purge (Start -> wait up to 8s for Trash -> OkCancelPage OK).
 
 use std::path::Path;
 
@@ -24,7 +24,7 @@ pub enum PurgeOutcome {
 ///
 /// Safety:
 /// - Waits up to 8s for `trash_btn.png` after clicking `Start`.
-/// - Confirms via the shared `ConfirmAttackWindow` green OK button `(660, 495)`.
+/// - Confirms via the shared `OkCancelPage` green OK button `(660, 495)`.
 /// - Never clicks the gem button on the `Challenge Cooldown` popup.
 pub async fn purge_tile(
     bot: &mut Bot,
@@ -73,13 +73,13 @@ pub async fn purge_tile(
     let (tx, ty) = tm.center();
     tap(&*bot.emulator, tx, ty).await?;
 
-    // Confirm via the shared ConfirmAttackWindow green OK button (660, 495).
+    // Confirm via the shared OkCancelPage green OK button (660, 495).
     let analyzer = xbemod_vision::ColorAnalyzer::new();
     let mut confirmed = false;
     for _ in 0..9 {
         wait_ms(350).await;
         let s = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
-        if detect_screen(&analyzer, &s, &bot.screen_cfg) == ScreenStep::ConfirmAttackWindow {
+        if detect_screen(&analyzer, &s, &bot.screen_cfg) == ScreenStep::OkCancelPage {
             let (ox, oy) = roi.confirm_ok_btn;
             tap(&*bot.emulator, ox, oy).await?;
             confirmed = true;
@@ -87,7 +87,7 @@ pub async fn purge_tile(
         }
     }
     if !confirmed {
-        tracing::warn!("Clan Games purge: ConfirmAttackWindow did not appear");
+        tracing::warn!("Clan Games purge: OkCancelPage did not appear");
         return Ok(PurgeOutcome::Failed);
     }
 

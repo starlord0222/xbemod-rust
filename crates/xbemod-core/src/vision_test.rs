@@ -4673,7 +4673,7 @@ pub async fn test_clan_games_active_slot(bot: &mut crate::Bot, auto_trash: bool)
 
         crate::helpers::click::tap(&*bot.emulator, tx, ty).await?;
         let mut saw_screens: Vec<String> = Vec::new();
-        let mut confirm_note = "no ConfirmAttackWindow within 3.5s".to_string();
+        let mut confirm_note = "no OkCancelPage within 3.5s".to_string();
         for idx in 0..7 {
             crate::helpers::click::wait_ms(500).await;
             let s = crate::helpers::pixels::grab_screen(
@@ -4687,10 +4687,10 @@ pub async fn test_clan_games_active_slot(bot: &mut crate::Bot, auto_trash: bool)
             }
             let st = crate::screen::detect_screen(&analyzer, &s, &bot.screen_cfg);
             saw_screens.push(format!("{:?}", st));
-            if st == crate::screen::ScreenStep::ConfirmAttackWindow {
+            if st == crate::screen::ScreenStep::OkCancelPage {
                 let (ox, oy) = roi.confirm_ok_btn;
                 crate::helpers::click::tap(&*bot.emulator, ox, oy).await?;
-                confirm_note = format!("ConfirmAttackWindow -> clicked OK ({},{})", ox, oy);
+                confirm_note = format!("OkCancelPage -> clicked OK ({},{})", ox, oy);
                 break;
             }
             if st == crate::screen::ScreenStep::ClanGamesWindow
@@ -4959,7 +4959,7 @@ pub async fn test_clan_games_active_slot(bot: &mut crate::Bot, auto_trash: bool)
         )
         .await?;
         if crate::screen::detect_screen(&analyzer, &s, &bot.screen_cfg)
-            == crate::screen::ScreenStep::ConfirmAttackWindow
+            == crate::screen::ScreenStep::OkCancelPage
         {
             let (ox, oy) = roi.confirm_ok_btn;
             crate::helpers::click::tap(&*bot.emulator, ox, oy).await?;
@@ -4970,7 +4970,7 @@ pub async fn test_clan_games_active_slot(bot: &mut crate::Bot, auto_trash: bool)
 
     if !confirmed {
         return Ok(format!(
-            "CG ActiveSlot | id={} DISABLED | clicked trash ({},{}) but ConfirmAttackWindow did not appear",
+            "CG ActiveSlot | id={} DISABLED | clicked trash ({},{}) but OkCancelPage did not appear",
             resolved_id, tx, ty
         ));
     }

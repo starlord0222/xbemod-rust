@@ -1676,7 +1676,7 @@ pub async fn prepare_capital_attack_to_attack_now(
     crate::control::sleep_control(Duration::from_millis(1000)).await?;
 
     // Wait for AttackNow window via close_attacknow.png in (940, 120, 75, 75),
-    // and catch ConfirmAttackWindow ("Capital Gold storage is almost full") before tapping Cancel.
+    // and catch OkCancelPage ("Capital Gold storage is almost full") before tapping Cancel.
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut attack_now_screen = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
     let (mut close_hit, mut close_near) = detect_template_in_roi(
@@ -1689,7 +1689,7 @@ pub async fn prepare_capital_attack_to_attack_now(
         if close_hit.is_some() {
             break;
         }
-        if detect_screen(&analyzer, &attack_now_screen, &bot.screen_cfg) == ScreenStep::ConfirmAttackWindow {
+        if detect_screen(&analyzer, &attack_now_screen, &bot.screen_cfg) == ScreenStep::OkCancelPage {
             let crops_dir = dump_dir
                 .map(|d| d.to_path_buf())
                 .unwrap_or_else(|| xbemod_common::logs_path("capital_crops"));
@@ -1702,12 +1702,12 @@ pub async fn prepare_capital_attack_to_attack_now(
                 None
             };
             tracing::warn!(
-                "Capital: ConfirmAttackWindow (Capital Gold almost full) terdeteksi | saved={:?} -> tap Cancel {:?}",
+                "Capital: OkCancelPage (Capital Gold almost full) terdeteksi | saved={:?} -> tap Cancel {:?}",
                 saved_path,
-                bot.screen_cfg.confirm_attack_close
+                bot.screen_cfg.ok_cancel_close
             );
             res.confirm_popup_path = saved_path;
-            tap_rect_random(&*bot.emulator, bot.screen_cfg.confirm_attack_close).await?;
+            tap_rect_random(&*bot.emulator, bot.screen_cfg.ok_cancel_close).await?;
             crate::control::sleep_control(Duration::from_millis(800)).await?;
             res.stage_reached = "storage_almost_full";
             return Ok(res);
@@ -1951,7 +1951,7 @@ pub enum CapitalRoutineOutcome {
         battles_run: u32,
         report: Option<CapitalReport>,
     },
-    /// `ConfirmAttackWindow` ("Capital Gold storage is almost full") appeared after `attack_1.png`;
+    /// `OkCancelPage` ("Capital Gold storage is almost full") appeared after `attack_1.png`;
     /// screenshot captured before tapping Cancel.
     StorageAlmostFull {
         battles_run: u32,
@@ -2078,7 +2078,7 @@ pub async fn run_capital_routine(bot: &mut Bot) -> Result<CapitalRoutineOutcome>
                     );
                 }
                 if battle.note == "storage_almost_full" {
-                    tracing::warn!("Capital routine: Capital Gold hampir penuh (ConfirmAttackWindow setelah attack_2) -> Cancel & pulang.");
+                    tracing::warn!("Capital routine: Capital Gold hampir penuh (OkCancelPage setelah attack_2) -> Cancel & pulang.");
                     storage_almost_full = true;
                     let shot = xbemod_common::logs_path("capital_crops").join("capital_gold_almost_full.png");
                     if shot.exists() {
@@ -2101,7 +2101,7 @@ pub async fn run_capital_routine(bot: &mut Bot) -> Result<CapitalRoutineOutcome>
                 break;
             }
             "storage_almost_full" => {
-                tracing::warn!("Capital routine: Capital Gold hampir penuh (ConfirmAttackWindow) -> Cancel & pulang.");
+                tracing::warn!("Capital routine: Capital Gold hampir penuh (OkCancelPage) -> Cancel & pulang.");
                 storage_almost_full = true;
                 storage_full_screenshot = entry.confirm_popup_path;
                 break;

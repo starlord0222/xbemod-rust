@@ -1328,7 +1328,7 @@ pub async fn run_capital_single_battle(
         && !is_capital_battle_hud_visible(&analyzer, &screen, &bot.screen_cfg)
         && Instant::now() < enter_deadline
     {
-        if detect_screen(&analyzer, &screen, &bot.screen_cfg) == ScreenStep::ConfirmAttackWindow {
+        if detect_screen(&analyzer, &screen, &bot.screen_cfg) == ScreenStep::OkCancelPage {
             let crops_dir = dump_dir
                 .map(|d| d.to_path_buf())
                 .unwrap_or_else(|| xbemod_common::logs_path("capital_crops"));
@@ -1341,11 +1341,11 @@ pub async fn run_capital_single_battle(
                 None
             };
             tracing::warn!(
-                "Capital Battle: ConfirmAttackWindow (Capital Gold almost full) terdeteksi | saved={:?} -> tap Cancel {:?}",
+                "Capital Battle: OkCancelPage (Capital Gold almost full) terdeteksi | saved={:?} -> tap Cancel {:?}",
                 saved_path,
-                bot.screen_cfg.confirm_attack_close
+                bot.screen_cfg.ok_cancel_close
             );
-            tap_rect_random(&*bot.emulator, bot.screen_cfg.confirm_attack_close).await?;
+            tap_rect_random(&*bot.emulator, bot.screen_cfg.ok_cancel_close).await?;
             sleep_control(Duration::from_millis(800)).await?;
             return Ok(CapitalBattleOutcome {
                 executed: false,

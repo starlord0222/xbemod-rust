@@ -526,7 +526,7 @@ fn is_bb_attack_page(
         step,
         ScreenStep::StartAttackWindow
             | ScreenStep::ConfirmSurrenderWindow
-            | ScreenStep::ConfirmAttackWindow
+            | ScreenStep::OkCancelPage
             | ScreenStep::ReturnHome
             | ScreenStep::ReturnHomeLose
             | ScreenStep::ReturnHomeBb
@@ -657,7 +657,7 @@ async fn surrender_and_return_home_bb(bot: &mut Bot, roi: &BuilderBaseRoiConfig)
                 sleep_control(Duration::from_millis(1000)).await?;
                 continue;
             }
-            ScreenStep::ConfirmSurrenderWindow | ScreenStep::ConfirmAttackWindow => {
+            ScreenStep::ConfirmSurrenderWindow | ScreenStep::OkCancelPage => {
                 tracing::info!("BB Attack: Confirm Surrender terdeteksi -> tap Okay");
                 tap_rect_random(&*bot.emulator, roi.bb_surrender_ok_btn).await?;
                 sleep_control(Duration::from_millis(900)).await?;
@@ -681,7 +681,7 @@ async fn surrender_and_return_home_bb(bot: &mut Bot, roi: &BuilderBaseRoiConfig)
                     let next = detect_screen(&analyzer, &after, &bot.screen_cfg);
                     if matches!(
                         next,
-                        ScreenStep::ConfirmSurrenderWindow | ScreenStep::ConfirmAttackWindow
+                        ScreenStep::ConfirmSurrenderWindow | ScreenStep::OkCancelPage
                     ) {
                         tracing::info!("BB Attack: tap confirm Surrender Okay");
                         tap_rect_random(&*bot.emulator, roi.bb_surrender_ok_btn).await?;

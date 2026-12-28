@@ -373,7 +373,7 @@ pub async fn handle_active_slot1(
         });
     }
 
-    // Disabled active challenge + auto_purge -> Trash via trash_btn -> ConfirmAttackWindow OK
+    // Disabled active challenge + auto_purge -> Trash via trash_btn -> OkCancelPage OK
     if !popup_open {
         if !xbemod_vision::assets::exists(&trash_path) {
             return Ok(ActiveSlotOutcome::DisabledKept {
@@ -410,7 +410,7 @@ pub async fn handle_active_slot1(
     for _ in 0..9 {
         wait_ms(350).await;
         let s = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
-        if detect_screen(&analyzer, &s, &bot.screen_cfg) == ScreenStep::ConfirmAttackWindow {
+        if detect_screen(&analyzer, &s, &bot.screen_cfg) == ScreenStep::OkCancelPage {
             let (ox, oy) = roi.confirm_ok_btn;
             tap(&*bot.emulator, ox, oy).await?;
             confirmed = true;
@@ -489,7 +489,7 @@ pub async fn clear_failed_slot1(
         wait_ms(500).await;
         let s = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
         let st = detect_screen(&analyzer, &s, &bot.screen_cfg);
-        if st == ScreenStep::ConfirmAttackWindow {
+        if st == ScreenStep::OkCancelPage {
             let (ox, oy) = roi.confirm_ok_btn;
             tap(&*bot.emulator, ox, oy).await?;
             wait_ms(800).await;

@@ -316,9 +316,9 @@ pub struct CoCScreenConfig {
     pub army_overview_close: Rect,
 
     /// OK/Cancel confirmation popup (e.g. Break Shield before search).
-    pub confirm_attack_window: [PixelPoint; 2],
+    pub ok_cancel_page: [PixelPoint; 2],
     /// Rect to dismiss/cancel the OK/Cancel confirmation popup.
-    pub confirm_attack_close: Rect,
+    pub ok_cancel_close: Rect,
     /// Rect to tap Okay on the End Battle / Surrender confirmation popup.
     pub confirm_surrender_close: Rect,
 
@@ -642,11 +642,11 @@ impl Default for CoCScreenConfig {
             ],
             army_overview_close: (980, 140, 30, 30), //close button
 
-            confirm_attack_window: [
+            ok_cancel_page: [
                 PixelPoint::rgb(660, 495, 0x6D, 0xBC, 0x20), // button confirm attack ok 6DBC20
                 PixelPoint::rgb(405, 495, 0xDB, 0x4F, 0x22), // button confirm attack cancel DB4F22
             ],
-            confirm_attack_close: (340, 450, 170, 70), //button cancel nya
+            ok_cancel_close: (340, 450, 170, 70), //button cancel nya
             confirm_surrender_close: (580, 450, 170, 70), //button okay end battle
 
             magic_item_window: [
@@ -675,7 +675,7 @@ pub enum ScreenContext {
     /// Full check: MainScreen + all popups/drawers/battle/loading (startup, recovery, vision_test).
     All,
     /// Attack & battle context: MainScreen, AttackPage, BattleCardChoice, ConfirmSurrenderWindow,
-    /// ConfirmAttackWindow, ReturnHome, ReturnHomeLose, Problem, Loading, Logo.
+    /// OkCancelPage, ReturnHome, ReturnHomeLose, Problem, Loading, Logo.
     Attack,
     /// Clan chat context: MainScreen, ChatDrawer, GlobalChatDrawer, RequestWindow, DonateWindow,
     /// LeftChatPopup, LeftChatPopupGatcha, Problem, Loading, Logo.
@@ -743,7 +743,7 @@ pub const SCREEN_TEMPLATE_SPECS: &[ScreenTemplateSpec] = &[
     ScreenTemplateSpec { stage_key: "multiplayer_window", roi: (15, 40, 60, 60) }, //done
     ScreenTemplateSpec { stage_key: "start_attack_window", roi: (720, 450, 190, 60) }, //done
     ScreenTemplateSpec { stage_key: "army_overview_window", roi: (970, 130, 50, 50) }, //done
-    ScreenTemplateSpec { stage_key: "confirm_attack_window", roi: (630, 465, 60, 60) },
+    ScreenTemplateSpec { stage_key: "ok_cancel_page", roi: (630, 465, 60, 60) },
     ScreenTemplateSpec { stage_key: "confirm_surrender_window", roi: (600, 230, 60, 60) }, //done
     ScreenTemplateSpec { stage_key: "magic_item_window", roi: (245, 145, 50, 50) },
     ScreenTemplateSpec { stage_key: "update_available", roi: (535, 225, 85, 70) },
@@ -906,7 +906,7 @@ fn screen_check_template_key(check: ScreenCheck) -> Option<&'static str> {
             ScreenStep::UpgradeWindow => Some("upgrade_window"),
             ScreenStep::BuilderMenu => Some("builder_menu"),
             ScreenStep::ConfirmSurrenderWindow => Some("confirm_surrender_window"),
-            ScreenStep::ConfirmAttackWindow => Some("confirm_attack_window"),
+            ScreenStep::OkCancelPage => Some("ok_cancel_page"),
             ScreenStep::ArmyOverviewWindow => Some("army_overview_window"),
             ScreenStep::StartAttackWindow => Some("start_attack_window"),
             ScreenStep::MultiplayerWindow => Some("multiplayer_window"),
@@ -965,8 +965,8 @@ fn obstacle_pixel_points(step: ScreenStep, cfg: &CoCScreenConfig) -> &[PixelPoin
         ScreenStep::MagicItemWindow => &cfg.magic_item_window,
         ScreenStep::UpgradeWindow => &cfg.upgrade_window,
         ScreenStep::BuilderMenu => &cfg.builder_menu,
-        ScreenStep::ConfirmSurrenderWindow | ScreenStep::ConfirmAttackWindow => {
-            &cfg.confirm_attack_window
+        ScreenStep::ConfirmSurrenderWindow | ScreenStep::OkCancelPage => {
+            &cfg.ok_cancel_page
         }
         ScreenStep::ArmyOverviewWindow => &cfg.army_overview_window,
         ScreenStep::StartAttackWindow => &cfg.start_attack_window,
@@ -1102,7 +1102,7 @@ pub enum ScreenStep {
     /// End Battle / Surrender confirmation popup over darkened AttackPage.
     ConfirmSurrenderWindow,
     /// OK/Cancel confirmation popup (e.g. Break Shield before search).
-    ConfirmAttackWindow,
+    OkCancelPage,
     /// Normal-village Army Overview popup (after Find a Match).
     ArmyOverviewWindow,
     /// Start Attack / Find Now confirmation popup (Builder Base).
@@ -1592,7 +1592,7 @@ pub fn log_all_pixels(analyzer: &ColorAnalyzer, img: &Image, cfg: &CoCScreenConf
     log_stage(analyzer, img, "upgrade_window_bb", &cfg.upgrade_window_bb, cfg.tolerance);
     log_stage(analyzer, img, "upgrade_window_bb_lab", &cfg.upgrade_window_bb_lab, cfg.tolerance);
     log_stage(analyzer, img, "builder_menu", &cfg.builder_menu, cfg.tolerance);
-    log_stage(analyzer, img, "confirm_attack_window", &cfg.confirm_attack_window, cfg.tolerance);
+    log_stage(analyzer, img, "ok_cancel_page", &cfg.ok_cancel_page, cfg.tolerance);
     log_stage(analyzer, img, "army_overview_window", &cfg.army_overview_window, cfg.tolerance);
     log_stage(analyzer, img, "start_attack_window", &cfg.start_attack_window, cfg.tolerance);
     log_stage(analyzer, img, "multiplayer_window", &cfg.multiplayer_window, cfg.tolerance);
@@ -1885,8 +1885,8 @@ pub fn check_obstacles_in_context(
         ScreenStep::BuilderMenu
     } else if allow_attack && is_confirm_surrender_window(analyzer, img, cfg) {
         ScreenStep::ConfirmSurrenderWindow
-    } else if allow_attack && is_confirm_attack_window(analyzer, img, cfg) {
-        ScreenStep::ConfirmAttackWindow
+    } else if allow_attack && is_ok_cancel_page(analyzer, img, cfg) {
+        ScreenStep::OkCancelPage
     } else if allow_attack && is_battle_card_choice(analyzer, img, cfg) {
         ScreenStep::BattleCardChoice
     } else if allow_attack && is_attack_page(analyzer, img, cfg) {
@@ -2013,8 +2013,8 @@ pub fn matching_screens(
     if is_builder_menu(analyzer, img, cfg) { hits.push(ScreenStep::BuilderMenu); }
     if is_confirm_surrender_window(analyzer, img, cfg) {
         hits.push(ScreenStep::ConfirmSurrenderWindow);
-    } else if is_confirm_attack_window(analyzer, img, cfg) {
-        hits.push(ScreenStep::ConfirmAttackWindow);
+    } else if is_ok_cancel_page(analyzer, img, cfg) {
+        hits.push(ScreenStep::OkCancelPage);
     }
     if is_army_overview_window(analyzer, img, cfg) { hits.push(ScreenStep::ArmyOverviewWindow); }
     if is_start_attack_window(analyzer, img, cfg) { hits.push(ScreenStep::StartAttackWindow); }
@@ -2908,18 +2908,18 @@ pub fn is_confirm_surrender_window(
     ];
     let in_battle_bg = all_match(analyzer, img, &dimmed_main_attack_bg, cfg.tolerance)
         || all_match(analyzer, img, &dimmed_bb_attack_bg, cfg.tolerance);
-    all_match(analyzer, img, &cfg.confirm_attack_window, cfg.tolerance)
+    all_match(analyzer, img, &cfg.ok_cancel_page, cfg.tolerance)
         && in_battle_bg
         && verify_optional_stage_template(img, cfg, "confirm_surrender_window")
 }
 
 /// OK/Cancel confirmation popup (e.g. Break Shield before search).
-pub fn is_confirm_attack_window(
+pub fn is_ok_cancel_page(
     analyzer: &ColorAnalyzer,
     img: &Image,
     cfg: &CoCScreenConfig,
 ) -> bool {
-    stage_match(analyzer, img, cfg, &cfg.confirm_attack_window, "confirm_attack_window")
+    stage_match(analyzer, img, cfg, &cfg.ok_cancel_page, "ok_cancel_page")
 }
 
 /// Normal-village Army Overview popup (after Find a Match).
@@ -3129,8 +3129,8 @@ pub async fn dismiss_screen_step_with_image(
         ScreenStep::ConfirmSurrenderWindow => {
             tap_if_calibrated(emulator, "Confirm Surrender popup", cfg.confirm_surrender_close).await
         }
-        ScreenStep::ConfirmAttackWindow => {
-            tap_if_calibrated(emulator, "Confirm Attack popup", cfg.confirm_attack_close).await
+        ScreenStep::OkCancelPage => {
+            tap_if_calibrated(emulator, "OK/Cancel popup", cfg.ok_cancel_close).await
         }
         ScreenStep::ArmyOverviewWindow => {
             tap_if_calibrated(emulator, "Army Overview window", cfg.army_overview_close).await
@@ -4638,13 +4638,13 @@ mod surrender_and_bb_bonus_tests {
             ScreenStep::ConfirmSurrenderWindow
         );
 
-        // Break Shield (no dimmed End Battle button) stays ConfirmAttackWindow
+        // Break Shield (no dimmed End Battle button) stays OkCancelPage
         let mut brk = RgbaImage::from_pixel(1080, 760, Rgba([20, 30, 40, 255]));
         brk.put_pixel(660, 495, Rgba([0x6D, 0xBC, 0x20, 255]));
         brk.put_pixel(405, 495, Rgba([0xDB, 0x4F, 0x22, 255]));
         assert_eq!(
             detect_screen_in_context(&analyzer, &brk, &cfg, ScreenContext::Attack),
-            ScreenStep::ConfirmAttackWindow
+            ScreenStep::OkCancelPage
         );
     }
 

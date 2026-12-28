@@ -1,0 +1,6 @@
+Stage Key   : ok_cancel_page
+Target PNG  : assets/templates/screens/ok_cancel_page.png
+Scan ROI    : (630, 465, 60, 60)   (x, y, w, h di resolusi 1080x760)
+Pixel Anchor: (660,495) hijau OK, (405,495) merah Cancel
+Instruksi   : Potong ~30x30 tombol hijau OK pada popup konfirmasi OK/Cancel (Break Shield / Capital / CG Purge / Treasury).
+              Simpan crop (~30x30 px) sebagai ok_cancel_page.png di folder ini, lalu HAPUS file .txt ini.

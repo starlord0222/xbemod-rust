@@ -649,9 +649,9 @@ pub async fn collect_treasury_from_cc_click(
 
     let after_img = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
     let analyzer = ColorAnalyzer::new();
-    if detect_screen(&analyzer, &after_img, &bot.screen_cfg) == ScreenStep::ConfirmAttackWindow {
+    if detect_screen(&analyzer, &after_img, &bot.screen_cfg) == ScreenStep::OkCancelPage {
         tracing::info!(
-            "treasury: ConfirmAttackWindow detected after Collect -> tapping OK @ ({},{})",
+            "treasury: OkCancelPage detected after Collect -> tapping OK @ ({},{})",
             TREASURY_CONFIRM_OK_BTN.0,
             TREASURY_CONFIRM_OK_BTN.1
         );

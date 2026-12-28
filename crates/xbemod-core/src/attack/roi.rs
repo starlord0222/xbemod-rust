@@ -33,7 +33,7 @@ pub struct AttackRoiConfig {
     pub army_overview_attack_btn: Rect,
     /// Search bounds `(x1, y1, x2, y2)` for the CC Request button inside `ArmyOverviewWindow`.
     pub army_overview_request_btn_search_rect: crate::helpers::image_search::RectBounds,
-    /// Green "OK" button on ConfirmAttackWindow (Break Shield / confirm).
+    /// Green "OK" button on OkCancelPage (Break Shield / confirm).
     pub confirm_attack_ok_btn: Rect,
     /// "Next" button on AttackPage while scouting.
     pub next_btn: Rect,
