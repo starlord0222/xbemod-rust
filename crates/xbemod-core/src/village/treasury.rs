@@ -14,6 +14,8 @@ pub const CLAN_CASTLE_TEMPLATES_DIR: &str = "assets/templates/collect/treasury/c
 pub const CLAN_CASTLE_MIN_CONFIDENCE: f32 = 0.78;
 pub const TREASURY_BTN_ROI: (i32, i32, u32, u32) = (435, 560, 425, 77);
 pub const COLLECT_BTN_ROI: (i32, i32, u32, u32) = (475, 495, 150, 60);
+/// Solid green lower strip of the active Treasury Collect button (probed via Vision Lab: #6DBC20 100%).
+pub const COLLECT_BTN_GREEN_PROBE_ROI: (i32, i32, u32, u32) = (480, 535, 130, 20);
 pub const TREASURY_BTN_MIN_CONF: f32 = 0.78;
 pub const COLLECT_BTN_MIN_CONF: f32 = 0.78;
 /// Minimum ratio of saturated green pixels inside the matched Collect button (active ~0.30+, disabled grey = 0.00).
@@ -577,7 +579,7 @@ pub async fn collect_treasury_from_cc_click(
     let (c_hit, c_best) = find_btn_in_roi(&win_img, &collect_tmpl, COLLECT_BTN_ROI, COLLECT_BTN_MIN_CONF);
     let c_stats = c_hit
         .as_ref()
-        .map(|m| probe_collect_btn_green(&win_img, (m.x, m.y, m.w, m.h)));
+        .map(|_| probe_collect_btn_green(&win_img, COLLECT_BTN_GREEN_PROBE_ROI));
     let c_active = c_stats.map_or(false, |s| s.is_active());
     if save_debug {
         let col = if c_active {
@@ -609,12 +611,13 @@ pub async fn collect_treasury_from_cc_click(
     let collect_conf = c_m.confidence;
     let stats = c_stats.unwrap();
     tracing::info!(
-        "treasury: collect_btn match conf={:.2} @ ({},{},{}x{}) inner_rgb=({:.1},{:.1},{:.1}) avg_sat={:.3} green={}/{} ({:.1}%) -> {}",
+        "treasury: collect_btn match conf={:.2} @ ({},{},{}x{}) probe_roi={:?} inner_rgb=({:.1},{:.1},{:.1}) avg_sat={:.3} green={}/{} ({:.1}%) -> {}",
         collect_conf,
         c_m.x,
         c_m.y,
         c_m.w,
         c_m.h,
+        COLLECT_BTN_GREEN_PROBE_ROI,
         stats.avg_rgb.0,
         stats.avg_rgb.1,
         stats.avg_rgb.2,
