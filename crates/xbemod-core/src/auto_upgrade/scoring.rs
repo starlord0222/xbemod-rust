@@ -297,7 +297,7 @@ fn edit_distance_at_most_one(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Cari indeks item di `priority` yang cocok dengan nama kandidat (exact normalized, l/i, lalu toleransi 1 huruf untuk nama >= 7 char).
-fn find_priority_index(cand_name: &str, priority: &[String]) -> Option<usize> {
+pub(crate) fn find_priority_index(cand_name: &str, priority: &[String]) -> Option<usize> {
     let cand = normalize_name(cand_name);
     if cand.is_empty() {
         return None;

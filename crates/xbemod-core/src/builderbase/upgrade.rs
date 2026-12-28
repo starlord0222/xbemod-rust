@@ -3,11 +3,13 @@
 use crate::auto_upgrade::actions::{close_builder_menu, is_gem_open};
 use crate::auto_upgrade::assets::AutoUpgradeAssets;
 use crate::auto_upgrade::models::{
-    AutoUpgradeConfig, ResourceType, UpgradeCandidate, UpgradeScore, UpgradeSession, UpgradeTab,
+    AutoUpgradeConfig, ResourceType, UpgradeCandidate, UpgradeCategory, UpgradeScore,
+    UpgradeSession, UpgradeTab,
 };
 use crate::auto_upgrade::roi::AutoUpgradeRoiConfig;
 use crate::auto_upgrade::scoring::{
-    check_lab_or_pet_resource, check_resource_for_upgrade, score_lab_candidates,
+    check_lab_or_pet_resource, check_resource_for_upgrade, find_priority_index,
+    score_lab_candidates,
 };
 use crate::auto_upgrade::vision::{
     find_upgrade_rows, has_active_top_progress_bar, read_drawer_resources, scan_drawer_tab_rows,
@@ -487,6 +489,32 @@ pub(crate) async fn switch_bb_tab(
     Ok(false)
 }
 
+/// Skor kandidat bangunan Builder Base berdasarkan `BbBuildingsConfig`:
+/// 1. `"Wall"` selalu `Disabled` (ditangani runner khusus `wallbb_enabled`)
+/// 2. Priority list user (index 0 paling tinggi: `10_000 - idx`)
+/// 3. Fallback (`upgrade_any = true`): `100` (pertahankan urutan CoC dari atas ke bawah)
+/// 4. Jika tidak cocok & `upgrade_any = false` -> `Disabled`
+pub fn score_bb_buildings_candidates(
+    candidates: &mut [UpgradeCandidate],
+    cfg: &xbemod_common::BbBuildingsConfig,
+) {
+    for c in candidates.iter_mut() {
+        if c.name.eq_ignore_ascii_case("wall") {
+            c.score = UpgradeScore::Disabled;
+            c.category = UpgradeCategory::EssentialDisabled;
+        } else if let Some(idx) = find_priority_index(&c.name, &cfg.priority) {
+            c.score = UpgradeScore::Value(10_000u32.saturating_sub(idx as u32));
+            c.category = UpgradeCategory::Priority;
+        } else if cfg.upgrade_any {
+            c.score = UpgradeScore::Value(100);
+            c.category = UpgradeCategory::Common;
+        } else {
+            c.score = UpgradeScore::Disabled;
+            c.category = UpgradeCategory::EssentialDisabled;
+        }
+    }
+}
+
 fn build_bb_upgrade_config(bot: &Bot, dry_run: bool) -> AutoUpgradeConfig {
     AutoUpgradeConfig {
         enabled: true,
@@ -538,9 +566,14 @@ pub async fn run_builder_base_upgrade(
     );
     summary.report = report.clone();
 
-    if report.ok && free_builders == 0 && !cfg.lab.enabled {
+    let bb_bld_cfg = bot.config.village.bb_buildings.clone();
+    let bld_wants_run =
+        bb_bld_cfg.enabled && (!bb_bld_cfg.priority.is_empty() || bb_bld_cfg.upgrade_any);
+    if (!bld_wants_run || (!dry_run && report.ok && free_builders == 0)) && !cfg.lab.enabled {
         tracing::info!(
-            "BB Upgrade: Master Builder 0/{} & Star Lab nonaktif, skip",
+            "BB Upgrade: Buildings (enabled={}, free={}/{}) & Star Lab nonaktif, skip",
+            bb_bld_cfg.enabled,
+            free_builders,
             report.total_builders
         );
         return Ok(summary);
@@ -566,117 +599,225 @@ pub async fn run_builder_base_upgrade(
     let mut session = UpgradeSession::default();
 
     // 3. Tab Buildings (Master Builder)
-    let can_build = !report.ok || free_builders > 0 || dry_run;
-    if can_build && switch_bb_tab(bot, &assets, &roi, UpgradeTab::Buildings).await? {
-        let mut same_cost = 0u32;
-        let mut last_bottom: Option<(ResourceType, u64)> = None;
+    let can_build = bld_wants_run && (!report.ok || free_builders > 0 || dry_run);
 
-        'bb_scroll: for scroll_idx in 1..=8 {
-            crate::control::check_control_or(&bot.control).await?;
+    if can_build {
+        let max_rounds: usize = if dry_run { 1 } else { 2 };
+        for _round in 0..max_rounds {
+            if !dry_run && report.ok && free_builders == 0 {
+                break;
+            }
+            if !open_bb_builder_menu(bot, bb_roi).await? {
+                break;
+            }
+            if !switch_bb_tab(bot, &assets, &roi, UpgradeTab::Buildings).await? {
+                break;
+            }
 
-            if let Ok(scr) = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await {
-                let ocr = bot.auto_upgrade_ocr.borrow();
-                if let Some((dg, de, _)) = read_drawer_resources(&scr, &ocr, &roi, Some(false)) {
-                    gold = dg;
-                    elixir = de;
+            let has_priority = !bb_bld_cfg.priority.is_empty();
+            let mut same_cost = 0u32;
+            let mut last_bottom: Option<(ResourceType, u64)> = None;
+            let mut last_scanned_page = 1usize;
+            let mut best: Option<(usize, UpgradeCandidate)> = None;
+
+            for scroll_idx in 1..=8usize {
+                crate::control::check_control_or(&bot.control).await?;
+                last_scanned_page = scroll_idx;
+
+                if let Ok(scr) = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await {
+                    let ocr = bot.auto_upgrade_ocr.borrow();
+                    if let Some((dg, de, _)) = read_drawer_resources(&scr, &ocr, &roi, Some(false)) {
+                        gold = dg;
+                        elixir = de;
+                    }
+                }
+
+                let (mut candidates, bottom_cost) = {
+                    let mut ocr = bot.auto_upgrade_ocr.borrow_mut();
+                    find_upgrade_rows(
+                        &*bot.emulator,
+                        &mut *bot.capture,
+                        &bot.screenshot_path,
+                        &assets,
+                        &roi,
+                        &mut ocr,
+                        &mut session,
+                        &cfg,
+                        gold,
+                        elixir,
+                        0,
+                    )
+                    .await?
+                };
+
+                // Kembalikan urutan asli atas-ke-bawah sebelum scoring BB
+                candidates.sort_by_key(|c| c.anchor_y);
+                score_bb_buildings_candidates(&mut candidates, &bb_bld_cfg);
+                summary.buildings_candidates += candidates.len();
+
+                let raw_desc: Vec<String> = candidates
+                    .iter()
+                    .map(|c| format!("{}(cost={},score={:?})", c.name, c.cost, c.score))
+                    .collect();
+
+                candidates.retain(|c| c.score != UpgradeScore::Disabled);
+                candidates.retain(|c| check_resource_for_upgrade(c, gold, elixir, 0, &cfg));
+                candidates.sort_by(|a, b| b.score.cmp(&a.score));
+
+                tracing::info!(
+                    "BB Buildings p{}: prio={:?} any={} bg={} be={} raw=[{}] eligible={}",
+                    scroll_idx,
+                    bb_bld_cfg.priority,
+                    bb_bld_cfg.upgrade_any,
+                    gold,
+                    elixir,
+                    raw_desc.join(", "),
+                    candidates.len()
+                );
+
+                if let Some(top) = candidates.into_iter().next() {
+                    let is_better = best
+                        .as_ref()
+                        .map_or(true, |(_, cur)| top.score > cur.score);
+                    if is_better {
+                        best = Some((scroll_idx, top));
+                    }
+                }
+
+                // Tanpa custom priority: langsung ambil kandidat eligible teratas di halaman ini.
+                // Dengan custom priority: stop lebih awal jika prioritas #1 (score 10_000) sudah ketemu.
+                if let Some((_, ref cur_best)) = best {
+                    if !has_priority || cur_best.score == UpgradeScore::Value(10_000) {
+                        break;
+                    }
+                }
+
+                if let Some((res, cost)) = bottom_cost {
+                    if let Some((lr, lc)) = last_bottom {
+                        if res == lr && cost == lc {
+                            same_cost += 1;
+                            if same_cost > 1 {
+                                break;
+                            }
+                        } else {
+                            same_cost = 0;
+                        }
+                    }
+                    last_bottom = Some((res, cost));
+                }
+
+                if scroll_idx < 8 {
+                    let (sx, sy_start, sy_end) = roi.list_swipe;
+                    let _ = bot.emulator.swipe(sx, sy_start, sx, sy_end, 800).await;
+                    crate::control::sleep_control(Duration::from_millis(900)).await?;
                 }
             }
 
-            let (candidates, bottom_cost) = {
-                let mut ocr = bot.auto_upgrade_ocr.borrow_mut();
-                find_upgrade_rows(
+            let Some((best_page, mut chosen)) = best else {
+                break;
+            };
+
+            // Jika target terbaik ada di halaman sebelumnya, buka ulang menu & swipe ke halaman target
+            if best_page != last_scanned_page {
+                tracing::info!(
+                    "BB Buildings: navigasi ulang ke halaman {} untuk '{}' (saat ini p{})",
+                    best_page,
+                    chosen.name,
+                    last_scanned_page
+                );
+                close_builder_menu(
                     &*bot.emulator,
                     &mut *bot.capture,
                     &bot.screenshot_path,
-                    &assets,
                     &roi,
-                    &mut ocr,
-                    &mut session,
-                    &cfg,
-                    gold,
-                    elixir,
-                    0,
-                )
-                .await?
-            };
-
-            summary.buildings_candidates += candidates.len();
-
-            if let Some((res, cost)) = bottom_cost {
-                if let Some((lr, lc)) = last_bottom {
-                    if res == lr && cost == lc {
-                        same_cost += 1;
-                        if same_cost > 1 {
-                            break;
-                        }
-                    } else {
-                        same_cost = 0;
-                    }
-                }
-                last_bottom = Some((res, cost));
-            }
-
-            for candidate in candidates {
-                crate::control::check_control_or(&bot.control).await?;
-                if candidate.name.eq_ignore_ascii_case("wall") {
-                    continue;
-                }
-                if !check_resource_for_upgrade(&candidate, gold, elixir, 0, &cfg) {
-                    continue;
-                }
-                if dry_run {
-                    tracing::info!(
-                        "[BB TEST MODE] Kandidat Buildings ditemukan: {} (res={:?}, cost={})",
-                        candidate.name,
-                        candidate.resource,
-                        candidate.cost
-                    );
-                    break 'bb_scroll;
-                }
-                if report.ok && free_builders == 0 {
-                    break 'bb_scroll;
-                }
-
-                let ok = do_bb_upgrade_candidate(
-                    bot,
-                    &candidate,
-                    &assets,
-                    &roi,
-                    bb_roi,
-                    false,
-                    false,
+                    &bot.screen_cfg,
                 )
                 .await?;
-                if ok {
-                    summary.buildings_upgraded += 1;
-                    session.found_new_upgrade = true;
-                    match candidate.resource {
-                        ResourceType::Gold => gold = gold.saturating_sub(candidate.cost as u64),
-                        ResourceType::Elixir => elixir = elixir.saturating_sub(candidate.cost as u64),
-                        _ => {}
-                    }
-                    free_builders = free_builders.saturating_sub(1);
-                    if report.ok && free_builders == 0 {
-                        break 'bb_scroll;
-                    }
-                    crate::control::sleep_control(Duration::from_millis(500)).await?;
-                    if !open_bb_builder_menu(bot, bb_roi).await? {
-                        break 'bb_scroll;
-                    }
-                    same_cost = 0;
-                    last_bottom = None;
-                    continue 'bb_scroll;
+                crate::control::sleep_control(Duration::from_millis(350)).await?;
+                if !open_bb_builder_menu(bot, bb_roi).await?
+                    || !switch_bb_tab(bot, &assets, &roi, UpgradeTab::Buildings).await?
+                {
+                    break;
+                }
+                for _ in 1..best_page {
+                    let (sx, sy_start, sy_end) = roi.list_swipe;
+                    let _ = bot.emulator.swipe(sx, sy_start, sx, sy_end, 800).await;
+                    crate::control::sleep_control(Duration::from_millis(900)).await?;
+                }
+                let (mut fresh_cands, _) = {
+                    let mut ocr = bot.auto_upgrade_ocr.borrow_mut();
+                    find_upgrade_rows(
+                        &*bot.emulator,
+                        &mut *bot.capture,
+                        &bot.screenshot_path,
+                        &assets,
+                        &roi,
+                        &mut ocr,
+                        &mut session,
+                        &cfg,
+                        gold,
+                        elixir,
+                        0,
+                    )
+                    .await?
+                };
+                score_bb_buildings_candidates(&mut fresh_cands, &bb_bld_cfg);
+                if let Some(matched) = fresh_cands
+                    .into_iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(&chosen.name) && c.score != UpgradeScore::Disabled)
+                {
+                    chosen = matched;
                 }
             }
 
-            if scroll_idx < 8 {
-                let (sx, sy_start, sy_end) = roi.list_swipe;
-                let _ = bot.emulator.swipe(sx, sy_start, sx, sy_end, 800).await;
-                crate::control::sleep_control(Duration::from_millis(900)).await?;
+            tracing::info!(
+                "BB Buildings: selected='{}' (page={}, score={:?}, res={:?}, cost={})",
+                chosen.name,
+                best_page,
+                chosen.score,
+                chosen.resource,
+                chosen.cost
+            );
+
+            if dry_run {
+                tracing::info!(
+                    "[BB TEST MODE] Kandidat Buildings ditemukan: {} (res={:?}, cost={})",
+                    chosen.name,
+                    chosen.resource,
+                    chosen.cost
+                );
+                break;
+            }
+
+            let ok = do_bb_upgrade_candidate(
+                bot,
+                &chosen,
+                &assets,
+                &roi,
+                bb_roi,
+                false,
+                false,
+            )
+            .await?;
+            if ok {
+                summary.buildings_upgraded += 1;
+                session.found_new_upgrade = true;
+                match chosen.resource {
+                    ResourceType::Gold => gold = gold.saturating_sub(chosen.cost as u64),
+                    ResourceType::Elixir => elixir = elixir.saturating_sub(chosen.cost as u64),
+                    _ => {}
+                }
+                free_builders = free_builders.saturating_sub(1);
+                crate::control::sleep_control(Duration::from_millis(500)).await?;
+            } else {
+                break;
             }
         }
+    } else if !bb_bld_cfg.enabled {
+        tracing::info!("BB Buildings: disabled by config, skip");
+    } else if !bb_bld_cfg.upgrade_any && bb_bld_cfg.priority.is_empty() {
+        tracing::info!("BB Buildings: priority kosong & upgrade_any=false, skip");
     }
-
     // 4. Tab Star Laboratory (jika aktif)
     if cfg.lab.enabled
         && open_bb_builder_menu(bot, bb_roi).await?
@@ -754,4 +895,59 @@ pub async fn run_builder_base_upgrade(
     .await?;
 
     Ok(summary)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auto_upgrade::models::UpgradeSection;
+
+    fn cand(name: &str, anchor_y: i32) -> UpgradeCandidate {
+        UpgradeCandidate {
+            resource: ResourceType::Gold,
+            click_x: 900,
+            click_y: anchor_y + 30,
+            anchor_y,
+            name: name.to_string(),
+            cost: 100_000,
+            score: UpgradeScore::Value(1),
+            category: UpgradeCategory::Common,
+            section: UpgradeSection::Normal,
+            ore_cost: None,
+        }
+    }
+
+    #[test]
+    fn bb_buildings_scoring_respects_priority_and_upgrade_any() {
+        let cfg = xbemod_common::BbBuildingsConfig {
+            enabled: true,
+            priority: vec![
+                "Builder Hall".to_string(),
+                "Clock Tower".to_string(),
+                "Star Laboratory".to_string(),
+            ],
+            upgrade_any: true,
+        };
+        let mut cs = vec![
+            cand("Wall", 100),
+            cand("Cannon", 200),
+            cand("Star Laboratory", 300),
+            cand("Clock Tower", 400),
+            cand("BuilderHall", 500),
+        ];
+        score_bb_buildings_candidates(&mut cs, &cfg);
+        assert_eq!(cs[0].score, UpgradeScore::Disabled);
+        assert_eq!(cs[1].score, UpgradeScore::Value(100));
+        assert!(cs[4].score > cs[3].score);
+        assert!(cs[3].score > cs[2].score);
+        assert!(cs[2].score > cs[1].score);
+
+        let strict = xbemod_common::BbBuildingsConfig {
+            upgrade_any: false,
+            ..cfg
+        };
+        score_bb_buildings_candidates(&mut cs, &strict);
+        assert_eq!(cs[1].score, UpgradeScore::Disabled);
+        assert!(cs[2].score > UpgradeScore::Value(0));
+    }
 }

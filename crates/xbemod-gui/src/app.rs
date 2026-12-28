@@ -4415,111 +4415,182 @@ impl ConfigApp {
                     xbemod_common::tr("village.bb_upgrade"),
                 );
                 ui.add_space(4.0);
+
                 ui.add_enabled_ui(s.config.village.builder_base_upgrade, |ui| {
-                    ui.indent("bb_lab_opts", |ui| {
+                    ui.indent("bb_upgrade_master_opts", |ui| {
+                        widgets::toggle_switch(
+                            ui,
+                            &mut s.config.village.bb_buildings.enabled,
+                            xbemod_common::tr("village.bb_bld_enable"),
+                        );
+                        ui.add_space(2.0);
+                        ui.add_enabled_ui(s.config.village.bb_buildings.enabled, |ui| {
+                            ui.indent("bb_bld_opts", |ui| {
+                                widgets::toggle_switch(
+                                    ui,
+                                    &mut s.config.village.bb_buildings.upgrade_any,
+                                    xbemod_common::tr("village.bb_bld_upgrade_any"),
+                                );
+                                ui.add_space(2.0);
+                                ui.label(
+                                    RichText::new(xbemod_common::tr("village.bb_bld_priority_label"))
+                                        .small()
+                                        .color(TEXT_SECONDARY),
+                                );
+                                const BB_BUILDINGS_PRESETS: &[&str] = &[
+                                    "Builder Hall",
+                                    "Star Laboratory",
+                                    "Clock Tower",
+                                    "Builder Barracks",
+                                    "Reinforcement Camp",
+                                    "B.O.B Control",
+                                    "O.T.T.O's Outpost",
+                                    "Healing Hut",
+                                    "Battle Machine",
+                                    "Battle Copter",
+                                    "Gem Mine",
+                                    "Gold Mine",
+                                    "Elixir Collector",
+                                    "Gold Storage",
+                                    "Elixir Storage",
+                                    "Mega Tesla",
+                                    "Lava Launcher",
+                                    "Roaster",
+                                    "Giant Cannon",
+                                    "Multi Mortar",
+                                    "Crusher",
+                                    "Air Bombs",
+                                    "X-Bow",
+                                    "Guard Post",
+                                    "Firecrackers",
+                                    "Hidden Tesla",
+                                    "Double Cannon",
+                                    "Archer Tower",
+                                    "Cannon",
+                                ];
+                                widgets::string_list_editor(
+                                    ui,
+                                    "bb_buildings_priority",
+                                    &mut s.config.village.bb_buildings.priority,
+                                    &mut s.list_drafts,
+                                    xbemod_common::tr("village.bb_bld_hint"),
+                                    BB_BUILDINGS_PRESETS,
+                                );
+                            });
+                        });
+
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(4.0);
+
                         widgets::toggle_switch(
                             ui,
                             &mut s.config.village.bb_lab.enabled,
                             xbemod_common::tr("village.bb_lab_enable"),
                         );
+                        ui.add_space(2.0);
                         ui.add_enabled_ui(s.config.village.bb_lab.enabled, |ui| {
-                            widgets::toggle_switch(
-                                ui,
-                                &mut s.config.village.bb_lab.upgrade_any,
-                                xbemod_common::tr("village.bb_lab_upgrade_any"),
-                            );
-                            ui.add_space(2.0);
-                            ui.label(
-                                RichText::new(xbemod_common::tr("village.bb_lab_priority_label"))
-                                    .small()
-                                    .color(TEXT_SECONDARY),
-                            );
-                            const BB_LAB_PRESETS: &[&str] = &[
-                                "Raged Barbarian",
-                                "Sneaky Archer",
-                                "Boxer Giant",
-                                "Beta Minion",
-                                "Bomber",
-                                "Baby Dragon",
-                                "Cannon Cart",
-                                "Night Witch",
-                                "Drop Ship",
-                                "Power P.E.K.K.A",
-                                "Hog Glider",
-                                "Electrofire Wizard",
-                            ];
-                            widgets::string_list_editor(
-                                ui,
-                                "bb_lab_priority",
-                                &mut s.config.village.bb_lab.priority,
-                                &mut s.list_drafts,
-                                xbemod_common::tr("village.bb_lab_hint"),
-                                BB_LAB_PRESETS,
-                            );
+                            ui.indent("bb_lab_opts", |ui| {
+                                widgets::toggle_switch(
+                                    ui,
+                                    &mut s.config.village.bb_lab.upgrade_any,
+                                    xbemod_common::tr("village.bb_lab_upgrade_any"),
+                                );
+                                ui.add_space(2.0);
+                                ui.label(
+                                    RichText::new(xbemod_common::tr("village.bb_lab_priority_label"))
+                                        .small()
+                                        .color(TEXT_SECONDARY),
+                                );
+                                const BB_LAB_PRESETS: &[&str] = &[
+                                    "Raged Barbarian",
+                                    "Sneaky Archer",
+                                    "Boxer Giant",
+                                    "Beta Minion",
+                                    "Bomber",
+                                    "Baby Dragon",
+                                    "Cannon Cart",
+                                    "Night Witch",
+                                    "Drop Ship",
+                                    "Power P.E.K.K.A",
+                                    "Hog Glider",
+                                    "Electrofire Wizard",
+                                ];
+                                widgets::string_list_editor(
+                                    ui,
+                                    "bb_lab_priority",
+                                    &mut s.config.village.bb_lab.priority,
+                                    &mut s.list_drafts,
+                                    xbemod_common::tr("village.bb_lab_hint"),
+                                    BB_LAB_PRESETS,
+                                );
+                            });
+                        });
+
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(4.0);
+
+                        widgets::toggle_switch(
+                            ui,
+                            &mut s.config.village.wallbb_enabled,
+                            xbemod_common::tr("village.bb_wall_upgrade"),
+                        );
+                        ui.add_space(6.0);
+                        ui.add_enabled_ui(s.config.village.wallbb_enabled, |ui| {
+                            ui.indent("bb_wall_opts", |ui| {
+                                egui::Grid::new("bb_walls_resources_grid")
+                                    .num_columns(2)
+                                    .spacing([12.0, 6.0])
+                                    .show(ui, |ui| {
+                                        widgets::toggle_switch(
+                                            ui,
+                                            &mut s.config.village.wallbb_use_gold,
+                                            xbemod_common::tr("village.bb_use_gold"),
+                                        );
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(xbemod_common::tr("village.bb_min_gold"))
+                                                    .color(TEXT_SECONDARY),
+                                            );
+                                            ui.add(
+                                                egui::DragValue::new(&mut s.config.village.wallbb_min_gold)
+                                                    .speed(50_000.0)
+                                                    .range(0..=20_000_000),
+                                            );
+                                        });
+                                        ui.end_row();
+
+                                        widgets::toggle_switch(
+                                            ui,
+                                            &mut s.config.village.wallbb_use_elixir,
+                                            xbemod_common::tr("village.bb_use_elixir"),
+                                        );
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(xbemod_common::tr("village.bb_min_elixir"))
+                                                    .color(TEXT_SECONDARY),
+                                            );
+                                            ui.add(
+                                                egui::DragValue::new(&mut s.config.village.wallbb_min_elixir)
+                                                    .speed(50_000.0)
+                                                    .range(0..=20_000_000),
+                                            );
+                                        });
+                                        ui.end_row();
+                                    });
+                                ui.add_space(4.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(xbemod_common::tr("village.bb_wall_hint"))
+                                            .small()
+                                            .color(TEXT_MUTED),
+                                    )
+                                    .wrap(),
+                                );
+                            });
                         });
                     });
-                });
-
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(4.0);
-
-                widgets::toggle_switch(
-                    ui,
-                    &mut s.config.village.wallbb_enabled,
-                    xbemod_common::tr("village.bb_wall_upgrade"),
-                );
-                ui.add_space(6.0);
-                ui.add_enabled_ui(s.config.village.wallbb_enabled, |ui| {
-                    egui::Grid::new("bb_walls_resources_grid")
-                        .num_columns(2)
-                        .spacing([12.0, 6.0])
-                        .show(ui, |ui| {
-                            widgets::toggle_switch(
-                                ui,
-                                &mut s.config.village.wallbb_use_gold,
-                                xbemod_common::tr("village.bb_use_gold"),
-                            );
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(xbemod_common::tr("village.bb_min_gold"))
-                                        .color(TEXT_SECONDARY),
-                                );
-                                ui.add(
-                                    egui::DragValue::new(&mut s.config.village.wallbb_min_gold)
-                                        .speed(50_000.0)
-                                        .range(0..=20_000_000),
-                                );
-                            });
-                            ui.end_row();
-
-                            widgets::toggle_switch(
-                                ui,
-                                &mut s.config.village.wallbb_use_elixir,
-                                xbemod_common::tr("village.bb_use_elixir"),
-                            );
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(xbemod_common::tr("village.bb_min_elixir"))
-                                        .color(TEXT_SECONDARY),
-                                );
-                                ui.add(
-                                    egui::DragValue::new(&mut s.config.village.wallbb_min_elixir)
-                                        .speed(50_000.0)
-                                        .range(0..=20_000_000),
-                                );
-                            });
-                            ui.end_row();
-                        });
-                    ui.add_space(4.0);
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(xbemod_common::tr("village.bb_wall_hint"))
-                                .small()
-                                .color(TEXT_MUTED),
-                        )
-                        .wrap(),
-                    );
                 });
             },
         );

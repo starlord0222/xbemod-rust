@@ -439,7 +439,8 @@ pub fn has_any_builderbase_task(
 ) -> bool {
     let routine_active = v.builder_base_enabled && (v.builder_base_collect || s.clock_tower);
     let attack_active = v.builder_base_attack;
-    let upgrade_active = v.builder_base_upgrade || v.wallbb_enabled;
+    let upgrade_active =
+        v.builder_base_upgrade && (v.bb_buildings.enabled || v.bb_lab.enabled || v.wallbb_enabled);
     routine_active || attack_active || upgrade_active
 }
 
@@ -505,22 +506,24 @@ pub async fn run_builderbase_routine(bot: &mut Bot) -> Result<()> {
             }
         }
 
-        if bot.config.village.wallbb_enabled {
-            bot.set_telemetry_step(xbemod_common::tr("step.bb_walls"));
-            let w_cnt = walls::run_bb_wall_upgrade(bot, &roi, false).await?;
-            if w_cnt > 0 {
-                tracing::info!("BB Wall Upgrade selesai: total_upgraded={}", w_cnt);
-            }
-        }
-
         if bot.config.village.builder_base_upgrade {
-            bot.set_telemetry_step(xbemod_common::tr("step.bb_upgrade"));
-            let u_res = upgrade::run_builder_base_upgrade(bot, &roi, false).await?;
-            tracing::info!(
-                "BB Upgrade selesai: buildings_upgraded={} lab_upgraded={}",
-                u_res.buildings_upgraded,
-                u_res.lab_upgraded
-            );
+            if bot.config.village.wallbb_enabled {
+                bot.set_telemetry_step(xbemod_common::tr("step.bb_walls"));
+                let w_cnt = walls::run_bb_wall_upgrade(bot, &roi, false).await?;
+                if w_cnt > 0 {
+                    tracing::info!("BB Wall Upgrade selesai: total_upgraded={}", w_cnt);
+                }
+            }
+
+            if bot.config.village.bb_buildings.enabled || bot.config.village.bb_lab.enabled {
+                bot.set_telemetry_step(xbemod_common::tr("step.bb_upgrade"));
+                let u_res = upgrade::run_builder_base_upgrade(bot, &roi, false).await?;
+                tracing::info!(
+                    "BB Upgrade selesai: buildings_upgraded={} lab_upgraded={}",
+                    u_res.buildings_upgraded,
+                    u_res.lab_upgraded
+                );
+            }
         }
 
         if bot.config.village.builder_base_attack {
@@ -671,7 +674,7 @@ mod tests {
         let mut s = xbemod_common::config::SchedulerConfig::default();
         s.clock_tower = true;
 
-        // Default: Routine/Attack/Upgrade/Walls all off -> disabled even if sub-toggles are true
+        // Default: Routine/Attack/Upgrade off -> disabled even if sub-toggles (collect/lab/buildings) are true
         assert!(!has_any_builderbase_task(&v, &s));
 
         // Routine enabled with collect/clock_tower off -> nothing to run
@@ -689,14 +692,25 @@ mod tests {
         v.builder_base_attack = true;
         assert!(has_any_builderbase_task(&v, &s));
 
-        // Routine off, Attack off, Upgrade on -> active
+        // Attack off, Upgrade master off -> Walls alone must NOT trigger BB
         v.builder_base_attack = false;
+        v.wallbb_enabled = true;
+        assert!(!has_any_builderbase_task(&v, &s));
+
+        // Upgrade master on with all 3 sub-toggles off -> nothing to run
         v.builder_base_upgrade = true;
+        v.bb_buildings.enabled = false;
+        v.bb_lab.enabled = false;
+        v.wallbb_enabled = false;
+        assert!(!has_any_builderbase_task(&v, &s));
+
+        // Upgrade master on + Walls only -> active
+        v.wallbb_enabled = true;
         assert!(has_any_builderbase_task(&v, &s));
 
-        // Routine off, Attack off, Upgrade off, Walls on -> active
-        v.builder_base_upgrade = false;
-        v.wallbb_enabled = true;
+        // Upgrade master on + Buildings only -> active
+        v.wallbb_enabled = false;
+        v.bb_buildings.enabled = true;
         assert!(has_any_builderbase_task(&v, &s));
     }
 }
