@@ -175,7 +175,7 @@ async fn handle_elixir_cart_popup(bot: &mut Bot, roi: &BuilderBaseRoiConfig) -> 
     Ok(collected)
 }
 
-async fn try_clock_tower_boost(
+pub async fn try_clock_tower_boost(
     bot: &mut Bot,
     roi: &BuilderBaseRoiConfig,
     dry_run: bool,

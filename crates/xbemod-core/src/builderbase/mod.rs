@@ -433,8 +433,18 @@ pub async fn switch_to_main_village(bot: &mut Bot, timeout: Duration) -> Result<
 /// Check whether `builderbase_routine` should run in this cycle.
 /// - Multi-account (`switch_accounts.len() > 1`): once per account visit per cycle.
 /// - Single-account: respects `config.village.builder_base_interval_secs`.
+pub fn has_any_builderbase_task(
+    v: &xbemod_common::config::VillageTasksConfig,
+    s: &xbemod_common::config::SchedulerConfig,
+) -> bool {
+    let routine_active = v.builder_base_enabled && (v.builder_base_collect || s.clock_tower);
+    let attack_active = v.builder_base_attack;
+    let upgrade_active = v.builder_base_upgrade || v.wallbb_enabled;
+    routine_active || attack_active || upgrade_active
+}
+
 pub fn should_run_builderbase(bot: &Bot) -> bool {
-    if !bot.config.village.builder_base_enabled {
+    if !has_any_builderbase_task(&bot.config.village, &bot.config.scheduler) {
         return false;
     }
     if bot.switch_accounts.len() > 1 {
@@ -478,15 +488,21 @@ pub async fn run_builderbase_routine(bot: &mut Bot) -> Result<()> {
         }
         bot.needs_converge = false;
 
-        if bot.config.village.builder_base_collect {
-            bot.set_telemetry_step(xbemod_common::tr("step.bb_collect"));
-            let c_res = collect::collect_builder_base(bot, &roi, false).await?;
-            tracing::info!(
-                "BB Collect selesai: hits={} cart={} clock_tower={}",
-                c_res.hits.len(),
-                c_res.elixir_cart_collected,
-                c_res.clock_tower_boosted
-            );
+        if bot.config.village.builder_base_enabled {
+            if bot.config.village.builder_base_collect {
+                bot.set_telemetry_step(xbemod_common::tr("step.bb_collect"));
+                let c_res = collect::collect_builder_base(bot, &roi, false).await?;
+                tracing::info!(
+                    "BB Collect selesai: hits={} cart={} clock_tower={}",
+                    c_res.hits.len(),
+                    c_res.elixir_cart_collected,
+                    c_res.clock_tower_boosted
+                );
+            } else if bot.config.scheduler.clock_tower {
+                bot.set_telemetry_step(xbemod_common::tr("step.bb_collect"));
+                let boosted = collect::try_clock_tower_boost(bot, &roi, false).await?;
+                tracing::info!("BB Clock Tower saja selesai: boosted={}", boosted);
+            }
         }
 
         if bot.config.village.wallbb_enabled {
@@ -647,5 +663,40 @@ mod tests {
             clamped_boat_tap_rect((720, 70, 50, 50), MainKind::Normal),
             (720, 70, 50, 50)
         );
+    }
+
+    #[test]
+    fn bb_trigger_requires_any_active_section() {
+        let mut v = xbemod_common::config::VillageTasksConfig::default();
+        let mut s = xbemod_common::config::SchedulerConfig::default();
+        s.clock_tower = true;
+
+        // Default: Routine/Attack/Upgrade/Walls all off -> disabled even if sub-toggles are true
+        assert!(!has_any_builderbase_task(&v, &s));
+
+        // Routine enabled with collect/clock_tower off -> nothing to run
+        v.builder_base_enabled = true;
+        v.builder_base_collect = false;
+        s.clock_tower = false;
+        assert!(!has_any_builderbase_task(&v, &s));
+
+        // Routine enabled with clock_tower only -> active
+        s.clock_tower = true;
+        assert!(has_any_builderbase_task(&v, &s));
+
+        // Routine off, Attack on -> active
+        v.builder_base_enabled = false;
+        v.builder_base_attack = true;
+        assert!(has_any_builderbase_task(&v, &s));
+
+        // Routine off, Attack off, Upgrade on -> active
+        v.builder_base_attack = false;
+        v.builder_base_upgrade = true;
+        assert!(has_any_builderbase_task(&v, &s));
+
+        // Routine off, Attack off, Upgrade off, Walls on -> active
+        v.builder_base_upgrade = false;
+        v.wallbb_enabled = true;
+        assert!(has_any_builderbase_task(&v, &s));
     }
 }

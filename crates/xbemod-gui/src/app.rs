@@ -466,7 +466,7 @@ const NAV_DASHBOARD: usize = 0;
 const NAV_LOGS: usize = 1;
 const NAV_ATTACK_REPORT: usize = 2;
 const NAV_ACCOUNTS: usize = 3;
-const NAV_EMULATOR: usize = 10;
+const NAV_EMULATOR: usize = 12;
 
 const NAV: &[NavItem] = &[
     NavItem {
@@ -504,6 +504,18 @@ const NAV: &[NavItem] = &[
         icon: icons::TREE,
         title: "nav.village.title",
         subtitle: "nav.village.subtitle",
+    },
+    NavItem {
+        section: None,
+        icon: icons::COMPASS,
+        title: "nav.builder_base.title",
+        subtitle: "nav.builder_base.subtitle",
+    },
+    NavItem {
+        section: None,
+        icon: icons::SPARKLE,
+        title: "nav.clan_games.title",
+        subtitle: "nav.clan_games.subtitle",
     },
     NavItem {
         section: None,
@@ -1678,7 +1690,7 @@ impl eframe::App for ConfigApp {
                     .inner_margin(Margin::symmetric(22.0, 18.0)),
             )
             .show(ctx, |ui| {
-                let nav = &NAV[self.active_tab];
+                let nav = &NAV[self.active_tab.min(NAV.len() - 1)];
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(nav.icon).size(22.0).color(ACCENT_HOVER));
                     ui.vertical(|ui| {
@@ -1704,11 +1716,13 @@ impl eframe::App for ConfigApp {
                     3 => self.accounts_status_tab(ui),
                     4 => self.vision_tab(ui),
                     5 => self.village_tab(ui),
-                    6 => self.attack_search_tab(ui),
-                    7 => self.upgrades_tab(ui),
-                    8 => self.donate_tab(ui),
-                    9 => self.general_accounts_tab(ui),
-                    10 => self.card_with_icon(
+                    6 => self.builder_base_tab(ui),
+                    7 => self.clan_games_tab(ui),
+                    8 => self.attack_search_tab(ui),
+                    9 => self.upgrades_tab(ui),
+                    10 => self.donate_tab(ui),
+                    11 => self.general_accounts_tab(ui),
+                    12 => self.card_with_icon(
                         ui,
                         icons::MONITOR,
                         xbemod_common::tr("emulator.card.title"),
@@ -1717,8 +1731,8 @@ impl eframe::App for ConfigApp {
                             s.emulator_tab(ui);
                         },
                     ),
-                    11 => self.notify_advanced_tab(ui),
-                    12 => self.about_tab(ui),
+                    13 => self.notify_advanced_tab(ui),
+                    14 => self.about_tab(ui),
                     _ => {}
                 }
             });
@@ -3824,150 +3838,200 @@ impl ConfigApp {
     }
 
     fn village_tab(&mut self, ui: &mut egui::Ui) {
+        let locked = self.running;
+        self.lock_notice_if_running(ui);
         egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+            egui::Frame::none()
+                .inner_margin(Margin { right: 6.0, ..Default::default() })
+                .show(ui, |ui| {
+                    ui.add_enabled_ui(!locked, |ui| {
+                        widgets::responsive_columns_2_or_1(
+                            ui,
+                            self,
+                            366.0,
+                            |s, ui| {
+                                s.card_village_collection(ui);
+                                s.card_village_obstacles(ui);
+                                s.card_village_timers(ui);
+                            },
+                            |s, ui| {
+                                s.card_village_daily_challenges(ui);
+                                s.card_village_super_troop(ui);
+                                s.card_village_trader(ui);
+                            },
+                        );
+                    });
+                });
+        });
+    }
+
+    fn card_village_collection(&mut self, ui: &mut egui::Ui) {
         self.card_with_icon(
             ui,
-            icons::SLIDERS,
-            xbemod_common::tr("village.routines_title"),
-            Some(xbemod_common::tr("village.routines_sub")),
+            icons::COINS,
+            xbemod_common::tr("village.collection_title"),
+            Some(xbemod_common::tr("village.collection_sub")),
             |s, ui| {
-                ui.add_enabled_ui(!s.running, |ui| {
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.collect_enabled,
-                        xbemod_common::tr("village.collect_resources"),
-                    );
-                    ui.add_space(4.0);
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.collect_gembox,
-                        xbemod_common::tr("village.collect_gembox"),
-                    );
-                    ui.add_space(4.0);
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.collect_treasury,
-                        xbemod_common::tr("village.collect_treasury"),
-                    );
-                    ui.add_space(4.0);
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.achievements,
-                        xbemod_common::tr("village.claim_achievements"),
-                    );
-                    ui.add_space(4.0);
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.free_magic_items,
-                        xbemod_common::tr("village.free_magic_items"),
-                    );
-                    if s.config.village.free_magic_items {
-                        ui.indent("free_magic_sell_indent", |ui| {
-                            widgets::toggle_switch(
-                                ui,
-                                &mut s.config.village.free_magic_sell_when_full,
-                                xbemod_common::tr("village.free_magic_sell_when_full"),
-                            );
-                        });
-                    }
-                    ui.add_space(4.0);
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.clan_capital_gold,
-                        xbemod_common::tr("village.clan_capital_forge"),
-                    );
-                    ui.add_space(4.0);
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.clear_obstacles,
-                        xbemod_common::tr("village.clear_obstacles"),
-                    );
-                    ui.add_space(3.0);
-                    ui.horizontal(|ui| {
-                        ui.add_space(20.0);
-                        ui.vertical(|ui| {
-                            widgets::toggle_switch(
-                                ui,
-                                &mut s.config.village.clear_obstacles_event,
-                                xbemod_common::tr("village.clear_obstacles_event"),
-                            );
-                            ui.add_space(3.0);
-                            widgets::toggle_switch(
-                                ui,
-                                &mut s.config.village.clear_obstacles_stone,
-                                xbemod_common::tr("village.clear_obstacles_stone"),
-                            );
-                        });
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.collect_enabled,
+                    xbemod_common::tr("village.collect_resources"),
+                );
+                ui.add_space(4.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.collect_gembox,
+                    xbemod_common::tr("village.collect_gembox"),
+                );
+                ui.add_space(4.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.collect_treasury,
+                    xbemod_common::tr("village.collect_treasury"),
+                );
+                ui.add_space(4.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.clan_capital_gold,
+                    xbemod_common::tr("village.clan_capital_forge"),
+                );
+                ui.add_space(4.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.achievements,
+                    xbemod_common::tr("village.claim_achievements"),
+                );
+                ui.add_space(4.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.free_magic_items,
+                    xbemod_common::tr("village.free_magic_items"),
+                );
+                if s.config.village.free_magic_items {
+                    ui.indent("free_magic_sell_indent", |ui| {
+                        widgets::toggle_switch(
+                            ui,
+                            &mut s.config.village.free_magic_sell_when_full,
+                            xbemod_common::tr("village.free_magic_sell_when_full"),
+                        );
                     });
-                    ui.add_space(4.0);
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.daily_bonus,
-                        xbemod_common::tr("village.daily_bonus"),
-                    );
-                    ui.add_space(3.0);
-                    ui.horizontal(|ui| {
-                        ui.add_space(20.0);
-                        ui.vertical(|ui| {
-                            widgets::toggle_switch(
-                                ui,
-                                &mut s.config.village.daily_bonus_sell_when_full,
-                                xbemod_common::tr("village.daily_bonus_sell"),
-                            );
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(xbemod_common::tr("village.reward_priority_label"))
-                                    .color(TEXT_SECONDARY),
-                            );
-                            const DAILY_REWARD_SUGGESTIONS: &[&str] = &[
-                                "Book of Everything",
-                                "Book of Heroes",
-                                "Book of Building",
-                                "Book of Fighting",
-                                "Book of Spells",
-                                "Rune of Dark Elixir",
-                                "Rune of Gold",
-                                "Rune of Elixir",
-                                "Rune of Builder Gold",
-                                "Rune of Builder Elixir",
-                                "Shovel of Obstacles",
-                                "Builder Potion",
-                                "Research Potion",
-                                "Pet Potion",
-                                "Wall Ring",
-                                "Chest",
-                                "Clock Tower Potion",
-                                "Resource Potion",
-                                "Hero Potion",
-                                "Power Potion",
-                                "Super Potion",
-                                "Training Potion",
-                                "Dark Elixir",
-                                "Capital Gold",
-                                "Gold",
-                                "Elixir",
-                                "Builder Gold",
-                                "Builder Elixir",
-                            ];
-                            widgets::string_list_editor(
-                                ui,
-                                "daily_bonus_reward_priority",
-                                &mut s.config.village.daily_bonus_reward_priority,
-                                &mut s.list_drafts,
-                                xbemod_common::tr("village.reward_name_hint"),
-                                DAILY_REWARD_SUGGESTIONS,
-                            );
-                        });
-                    });
-                    ui.add_space(10.0);
+                }
+            },
+        );
+    }
 
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.boost_super_troop,
-                        xbemod_common::tr("village.boost_super_troop"),
-                    );
-                    ui.indent("boost_super_troop_cfg", |ui| {
+    fn card_village_obstacles(&mut self, ui: &mut egui::Ui) {
+        self.card_with_icon(
+            ui,
+            icons::TREE,
+            xbemod_common::tr("village.obstacles_title"),
+            Some(xbemod_common::tr("village.obstacles_sub")),
+            |s, ui| {
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.clear_obstacles,
+                    xbemod_common::tr("village.clear_obstacles"),
+                );
+                ui.add_space(4.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.clear_obstacles_event,
+                    xbemod_common::tr("village.clear_obstacles_event"),
+                );
+                ui.add_space(4.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.clear_obstacles_stone,
+                    xbemod_common::tr("village.clear_obstacles_stone"),
+                );
+            },
+        );
+    }
+
+    fn card_village_daily_challenges(&mut self, ui: &mut egui::Ui) {
+        self.card_with_icon(
+            ui,
+            icons::CHECK_CIRCLE,
+            xbemod_common::tr("village.daily_challenges_title"),
+            Some(xbemod_common::tr("village.daily_challenges_sub")),
+            |s, ui| {
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.daily_bonus,
+                    xbemod_common::tr("village.daily_bonus"),
+                );
+                ui.add_space(4.0);
+                ui.add_enabled_ui(s.config.village.daily_bonus, |ui| {
+                    ui.indent("daily_bonus_opts", |ui| {
+                        widgets::toggle_switch(
+                            ui,
+                            &mut s.config.village.daily_bonus_sell_when_full,
+                            xbemod_common::tr("village.daily_bonus_sell"),
+                        );
                         ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(xbemod_common::tr("village.reward_priority_label"))
+                                .color(TEXT_SECONDARY),
+                        );
+                        const DAILY_REWARD_SUGGESTIONS: &[&str] = &[
+                            "Book of Everything",
+                            "Book of Heroes",
+                            "Book of Building",
+                            "Book of Fighting",
+                            "Book of Spells",
+                            "Rune of Dark Elixir",
+                            "Rune of Gold",
+                            "Rune of Elixir",
+                            "Rune of Builder Gold",
+                            "Rune of Builder Elixir",
+                            "Shovel of Obstacles",
+                            "Builder Potion",
+                            "Research Potion",
+                            "Pet Potion",
+                            "Wall Ring",
+                            "Chest",
+                            "Clock Tower Potion",
+                            "Resource Potion",
+                            "Hero Potion",
+                            "Power Potion",
+                            "Super Potion",
+                            "Training Potion",
+                            "Dark Elixir",
+                            "Capital Gold",
+                            "Gold",
+                            "Elixir",
+                            "Builder Gold",
+                            "Builder Elixir",
+                        ];
+                        widgets::string_list_editor(
+                            ui,
+                            "daily_bonus_reward_priority",
+                            &mut s.config.village.daily_bonus_reward_priority,
+                            &mut s.list_drafts,
+                            xbemod_common::tr("village.reward_name_hint"),
+                            DAILY_REWARD_SUGGESTIONS,
+                        );
+                    });
+                });
+            },
+        );
+    }
+
+    fn card_village_super_troop(&mut self, ui: &mut egui::Ui) {
+        self.card_with_icon(
+            ui,
+            icons::LIGHTNING,
+            xbemod_common::tr("village.super_troop_title"),
+            Some(xbemod_common::tr("village.super_troop_sub")),
+            |s, ui| {
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.boost_super_troop,
+                    xbemod_common::tr("village.boost_super_troop"),
+                );
+                ui.add_space(4.0);
+                ui.add_enabled_ui(s.config.village.boost_super_troop, |ui| {
+                    ui.indent("boost_super_troop_cfg", |ui| {
                         {
                             use xbemod_common::config::SuperTroopBoostPriority;
                             let mut cur_prio = s.config.village.effective_super_troop_priority();
@@ -3988,7 +4052,7 @@ impl ConfigApp {
                                 );
                                 egui::ComboBox::from_id_source("boost_super_troop_priority")
                                     .selected_text(prio_label(cur_prio))
-                                    .width(210.0)
+                                    .width(205.0)
                                     .show_ui(ui, |ui| {
                                         for opt in [
                                             SuperTroopBoostPriority::DarkElixirFirst,
@@ -4052,65 +4116,85 @@ impl ConfigApp {
                             s.config.village.boost_super_troop_list = vec![selected];
                         }
                     });
-                    ui.add_space(10.0);
-                    egui::Grid::new("village_intervals_grid")
-                        .num_columns(2)
-                        .spacing([14.0, 8.0])
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(xbemod_common::tr("village.cycle_interval")).color(TEXT_SECONDARY));
-                            ui.add(
-                                egui::DragValue::new(&mut s.config.village.cycle_interval_secs)
-                                    .range(5..=600)
-                                    .suffix(" s"),
-                            );
-                            ui.end_row();
-
-                            ui.label(RichText::new(xbemod_common::tr("village.collect_interval")).color(TEXT_SECONDARY));
-                            ui.add(
-                                egui::DragValue::new(&mut s.config.village.collect_interval_secs)
-                                    .range(30..=3600)
-                                    .suffix(" s"),
-                            );
-                            ui.end_row();
-
-                            ui.label(RichText::new(xbemod_common::tr("village.upgrade_check_interval")).color(TEXT_SECONDARY));
-                            ui.add(
-                                egui::DragValue::new(&mut s.config.village.upgrade_interval_secs)
-                                    .range(30..=3600)
-                                    .suffix(" s"),
-                            );
-                            ui.end_row();
-                        });
-
-                    ui.add_space(10.0);
                 });
             },
         );
+    }
 
-        ui.add_space(10.0);
+    fn card_village_timers(&mut self, ui: &mut egui::Ui) {
+        self.card_with_icon(
+            ui,
+            icons::CLOCK,
+            xbemod_common::tr("village.timers_title"),
+            Some(xbemod_common::tr("village.timers_sub")),
+            |s, ui| {
+                egui::Grid::new("village_intervals_grid")
+                    .num_columns(2)
+                    .spacing([14.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(xbemod_common::tr("village.cycle_interval"))
+                                .color(TEXT_SECONDARY),
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut s.config.village.cycle_interval_secs)
+                                .range(5..=600)
+                                .suffix(" s"),
+                        );
+                        ui.end_row();
+
+                        ui.label(
+                            RichText::new(xbemod_common::tr("village.collect_interval"))
+                                .color(TEXT_SECONDARY),
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut s.config.village.collect_interval_secs)
+                                .range(30..=3600)
+                                .suffix(" s"),
+                        );
+                        ui.end_row();
+
+                        ui.label(
+                            RichText::new(xbemod_common::tr("village.upgrade_check_interval"))
+                                .color(TEXT_SECONDARY),
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut s.config.village.upgrade_interval_secs)
+                                .range(30..=3600)
+                                .suffix(" s"),
+                        );
+                        ui.end_row();
+                    });
+            },
+        );
+    }
+
+    fn card_village_trader(&mut self, ui: &mut egui::Ui) {
         self.card_with_icon(
             ui,
             icons::SPARKLE,
             xbemod_common::tr("village.trader_title"),
             Some(xbemod_common::tr("village.trader_sub")),
             |s, ui| {
-                ui.vertical(|ui| {
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.trader_enabled,
-                        xbemod_common::tr("village.trader_enable"),
-                    );
-                    ui.add_space(6.0);
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.trader_buy_raid,
-                        xbemod_common::tr("village.trader_buy_raid"),
-                    );
-                    let buy_enabled = s.config.village.trader_buy_raid;
-                    ui.add_space(4.0);
-                    ui.add_enabled(buy_enabled, |ui: &mut egui::Ui| {
-                        ui.vertical(|ui| {
-                            ui.horizontal_wrapped(|ui| {
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.trader_enabled,
+                    xbemod_common::tr("village.trader_enable"),
+                );
+                ui.add_space(4.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.trader_buy_raid,
+                    xbemod_common::tr("village.trader_buy_raid"),
+                );
+                let buy_enabled = s.config.village.trader_buy_raid;
+                ui.add_space(4.0);
+                ui.add_enabled_ui(buy_enabled, |ui| {
+                    ui.indent("trader_buy_opts", |ui| {
+                        egui::Grid::new("trader_items_grid")
+                            .num_columns(2)
+                            .spacing([16.0, 4.0])
+                            .show(ui, |ui| {
                                 ui.checkbox(
                                     &mut s.config.village.trader_buy_starry_ore,
                                     xbemod_common::tr("village.trader_buy_starry"),
@@ -4119,6 +4203,8 @@ impl ConfigApp {
                                     &mut s.config.village.trader_buy_glowy_ore,
                                     xbemod_common::tr("village.trader_buy_glowy"),
                                 );
+                                ui.end_row();
+
                                 ui.checkbox(
                                     &mut s.config.village.trader_buy_shiny_ore,
                                     xbemod_common::tr("village.trader_buy_shiny"),
@@ -4127,6 +4213,8 @@ impl ConfigApp {
                                     &mut s.config.village.trader_buy_research_pot,
                                     xbemod_common::tr("village.trader_buy_research"),
                                 );
+                                ui.end_row();
+
                                 ui.checkbox(
                                     &mut s.config.village.trader_buy_builder_gold,
                                     xbemod_common::tr("village.trader_buy_builder_gold"),
@@ -4135,226 +4223,176 @@ impl ConfigApp {
                                     &mut s.config.village.trader_buy_builder_elixir,
                                     xbemod_common::tr("village.trader_buy_builder_elixir"),
                                 );
+                                ui.end_row();
+
                                 ui.checkbox(
                                     &mut s.config.village.trader_buy_clock_tower_pot,
                                     xbemod_common::tr("village.trader_buy_clock_tower"),
                                 );
+                                ui.label("");
+                                ui.end_row();
                             });
-                            ui.add_space(4.0);
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(
-                                    RichText::new(xbemod_common::tr("village.trader_min_save"))
-                                        .color(TEXT_SECONDARY),
-                                );
-                                ui.add(
-                                    egui::DragValue::new(
-                                        &mut s.config.village.trader_min_save_medals,
-                                    )
-                                    .range(0..=5000)
-                                    .speed(50.0),
-                                );
-                                ui.label(
-                                    RichText::new(xbemod_common::tr("village.trader_save_hint"))
-                                        .size(11.0)
-                                        .color(TEXT_MUTED),
-                                );
-                            });
-                        })
-                        .response
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(xbemod_common::tr("village.trader_min_save"))
+                                    .color(TEXT_SECONDARY),
+                            );
+                            ui.add(
+                                egui::DragValue::new(
+                                    &mut s.config.village.trader_min_save_medals,
+                                )
+                                .range(0..=5000)
+                                .speed(50.0),
+                            );
+                            ui.label(
+                                RichText::new(xbemod_common::tr("village.trader_save_hint"))
+                                    .size(11.0)
+                                    .color(TEXT_MUTED),
+                            );
+                        });
                     });
                 });
             },
         );
+    }
 
-        ui.add_space(10.0);
-        self.clan_games_card(ui);
+    fn builder_base_tab(&mut self, ui: &mut egui::Ui) {
+        let locked = self.running;
+        self.lock_notice_if_running(ui);
+        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+            egui::Frame::none()
+                .inner_margin(Margin { right: 6.0, ..Default::default() })
+                .show(ui, |ui| {
+                    ui.add_enabled_ui(!locked, |ui| {
+                        widgets::responsive_columns_2_or_1(
+                            ui,
+                            self,
+                            366.0,
+                            |s, ui| {
+                                s.card_bb_routine(ui);
+                                s.card_bb_attack(ui);
+                            },
+                            |s, ui| {
+                                s.card_bb_upgrade(ui);
+                            },
+                        );
+                    });
+                });
+        });
+    }
 
-
-        ui.add_space(10.0);
+    fn card_bb_routine(&mut self, ui: &mut egui::Ui) {
         self.card_with_icon(
             ui,
             icons::COMPASS,
-            xbemod_common::tr("village.bb_title"),
-            Some(xbemod_common::tr("village.bb_sub")),
+            xbemod_common::tr("village.bb_routine_title"),
+            Some(xbemod_common::tr("village.bb_routine_sub")),
             |s, ui| {
-                ui.add_enabled_ui(!s.running, |ui| {
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.builder_base_enabled,
-                        xbemod_common::tr("village.bb_enable"),
-                    );
-                    ui.add_space(6.0);
-
-                    ui.add_enabled_ui(s.config.village.builder_base_enabled, |ui| {
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.builder_base_enabled,
+                    xbemod_common::tr("village.bb_enable"),
+                )
+                .on_hover_text(xbemod_common::tr("village.bb_enable_tip"));
+                ui.add_space(4.0);
+                ui.add_enabled_ui(s.config.village.builder_base_enabled, |ui| {
+                    ui.indent("bb_routine_opts", |ui| {
                         widgets::toggle_switch(
                             ui,
                             &mut s.config.village.builder_base_collect,
                             xbemod_common::tr("village.bb_collect"),
-                        );
-                        ui.add_space(4.0);
-                        widgets::toggle_switch(
-                            ui,
-                            &mut s.config.village.builder_base_upgrade,
-                            xbemod_common::tr("village.bb_upgrade"),
-                        );
-                        ui.add_enabled_ui(s.config.village.builder_base_upgrade, |ui| {
-                            ui.indent("bb_lab_opts", |ui| {
-                                widgets::toggle_switch(
-                                    ui,
-                                    &mut s.config.village.bb_lab.enabled,
-                                    xbemod_common::tr("village.bb_lab_enable"),
-                                );
-                                ui.add_enabled_ui(s.config.village.bb_lab.enabled, |ui| {
-                                    widgets::toggle_switch(
-                                        ui,
-                                        &mut s.config.village.bb_lab.upgrade_any,
-                                        xbemod_common::tr("village.bb_lab_upgrade_any"),
-                                    );
-                                    ui.add_space(2.0);
-                                    ui.label(
-                                        RichText::new(xbemod_common::tr("village.bb_lab_priority_label"))
-                                            .small()
-                                            .color(TEXT_SECONDARY),
-                                    );
-                                    const BB_LAB_PRESETS: &[&str] = &[
-                                        "Raged Barbarian",
-                                        "Sneaky Archer",
-                                        "Boxer Giant",
-                                        "Beta Minion",
-                                        "Bomber",
-                                        "Baby Dragon",
-                                        "Cannon Cart",
-                                        "Night Witch",
-                                        "Drop Ship",
-                                        "Power P.E.K.K.A",
-                                        "Hog Glider",
-                                        "Electrofire Wizard",
-                                    ];
-                                    widgets::string_list_editor(
-                                        ui,
-                                        "bb_lab_priority",
-                                        &mut s.config.village.bb_lab.priority,
-                                        &mut s.list_drafts,
-                                        xbemod_common::tr("village.bb_lab_hint"),
-                                        BB_LAB_PRESETS,
-                                    );
-                                });
-                            });
-                        });
-                        ui.add_space(4.0);
-                        widgets::toggle_switch(
-                            ui,
-                            &mut s.config.village.wallbb_enabled,
-                            xbemod_common::tr("village.bb_wall_upgrade"),
-                        );
-                        ui.add_enabled_ui(s.config.village.wallbb_enabled, |ui| {
-                            ui.indent("bb_wall_opts", |ui| {
-                                ui.horizontal(|ui| {
-                                    widgets::toggle_switch(
-                                        ui,
-                                        &mut s.config.village.wallbb_use_gold,
-                                        xbemod_common::tr("village.bb_use_gold"),
-                                    );
-                                    ui.add_space(8.0);
-                                    ui.label(xbemod_common::tr("village.bb_min_gold"));
-                                    ui.add(
-                                        egui::DragValue::new(&mut s.config.village.wallbb_min_gold)
-                                            .speed(50_000.0)
-                                            .range(0..=20_000_000),
-                                    );
-                                });
-                                ui.horizontal(|ui| {
-                                    widgets::toggle_switch(
-                                        ui,
-                                        &mut s.config.village.wallbb_use_elixir,
-                                        xbemod_common::tr("village.bb_use_elixir"),
-                                    );
-                                    ui.add_space(8.0);
-                                    ui.label(xbemod_common::tr("village.bb_min_elixir"));
-                                    ui.add(
-                                        egui::DragValue::new(&mut s.config.village.wallbb_min_elixir)
-                                            .speed(50_000.0)
-                                            .range(0..=20_000_000),
-                                    );
-                                });
-                                ui.label(
-                                    egui::RichText::new(xbemod_common::tr("village.bb_wall_hint"))
-                                        .small()
-                                        .color(TEXT_MUTED),
-                                );
-                            });
-                        });
+                        )
+                        .on_hover_text(xbemod_common::tr("village.bb_collect_tip"));
                         ui.add_space(4.0);
                         widgets::toggle_switch(
                             ui,
                             &mut s.config.scheduler.clock_tower,
                             xbemod_common::tr("village.bb_clock_tower"),
+                        )
+                        .on_hover_text(xbemod_common::tr("village.bb_clock_tower_tip"));
+                    });
+                });
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(4.0);
+
+                egui::Grid::new("builder_base_intervals_grid")
+                    .num_columns(2)
+                    .spacing([14.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(xbemod_common::tr("village.bb_visit_interval"))
+                                .color(TEXT_SECONDARY),
                         );
-                        ui.add_space(4.0);
+                        ui.add(
+                            egui::DragValue::new(
+                                &mut s.config.village.builder_base_interval_secs,
+                            )
+                            .range(60..=86400)
+                            .suffix(" s"),
+                        );
+                        ui.end_row();
+
+                        ui.label(
+                            RichText::new(xbemod_common::tr("village.bb_clock_interval"))
+                                .color(TEXT_SECONDARY),
+                        );
+                        ui.add(
+                            egui::DragValue::new(
+                                &mut s.config.scheduler.clock_tower_interval_hours,
+                            )
+                            .range(1..=24)
+                            .suffix(" h"),
+                        );
+                        ui.end_row();
+                    });
+
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(xbemod_common::tr("village.bb_visit_multi_hint"))
+                        .small()
+                        .color(TEXT_MUTED),
+                );
+            },
+        );
+    }
+
+    fn card_bb_attack(&mut self, ui: &mut egui::Ui) {
+        self.card_with_icon(
+            ui,
+            icons::SWORD,
+            xbemod_common::tr("village.bb_attack_title"),
+            Some(xbemod_common::tr("village.bb_attack_sub")),
+            |s, ui| {
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.builder_base_attack,
+                    xbemod_common::tr("village.bb_attack"),
+                );
+                ui.add_space(4.0);
+                ui.add_enabled_ui(s.config.village.builder_base_attack, |ui| {
+                    ui.indent("bb_atk_opts", |ui| {
                         widgets::toggle_switch(
                             ui,
-                            &mut s.config.village.builder_base_attack,
-                            xbemod_common::tr("village.bb_attack"),
+                            &mut s.config.village.builder_base_attack_only_star_bonus,
+                            xbemod_common::tr("village.bb_attack_star_bonus"),
                         );
-                        ui.add_space(4.0);
-                        ui.add_enabled_ui(s.config.village.builder_base_attack, |ui| {
-                            ui.indent("bb_atk_opts", |ui| {
-                                widgets::toggle_switch(
-                                    ui,
-                                    &mut s.config.village.builder_base_attack_only_star_bonus,
-                                    xbemod_common::tr("village.bb_attack_star_bonus"),
-                                );
-                                ui.add_space(4.0);
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(xbemod_common::tr("village.bb_attacks_per_cycle"))
-                                            .color(TEXT_SECONDARY),
-                                    );
-                                    ui.add(
-                                        egui::DragValue::new(
-                                            &mut s.config.village.builder_base_attacks_per_cycle,
-                                        )
-                                        .range(1..=10),
-                                    );
-                                });
-                            });
-                        });
-                        ui.add_space(10.0);
-
-                        egui::Grid::new("builder_base_intervals_grid")
+                        ui.add_space(6.0);
+                        egui::Grid::new("bb_attack_opts_grid")
                             .num_columns(2)
-                            .spacing([14.0, 8.0])
+                            .spacing([12.0, 6.0])
                             .show(ui, |ui| {
                                 ui.label(
-                                    RichText::new(xbemod_common::tr("village.bb_visit_interval"))
-                                        .color(TEXT_SECONDARY),
-                                );
-                                ui.horizontal(|ui| {
-                                    ui.add(
-                                        egui::DragValue::new(
-                                            &mut s.config.village.builder_base_interval_secs,
-                                        )
-                                        .range(60..=86400)
-                                        .suffix(" s"),
-                                    );
-                                    ui.label(
-                                        RichText::new(xbemod_common::tr("village.bb_visit_multi_hint"))
-                                            .size(11.5)
-                                            .color(TEXT_MUTED),
-                                    );
-                                });
-                                ui.end_row();
-
-                                ui.label(
-                                    RichText::new(xbemod_common::tr("village.bb_clock_interval"))
+                                    RichText::new(xbemod_common::tr("village.bb_attacks_per_cycle"))
                                         .color(TEXT_SECONDARY),
                                 );
                                 ui.add(
                                     egui::DragValue::new(
-                                        &mut s.config.scheduler.clock_tower_interval_hours,
+                                        &mut s.config.village.builder_base_attacks_per_cycle,
                                     )
-                                    .range(1..=24)
-                                    .suffix(" h"),
+                                    .range(1..=10),
                                 );
                                 ui.end_row();
                             });
@@ -4362,380 +4400,517 @@ impl ConfigApp {
                 });
             },
         );
+    }
+
+    fn card_bb_upgrade(&mut self, ui: &mut egui::Ui) {
+        self.card_with_icon(
+            ui,
+            icons::HAMMER,
+            xbemod_common::tr("village.bb_upgrade_title"),
+            Some(xbemod_common::tr("village.bb_upgrade_sub")),
+            |s, ui| {
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.builder_base_upgrade,
+                    xbemod_common::tr("village.bb_upgrade"),
+                );
+                ui.add_space(4.0);
+                ui.add_enabled_ui(s.config.village.builder_base_upgrade, |ui| {
+                    ui.indent("bb_lab_opts", |ui| {
+                        widgets::toggle_switch(
+                            ui,
+                            &mut s.config.village.bb_lab.enabled,
+                            xbemod_common::tr("village.bb_lab_enable"),
+                        );
+                        ui.add_enabled_ui(s.config.village.bb_lab.enabled, |ui| {
+                            widgets::toggle_switch(
+                                ui,
+                                &mut s.config.village.bb_lab.upgrade_any,
+                                xbemod_common::tr("village.bb_lab_upgrade_any"),
+                            );
+                            ui.add_space(2.0);
+                            ui.label(
+                                RichText::new(xbemod_common::tr("village.bb_lab_priority_label"))
+                                    .small()
+                                    .color(TEXT_SECONDARY),
+                            );
+                            const BB_LAB_PRESETS: &[&str] = &[
+                                "Raged Barbarian",
+                                "Sneaky Archer",
+                                "Boxer Giant",
+                                "Beta Minion",
+                                "Bomber",
+                                "Baby Dragon",
+                                "Cannon Cart",
+                                "Night Witch",
+                                "Drop Ship",
+                                "Power P.E.K.K.A",
+                                "Hog Glider",
+                                "Electrofire Wizard",
+                            ];
+                            widgets::string_list_editor(
+                                ui,
+                                "bb_lab_priority",
+                                &mut s.config.village.bb_lab.priority,
+                                &mut s.list_drafts,
+                                xbemod_common::tr("village.bb_lab_hint"),
+                                BB_LAB_PRESETS,
+                            );
+                        });
+                    });
+                });
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(4.0);
+
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.wallbb_enabled,
+                    xbemod_common::tr("village.bb_wall_upgrade"),
+                );
+                ui.add_space(6.0);
+                ui.add_enabled_ui(s.config.village.wallbb_enabled, |ui| {
+                    egui::Grid::new("bb_walls_resources_grid")
+                        .num_columns(2)
+                        .spacing([12.0, 6.0])
+                        .show(ui, |ui| {
+                            widgets::toggle_switch(
+                                ui,
+                                &mut s.config.village.wallbb_use_gold,
+                                xbemod_common::tr("village.bb_use_gold"),
+                            );
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(xbemod_common::tr("village.bb_min_gold"))
+                                        .color(TEXT_SECONDARY),
+                                );
+                                ui.add(
+                                    egui::DragValue::new(&mut s.config.village.wallbb_min_gold)
+                                        .speed(50_000.0)
+                                        .range(0..=20_000_000),
+                                );
+                            });
+                            ui.end_row();
+
+                            widgets::toggle_switch(
+                                ui,
+                                &mut s.config.village.wallbb_use_elixir,
+                                xbemod_common::tr("village.bb_use_elixir"),
+                            );
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(xbemod_common::tr("village.bb_min_elixir"))
+                                        .color(TEXT_SECONDARY),
+                                );
+                                ui.add(
+                                    egui::DragValue::new(&mut s.config.village.wallbb_min_elixir)
+                                        .speed(50_000.0)
+                                        .range(0..=20_000_000),
+                                );
+                            });
+                            ui.end_row();
+                        });
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(xbemod_common::tr("village.bb_wall_hint"))
+                                .small()
+                                .color(TEXT_MUTED),
+                        )
+                        .wrap(),
+                    );
+                });
+            },
+        );
+    }
+    fn clan_games_tab(&mut self, ui: &mut egui::Ui) {
+        let locked = self.running;
+        self.lock_notice_if_running(ui);
+        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+            egui::Frame::none()
+                .inner_margin(Margin { right: 6.0, ..Default::default() })
+                .show(ui, |ui| {
+                    ui.add_enabled_ui(!locked, |ui| {
+                        widgets::responsive_columns_2_or_1(
+                            ui,
+                            self,
+                            366.0,
+                            |s, ui| {
+                                s.card_cg_core(ui);
+                                s.card_cg_reward_priority(ui);
+                            },
+                            |s, ui| {
+                                s.card_cg_challenges(ui);
+                            },
+                        );
+                    });
+                });
         });
     }
 
-    fn clan_games_card(&mut self, ui: &mut egui::Ui) {
+    fn card_cg_core(&mut self, ui: &mut egui::Ui) {
         self.card_with_icon(
             ui,
             icons::SPARKLE,
             xbemod_common::tr("cg.title"),
             Some(xbemod_common::tr("cg.sub")),
             |s, ui| {
-                ui.add_enabled_ui(!s.running, |ui| {
-                    let cg = &mut s.config.village.clan_games_config;
-                    cg.normalize_reward_priority();
+                let cg = &mut s.config.village.clan_games_config;
+                cg.normalize_reward_priority();
 
-                    widgets::toggle_switch(
-                        ui,
-                        &mut s.config.village.clan_games,
-                        xbemod_common::tr("cg.enable"),
-                    );
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.clan_games,
+                    xbemod_common::tr("cg.enable"),
+                );
 
-                    ui.add_space(6.0);
-                    egui::Grid::new("cg_core_settings_grid")
-                        .num_columns(2)
-                        .spacing([14.0, 6.0])
-                        .show(ui, |ui| {
-                            ui.label(
-                                RichText::new(xbemod_common::tr("cg.stop_score"))
-                                    .color(TEXT_SECONDARY),
-                            )
-                            .on_hover_text(xbemod_common::tr("cg.stop_score_tip"));
-                            ui.add(
-                                egui::DragValue::new(&mut cg.stop_before_purge_score)
-                                    .range(
-                                        xbemod_common::CG_STOP_SCORE_MIN
-                                            ..=xbemod_common::CG_STOP_SCORE_MAX,
-                                    )
-                                    .speed(50.0),
-                            )
-                            .on_hover_text(xbemod_common::tr("cg.stop_score_tip"));
-                            ui.end_row();
-
-                            ui.label(
-                                RichText::new(xbemod_common::tr("cg.purge_until_days"))
-                                    .color(TEXT_SECONDARY),
-                            )
-                            .on_hover_text(xbemod_common::tr("cg.purge_until_tip"));
-                            ui.add(egui::DragValue::new(&mut cg.purge_until_days).range(0..=6))
-                                .on_hover_text(xbemod_common::tr("cg.purge_until_tip"));
-                            ui.end_row();
-
-                            ui.label(
-                                RichText::new(xbemod_common::tr("cg.purge_max_mv_attacks"))
-                                    .color(TEXT_SECONDARY),
-                            )
-                            .on_hover_text(xbemod_common::tr("cg.purge_max_mv_attacks_tip"));
-                            ui.add(
-                                egui::DragValue::new(&mut cg.purge_only_max_mv_attacks)
-                                    .range(1..=10),
-                            )
-                            .on_hover_text(xbemod_common::tr("cg.purge_max_mv_attacks_tip"));
-                            ui.end_row();
-
-                            ui.label(
-                                RichText::new(xbemod_common::tr("cg.normal_full_storage"))
-                                    .color(TEXT_SECONDARY),
-                            );
-                            let normal_lbl = match cg.normal_tier_full_storage {
-                                xbemod_common::CgFullStorageAction::TakeGems => {
-                                    xbemod_common::tr("cg.full_take_gems")
-                                }
-                                xbemod_common::CgFullStorageAction::SkipAndPickOther => {
-                                    xbemod_common::tr("cg.full_skip_other")
-                                }
-                            };
-                            egui::ComboBox::from_id_source("cg_normal_full_storage")
-                                .selected_text(normal_lbl)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(
-                                        &mut cg.normal_tier_full_storage,
-                                        xbemod_common::CgFullStorageAction::TakeGems,
-                                        xbemod_common::tr("cg.full_take_gems"),
-                                    );
-                                    ui.selectable_value(
-                                        &mut cg.normal_tier_full_storage,
-                                        xbemod_common::CgFullStorageAction::SkipAndPickOther,
-                                        xbemod_common::tr("cg.full_skip_other"),
-                                    );
-                                });
-                            ui.end_row();
-
-                            ui.label(
-                                RichText::new(xbemod_common::tr("cg.bonus_full_storage"))
-                                    .color(TEXT_SECONDARY),
-                            );
-                            let bonus_lbl = match cg.bonus_tier_full_storage {
-                                xbemod_common::CgFullStorageAction::TakeGems => {
-                                    xbemod_common::tr("cg.full_take_gems")
-                                }
-                                xbemod_common::CgFullStorageAction::SkipAndPickOther => {
-                                    xbemod_common::tr("cg.full_skip_other")
-                                }
-                            };
-                            egui::ComboBox::from_id_source("cg_bonus_full_storage")
-                                .selected_text(bonus_lbl)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(
-                                        &mut cg.bonus_tier_full_storage,
-                                        xbemod_common::CgFullStorageAction::TakeGems,
-                                        xbemod_common::tr("cg.full_take_gems"),
-                                    );
-                                    ui.selectable_value(
-                                        &mut cg.bonus_tier_full_storage,
-                                        xbemod_common::CgFullStorageAction::SkipAndPickOther,
-                                        xbemod_common::tr("cg.full_skip_other"),
-                                    );
-                                });
-                            ui.end_row();
-                        });
-
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(xbemod_common::tr("cg.challenge_mode"))
-                                .color(TEXT_SECONDARY),
-                        );
-                        let mode_lbl = match cg.challenge_mode {
-                            xbemod_common::clan_games::CgChallengeMode::All => {
-                                xbemod_common::tr("cg.mode_all")
-                            }
-                            xbemod_common::clan_games::CgChallengeMode::MvOnly => {
-                                xbemod_common::tr("cg.mode_mv_only")
-                            }
-                            xbemod_common::clan_games::CgChallengeMode::BbOnly => {
-                                xbemod_common::tr("cg.mode_bb_only")
-                            }
-                        };
-                        egui::ComboBox::from_id_source("cg_challenge_mode")
-                            .selected_text(mode_lbl)
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut cg.challenge_mode,
-                                    xbemod_common::clan_games::CgChallengeMode::All,
-                                    xbemod_common::tr("cg.mode_all"),
-                                );
-                                ui.selectable_value(
-                                    &mut cg.challenge_mode,
-                                    xbemod_common::clan_games::CgChallengeMode::MvOnly,
-                                    xbemod_common::tr("cg.mode_mv_only"),
-                                );
-                                ui.selectable_value(
-                                    &mut cg.challenge_mode,
-                                    xbemod_common::clan_games::CgChallengeMode::BbOnly,
-                                    xbemod_common::tr("cg.mode_bb_only"),
-                                );
-                            });
-                    });
-                    ui.add_space(3.0);
-                    widgets::toggle_switch(ui, &mut cg.auto_purge, xbemod_common::tr("cg.auto_purge"));
-                    ui.add_space(3.0);
-                    widgets::toggle_switch(
-                        ui,
-                        &mut cg.force_switch_if_no_event,
-                        xbemod_common::tr("cg.force_switch"),
-                    );
-                    ui.add_space(3.0);
-                    widgets::toggle_switch(
-                        ui,
-                        &mut cg.auto_claim_reward,
-                        xbemod_common::tr("cg.auto_claim"),
-                    );
-
-                    ui.add_space(8.0);
-                    egui::CollapsingHeader::new(
-                        RichText::new(xbemod_common::tr("cg.reward_priority_title"))
-                            .strong()
-                            .color(TEXT_PRIMARY),
-                    )
-                    .id_source("cg_reward_priority_section")
-                    .default_open(false)
+                ui.add_space(6.0);
+                egui::Grid::new("cg_core_settings_grid")
+                    .num_columns(2)
+                    .spacing([14.0, 6.0])
                     .show(ui, |ui| {
                         ui.label(
-                            RichText::new(xbemod_common::tr("cg.reward_priority_sub"))
+                            RichText::new(xbemod_common::tr("cg.stop_score"))
+                                .color(TEXT_SECONDARY),
+                        )
+                        .on_hover_text(xbemod_common::tr("cg.stop_score_tip"));
+                        ui.add(
+                            egui::DragValue::new(&mut cg.stop_before_purge_score)
+                                .range(
+                                    xbemod_common::CG_STOP_SCORE_MIN
+                                        ..=xbemod_common::CG_STOP_SCORE_MAX,
+                                )
+                                .speed(50.0),
+                        )
+                        .on_hover_text(xbemod_common::tr("cg.stop_score_tip"));
+                        ui.end_row();
+
+                        ui.label(
+                            RichText::new(xbemod_common::tr("cg.purge_until_days"))
+                                .color(TEXT_SECONDARY),
+                        )
+                        .on_hover_text(xbemod_common::tr("cg.purge_until_tip"));
+                        ui.add(egui::DragValue::new(&mut cg.purge_until_days).range(0..=6))
+                            .on_hover_text(xbemod_common::tr("cg.purge_until_tip"));
+                        ui.end_row();
+
+                        ui.label(
+                            RichText::new(xbemod_common::tr("cg.purge_max_mv_attacks"))
+                                .color(TEXT_SECONDARY),
+                        )
+                        .on_hover_text(xbemod_common::tr("cg.purge_max_mv_attacks_tip"));
+                        ui.add(
+                            egui::DragValue::new(&mut cg.purge_only_max_mv_attacks)
+                                .range(1..=10),
+                        )
+                        .on_hover_text(xbemod_common::tr("cg.purge_max_mv_attacks_tip"));
+                        ui.end_row();
+
+                        ui.label(
+                            RichText::new(xbemod_common::tr("cg.normal_full_storage"))
+                                .color(TEXT_SECONDARY),
+                        );
+                        let normal_lbl = match cg.normal_tier_full_storage {
+                            xbemod_common::CgFullStorageAction::TakeGems => {
+                                xbemod_common::tr("cg.full_take_gems")
+                            }
+                            xbemod_common::CgFullStorageAction::SkipAndPickOther => {
+                                xbemod_common::tr("cg.full_skip_other")
+                            }
+                        };
+                        egui::ComboBox::from_id_source("cg_normal_full_storage")
+                            .selected_text(normal_lbl)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut cg.normal_tier_full_storage,
+                                    xbemod_common::CgFullStorageAction::TakeGems,
+                                    xbemod_common::tr("cg.full_take_gems"),
+                                );
+                                ui.selectable_value(
+                                    &mut cg.normal_tier_full_storage,
+                                    xbemod_common::CgFullStorageAction::SkipAndPickOther,
+                                    xbemod_common::tr("cg.full_skip_other"),
+                                );
+                            });
+                        ui.end_row();
+
+                        ui.label(
+                            RichText::new(xbemod_common::tr("cg.bonus_full_storage"))
+                                .color(TEXT_SECONDARY),
+                        );
+                        let bonus_lbl = match cg.bonus_tier_full_storage {
+                            xbemod_common::CgFullStorageAction::TakeGems => {
+                                xbemod_common::tr("cg.full_take_gems")
+                            }
+                            xbemod_common::CgFullStorageAction::SkipAndPickOther => {
+                                xbemod_common::tr("cg.full_skip_other")
+                            }
+                        };
+                        egui::ComboBox::from_id_source("cg_bonus_full_storage")
+                            .selected_text(bonus_lbl)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut cg.bonus_tier_full_storage,
+                                    xbemod_common::CgFullStorageAction::TakeGems,
+                                    xbemod_common::tr("cg.full_take_gems"),
+                                );
+                                ui.selectable_value(
+                                    &mut cg.bonus_tier_full_storage,
+                                    xbemod_common::CgFullStorageAction::SkipAndPickOther,
+                                    xbemod_common::tr("cg.full_skip_other"),
+                                );
+                            });
+                        ui.end_row();
+                    });
+
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(xbemod_common::tr("cg.challenge_mode"))
+                            .color(TEXT_SECONDARY),
+                    );
+                    let mode_lbl = match cg.challenge_mode {
+                        xbemod_common::clan_games::CgChallengeMode::All => {
+                            xbemod_common::tr("cg.mode_all")
+                        }
+                        xbemod_common::clan_games::CgChallengeMode::MvOnly => {
+                            xbemod_common::tr("cg.mode_mv_only")
+                        }
+                        xbemod_common::clan_games::CgChallengeMode::BbOnly => {
+                            xbemod_common::tr("cg.mode_bb_only")
+                        }
+                    };
+                    egui::ComboBox::from_id_source("cg_challenge_mode")
+                        .selected_text(mode_lbl)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut cg.challenge_mode,
+                                xbemod_common::clan_games::CgChallengeMode::All,
+                                xbemod_common::tr("cg.mode_all"),
+                            );
+                            ui.selectable_value(
+                                &mut cg.challenge_mode,
+                                xbemod_common::clan_games::CgChallengeMode::MvOnly,
+                                xbemod_common::tr("cg.mode_mv_only"),
+                            );
+                            ui.selectable_value(
+                                &mut cg.challenge_mode,
+                                xbemod_common::clan_games::CgChallengeMode::BbOnly,
+                                xbemod_common::tr("cg.mode_bb_only"),
+                            );
+                        });
+                });
+                ui.add_space(3.0);
+                widgets::toggle_switch(ui, &mut cg.auto_purge, xbemod_common::tr("cg.auto_purge"));
+                ui.add_space(3.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut cg.force_switch_if_no_event,
+                    xbemod_common::tr("cg.force_switch"),
+                );
+                ui.add_space(3.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut cg.auto_claim_reward,
+                    xbemod_common::tr("cg.auto_claim"),
+                );
+            },
+        );
+    }
+
+    fn card_cg_reward_priority(&mut self, ui: &mut egui::Ui) {
+        self.card_with_icon(
+            ui,
+            icons::COINS,
+            xbemod_common::tr("cg.reward_priority_title"),
+            Some(xbemod_common::tr("cg.reward_priority_sub")),
+            |s, ui| {
+                let cg = &mut s.config.village.clan_games_config;
+                cg.normalize_reward_priority();
+                let mut swap: Option<(usize, usize)> = None;
+                let len = cg.reward_priority.len();
+                for (idx, item) in cg.reward_priority.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("{}.", idx + 1))
                                 .small()
                                 .color(TEXT_MUTED),
                         );
-                        ui.add_space(4.0);
-                        let mut swap: Option<(usize, usize)> = None;
-                        let len = cg.reward_priority.len();
-                        for (idx, item) in cg.reward_priority.iter().enumerate() {
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(format!("{}.", idx + 1))
-                                        .small()
-                                        .color(TEXT_MUTED),
-                                );
-                                if ui
-                                    .add_enabled(idx > 0, egui::Button::new("▲").small())
-                                    .on_hover_text(xbemod_common::tr("cg.move_up"))
-                                    .clicked()
-                                {
-                                    swap = Some((idx, idx - 1));
-                                }
-                                if ui
-                                    .add_enabled(idx + 1 < len, egui::Button::new("▼").small())
-                                    .on_hover_text(xbemod_common::tr("cg.move_down"))
-                                    .clicked()
-                                {
-                                    swap = Some((idx, idx + 1));
-                                }
-                                ui.label(
-                                    RichText::new(xbemod_common::tr(item.i18n_key()))
-                                        .color(TEXT_SECONDARY),
-                                );
-                            });
+                        if ui
+                            .add_enabled(idx > 0, egui::Button::new("▲").small())
+                            .on_hover_text(xbemod_common::tr("cg.move_up"))
+                            .clicked()
+                        {
+                            swap = Some((idx, idx - 1));
                         }
-                        if let Some((a, b)) = swap {
-                            cg.reward_priority.swap(a, b);
+                        if ui
+                            .add_enabled(idx + 1 < len, egui::Button::new("▼").small())
+                            .on_hover_text(xbemod_common::tr("cg.move_down"))
+                            .clicked()
+                        {
+                            swap = Some((idx, idx + 1));
                         }
+                        ui.label(
+                            RichText::new(xbemod_common::tr(item.i18n_key()))
+                                .color(TEXT_SECONDARY),
+                        );
                     });
+                }
+                if let Some((a, b)) = swap {
+                    cg.reward_priority.swap(a, b);
+                }
+            },
+        );
+    }
 
-                    ui.add_space(6.0);
-                    let total_challenges = xbemod_common::CLAN_GAMES_CHALLENGES.len();
-                    let enabled_count = xbemod_common::CLAN_GAMES_CHALLENGES
-                        .iter()
-                        .filter(|c| cg.is_challenge_enabled(c.id))
-                        .count();
-                    let ch_header = format!(
-                        "{} ({})",
-                        xbemod_common::tr("cg.challenges_title"),
-                        xbemod_common::tr_fmt(
-                            "cg.challenges_selected",
-                            &[
-                                ("count", &enabled_count.to_string()),
-                                ("total", &total_challenges.to_string()),
-                            ],
-                        )
+    fn card_cg_challenges(&mut self, ui: &mut egui::Ui) {
+        let total_challenges = xbemod_common::CLAN_GAMES_CHALLENGES.len();
+        let enabled_count = xbemod_common::CLAN_GAMES_CHALLENGES
+            .iter()
+            .filter(|c| self.config.village.clan_games_config.is_challenge_enabled(c.id))
+            .count();
+        let ch_header = format!(
+            "{} ({})",
+            xbemod_common::tr("cg.challenges_title"),
+            xbemod_common::tr_fmt(
+                "cg.challenges_selected",
+                &[
+                    ("count", &enabled_count.to_string()),
+                    ("total", &total_challenges.to_string()),
+                ],
+            )
+        );
+        self.card_with_icon(
+            ui,
+            icons::CHECK_CIRCLE,
+            &ch_header,
+            None,
+            |s, ui| {
+                let cg = &mut s.config.village.clan_games_config;
+                if enabled_count == 0 {
+                    ui.label(
+                        RichText::new(xbemod_common::tr("cg.empty_hint"))
+                            .small()
+                            .color(WARNING),
                     );
-                    egui::CollapsingHeader::new(
-                        RichText::new(ch_header)
-                            .strong()
-                            .color(TEXT_PRIMARY),
-                    )
-                    .id_source("cg_challenges_section")
-                    .default_open(false)
-                    .show(ui, |ui| {
-                        if enabled_count == 0 {
-                            ui.label(
-                                RichText::new(xbemod_common::tr("cg.empty_hint"))
-                                    .small()
-                                    .color(WARNING),
-                            );
-                            ui.add_space(4.0);
-                        }
+                    ui.add_space(4.0);
+                }
 
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(icons::MAGNIFYING_GLASS)
-                                    .size(12.0)
-                                    .color(TEXT_MUTED),
-                            );
-                            ui.add(
-                                egui::TextEdit::singleline(&mut s.cg_challenge_search)
-                                    .desired_width(240.0)
-                                    .hint_text(xbemod_common::tr("cg.search_placeholder")),
-                            );
-                            if !s.cg_challenge_search.is_empty()
-                                && ui.small_button("×").clicked()
-                            {
-                                s.cg_challenge_search.clear();
-                            }
-                        });
-                        ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(icons::MAGNIFYING_GLASS)
+                            .size(12.0)
+                            .color(TEXT_MUTED),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut s.cg_challenge_search)
+                            .desired_width(240.0)
+                            .hint_text(xbemod_common::tr("cg.search_placeholder")),
+                    );
+                    if !s.cg_challenge_search.is_empty() && ui.small_button("×").clicked() {
+                        s.cg_challenge_search.clear();
+                    }
+                });
+                ui.add_space(4.0);
 
-                        let query = s.cg_challenge_search.trim().to_lowercase();
-                        for cat in xbemod_common::CgCategory::ALL {
-                            let items: Vec<&'static xbemod_common::CgChallengeDef> =
-                                xbemod_common::CLAN_GAMES_CHALLENGES
-                                    .iter()
-                                    .filter(|c| c.category == cat)
-                                    .filter(|c| {
-                                        query.is_empty()
-                                            || c.name.to_lowercase().contains(&query)
-                                            || c.id.to_lowercase().contains(&query)
-                                            || c.description.to_lowercase().contains(&query)
-                                    })
-                                    .collect();
-                            if items.is_empty() {
-                                continue;
-                            }
-                            let cat_all_total = xbemod_common::CLAN_GAMES_CHALLENGES
-                                .iter()
-                                .filter(|c| c.category == cat)
-                                .count();
-                            let cat_all_enabled = xbemod_common::CLAN_GAMES_CHALLENGES
-                                .iter()
-                                .filter(|c| c.category == cat && cg.is_challenge_enabled(c.id))
-                                .count();
-                            let cat_hdr = format!(
-                                "{} ({}/{})",
-                                xbemod_common::tr(cat.i18n_key()),
-                                cat_all_enabled,
-                                cat_all_total
-                            );
-                            egui::CollapsingHeader::new(
-                                RichText::new(cat_hdr).color(TEXT_SECONDARY),
-                            )
-                            .id_source(("cg_cat", cat as u8))
-                            .default_open(!query.is_empty())
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    if ui
-                                        .small_button(xbemod_common::tr("cg.select_all"))
-                                        .clicked()
-                                    {
-                                        for c in &items {
-                                            cg.set_challenge_enabled(c.id, true);
-                                        }
+                let query = s.cg_challenge_search.trim().to_lowercase();
+                for cat in xbemod_common::CgCategory::ALL {
+                    let items: Vec<&'static xbemod_common::CgChallengeDef> =
+                        xbemod_common::CLAN_GAMES_CHALLENGES
+                            .iter()
+                            .filter(|c| c.category == cat)
+                            .filter(|c| {
+                                query.is_empty()
+                                    || c.name.to_lowercase().contains(&query)
+                                    || c.id.to_lowercase().contains(&query)
+                                    || c.description.to_lowercase().contains(&query)
+                            })
+                            .collect();
+                    if items.is_empty() {
+                        continue;
+                    }
+                    let cat_all_total = xbemod_common::CLAN_GAMES_CHALLENGES
+                        .iter()
+                        .filter(|c| c.category == cat)
+                        .count();
+                    let cat_all_enabled = xbemod_common::CLAN_GAMES_CHALLENGES
+                        .iter()
+                        .filter(|c| c.category == cat && cg.is_challenge_enabled(c.id))
+                        .count();
+                    let cat_hdr = format!(
+                        "{} ({}/{})",
+                        xbemod_common::tr(cat.i18n_key()),
+                        cat_all_enabled,
+                        cat_all_total
+                    );
+                    egui::CollapsingHeader::new(RichText::new(cat_hdr).color(TEXT_SECONDARY))
+                        .id_source(("cg_cat", cat as u8))
+                        .default_open(!query.is_empty())
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .small_button(xbemod_common::tr("cg.select_all"))
+                                    .clicked()
+                                {
+                                    for c in &items {
+                                        cg.set_challenge_enabled(c.id, true);
                                     }
-                                    if ui
-                                        .small_button(xbemod_common::tr("cg.clear_all"))
-                                        .clicked()
-                                    {
-                                        for c in &items {
-                                            cg.set_challenge_enabled(c.id, false);
-                                        }
+                                }
+                                if ui
+                                    .small_button(xbemod_common::tr("cg.clear_all"))
+                                    .clicked()
+                                {
+                                    for c in &items {
+                                        cg.set_challenge_enabled(c.id, false);
                                     }
-                                });
-                                ui.add_space(2.0);
-                                let cols = if ui.available_width() >= 680.0 {
-                                    3
-                                } else if ui.available_width() >= 440.0 {
-                                    2
-                                } else {
-                                    1
-                                };
-                                egui::Grid::new(("cg_cat_grid", cat as u8))
-                                    .num_columns(cols)
-                                    .spacing([14.0, 4.0])
-                                    .show(ui, |ui| {
-                                        for (i, c) in items.iter().enumerate() {
-                                            let mut checked = cg.is_challenge_enabled(c.id);
-                                            let mut lbl = format!("{} (TH{})", c.name, c.min_th);
-                                            if c.shared_mv_bb {
-                                                lbl.push_str(&format!(
-                                                    " [{}]",
-                                                    xbemod_common::tr("cg.shared_badge")
-                                                ));
-                                            } else if c.is_bb {
-                                                lbl.push_str(&format!(
-                                                    " [{}]",
-                                                    xbemod_common::tr("cg.bb_badge")
-                                                ));
-                                            }
-                                            let resp = ui
-                                                .checkbox(&mut checked, lbl)
-                                                .on_hover_text(format!(
-                                                    "{}\nID: {}",
-                                                    c.description, c.id
-                                                ));
-                                            if resp.changed() {
-                                                cg.set_challenge_enabled(c.id, checked);
-                                            }
-                                            if (i + 1) % cols == 0 {
-                                                ui.end_row();
-                                            }
+                                }
+                            });
+                            ui.add_space(2.0);
+                            let cols = if ui.available_width() >= 680.0 {
+                                3
+                            } else if ui.available_width() >= 440.0 {
+                                2
+                            } else {
+                                1
+                            };
+                            egui::Grid::new(("cg_cat_grid", cat as u8))
+                                .num_columns(cols)
+                                .spacing([14.0, 4.0])
+                                .show(ui, |ui| {
+                                    for (i, c) in items.iter().enumerate() {
+                                        let mut checked = cg.is_challenge_enabled(c.id);
+                                        let mut lbl = format!("{} (TH{})", c.name, c.min_th);
+                                        if c.shared_mv_bb {
+                                            lbl.push_str(&format!(
+                                                " [{}]",
+                                                xbemod_common::tr("cg.shared_badge")
+                                            ));
+                                        } else if c.is_bb {
+                                            lbl.push_str(&format!(
+                                                " [{}]",
+                                                xbemod_common::tr("cg.bb_badge")
+                                            ));
                                         }
-                                        if items.len() % cols != 0 {
+                                        let resp = ui
+                                            .checkbox(&mut checked, lbl)
+                                            .on_hover_text(format!(
+                                                "{}\nID: {}",
+                                                c.description, c.id
+                                            ));
+                                        if resp.changed() {
+                                            cg.set_challenge_enabled(c.id, checked);
+                                        }
+                                        if (i + 1) % cols == 0 {
                                             ui.end_row();
                                         }
-                                    });
-                            });
-                        }
-                    });
-                });
+                                    }
+                                    if items.len() % cols != 0 {
+                                        ui.end_row();
+                                    }
+                                });
+                        });
+                }
             },
         );
     }

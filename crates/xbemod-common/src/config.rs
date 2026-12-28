@@ -871,7 +871,7 @@ pub struct VillageTasksConfig {
     /// Detailed Clan Games configuration (challenge whitelist, purge & reward rules).
     #[serde(default)]
     pub clan_games_config: crate::clan_games::ClanGamesConfig,
-    /// Enable Builder Base routine (switch via boat, collect, clock tower, etc.).
+    /// Enable Builder Base Routine (resource collection and Clock Tower boost).
     pub builder_base_enabled: bool,
     /// Collect Builder Gold, Builder Elixir, Gem Mine, and Elixir Cart in Builder Base.
     pub builder_base_collect: bool,
@@ -979,7 +979,7 @@ impl Default for VillageTasksConfig {
             clan_games_config: crate::clan_games::ClanGamesConfig::default(),
             builder_base_enabled: false,
             builder_base_collect: true,
-            builder_base_upgrade: true,
+            builder_base_upgrade: false,
             bb_lab: default_bb_lab(),
             wallbb_enabled: false,
             wallbb_use_gold: true,

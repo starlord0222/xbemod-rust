@@ -129,7 +129,7 @@ const KNOWN_UPGRADE_BUILDINGS: &[(&str, &[&str])] = &[
 ];
 
 impl ConfigApp {
-    fn lock_notice_if_running(&self, ui: &mut egui::Ui) {
+    pub(crate) fn lock_notice_if_running(&self, ui: &mut egui::Ui) {
         if self.running {
             ui.horizontal(|ui| {
                 crate::widgets::status_badge(
