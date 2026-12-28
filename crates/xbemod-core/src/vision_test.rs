@@ -2239,6 +2239,27 @@ pub async fn test_builderbase_collect_scan(
     ))
 }
 
+/// Vision Tester: scan (and optionally remove) Builder Base obstacles (`BL` / `BH`, shovel-safe).
+/// Saves overlay to `Logs/builderbase_crops/bb_obstacles_overlay.png`.
+pub async fn test_builderbase_obstacles_scan(
+    bot: &mut crate::Bot,
+    dry_run: bool,
+    clear_stone: bool,
+) -> Result<String> {
+    let opts = crate::builderbase::obstacles::BbObstacleClearOptions {
+        clear_normal: true,
+        clear_stone,
+        dry_run,
+        ..Default::default()
+    };
+    let ctrl = std::sync::Arc::clone(&bot.control);
+    let (_removed, msg) = crate::control::scope_control(ctrl, async {
+        crate::builderbase::obstacles::clear_bb_obstacles_with_options(bot, opts).await
+    })
+    .await?;
+    Ok(msg)
+}
+
 /// Vision Tester: inspect Builder Base HUD (`BG`/`BE`/`GEM`/`MasterBuilders`) and run BB upgrade scan
 /// (`dry_run = true` scans without tapping Upgrade), saving HUD overlay to `Logs/builderbase_crops/upgrade_hud_overlay.png`.
 pub async fn test_builderbase_upgrade_scan(

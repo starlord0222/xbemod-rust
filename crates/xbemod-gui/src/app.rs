@@ -393,6 +393,7 @@ pub struct ConfigApp {
     pub vision_obs_min_conf: f32,
     pub vision_builderbase_status: String,
     pub vision_builderbase_collect_tap: bool,
+    pub vision_builderbase_obstacles_stone: bool,
     pub vision_builderbase_upgrade_dry_run: bool,
     pub vision_capital_status: String,
     pub vision_clan_games_status: String,
@@ -642,6 +643,7 @@ impl ConfigApp {
             vision_obs_min_conf: xbemod_core::village::obstacles::OBSTACLE_MIN_CONF,
             vision_builderbase_status: String::new(),
             vision_builderbase_collect_tap: false,
+            vision_builderbase_obstacles_stone: false,
             vision_builderbase_upgrade_dry_run: true,
             vision_capital_status: String::new(),
             vision_clan_games_status: String::new(),
@@ -6462,6 +6464,7 @@ impl ConfigApp {
                 Some("Test boat switch (Main <-> Builder Base), BB collect/Elixir Cart/Clock Tower, dan Master Builder / Star Lab upgrade (overlay di Logs/builderbase_crops)"),
                 |s, ui| {
                     let collect_tap = s.vision_builderbase_collect_tap;
+                    let bb_obs_stone = s.vision_builderbase_obstacles_stone;
                     let bb_dry_run = s.vision_builderbase_upgrade_dry_run;
                     ui.add_enabled_ui(!s.running && !s.vision_pending, |ui| {
                         ui.horizontal_wrapped(|ui| {
@@ -6521,6 +6524,28 @@ impl ConfigApp {
                             ui.checkbox(
                                 &mut s.vision_builderbase_collect_tap,
                                 "Execute collect taps",
+                            );
+
+                            if ui
+                                .button(format!("{}  Test BB Obstacles", icons::HAMMER))
+                                .on_hover_text("Scan BL/BH BB obstacles & remove_button (shovel-safe; ikut checkbox Dry Run; overlay di Logs/builderbase_crops/bb_obstacles_overlay.png)")
+                                .clicked()
+                            {
+                                s.add_log("INFO", "VisionTester: running Test BB Obstacles...");
+                                s.spawn_vision_task(
+                                    VisionTarget::BuilderBase,
+                                    !bb_dry_run,
+                                    false,
+                                    "Running Test BB Obstacles...",
+                                    move |mut b| async move {
+                                        let msg = xbemod_core::vision_test::test_builderbase_obstacles_scan(&mut b, bb_dry_run, bb_obs_stone).await?;
+                                        Ok(VisionTaskResult::ok(VisionTarget::BuilderBase, msg))
+                                    },
+                                );
+                            }
+                            ui.checkbox(
+                                &mut s.vision_builderbase_obstacles_stone,
+                                "Include stone",
                             );
 
                             if ui
@@ -9786,6 +9811,7 @@ mod tests {
             vision_obs_min_conf: xbemod_core::village::obstacles::OBSTACLE_MIN_CONF,
             vision_builderbase_status: String::new(),
             vision_builderbase_collect_tap: false,
+            vision_builderbase_obstacles_stone: false,
             vision_builderbase_upgrade_dry_run: true,
             vision_capital_status: String::new(),
             vision_clan_games_status: String::new(),

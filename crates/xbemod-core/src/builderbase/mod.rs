@@ -2,6 +2,7 @@
 
 pub mod attack;
 pub mod collect;
+pub mod obstacles;
 pub mod roi;
 pub mod upgrade;
 pub mod walls;

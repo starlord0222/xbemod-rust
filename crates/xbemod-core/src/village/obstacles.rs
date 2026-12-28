@@ -46,6 +46,61 @@ pub const REMOVE_BTN_DIAG_CONF: f32 = 0.50;
 pub const STASH_BTN_MIN_CONF: f32 = 0.78;
 pub const DEDUP_RADIUS_PX: i32 = 20;
 pub const MAX_OBSTACLES_PER_RUN: usize = 20;
+/// Minimum Gold and Elixir required before clearing obstacles (Main Village & Builder Base).
+pub const MIN_OBSTACLE_REMOVE_RESOURCE: u64 = 500_000;
+
+/// Per-resource fail-closed allowance for obstacle removal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObstacleResourceGuard {
+    pub allow_gold: bool,
+    pub allow_elixir: bool,
+}
+
+impl ObstacleResourceGuard {
+    #[inline]
+    pub fn allow_any(self) -> bool {
+        self.allow_gold || self.allow_elixir
+    }
+
+    #[inline]
+    pub fn allow_button(self, label: &str) -> bool {
+        match label {
+            "gold_remove" => self.allow_gold,
+            "elix_remove" => self.allow_elixir,
+            _ => false,
+        }
+    }
+}
+
+/// Evaluate per-resource allowance: each resource is allowed only when readable and `>= min_resource`.
+pub fn obstacle_resource_guard(
+    gold: Option<u64>,
+    elixir: Option<u64>,
+    min_resource: u64,
+) -> ObstacleResourceGuard {
+    ObstacleResourceGuard {
+        allow_gold: gold.map_or(false, |g| g >= min_resource),
+        allow_elixir: elixir.map_or(false, |e| e >= min_resource),
+    }
+}
+
+/// Ensure `"coc-ms"` and `"coc-Builders"` OCR fonts are loaded on `bot.auto_upgrade_ocr`
+/// before reading HUD Gold/Elixir for the 500k obstacle guard (MV & BB).
+pub(crate) fn ensure_obstacle_ocr_fonts(bot: &Bot) {
+    let mut ocr = bot.auto_upgrade_ocr.borrow_mut();
+    for font_name in ["coc-ms", "coc-Builders"] {
+        if !ocr.fonts.contains_key(font_name) {
+            let dir = Path::new("assets").join("ocr_symbols").join(font_name);
+            if xbemod_vision::assets::is_dir(&dir) {
+                if let Err(e) = ocr.load_font(font_name, &dir) {
+                    tracing::warn!("obstacles: failed loading OCR font {}: {}", font_name, e);
+                }
+            } else {
+                tracing::warn!("obstacles: missing OCR font dir {}", dir.display());
+            }
+        }
+    }
+}
 
 const POST_COLLECT_SETTLE: Duration = Duration::from_millis(400);
 const POST_PAN_SETTLE: Duration = Duration::from_millis(600);
@@ -522,6 +577,33 @@ pub async fn clear_obstacles_with_options(
     }
 
     let mut screen = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+    ensure_obstacle_ocr_fonts(bot);
+    let (mv_gold, mv_elixir) = {
+        let vcfg = crate::village::report::VillageConfig::default();
+        let ocr = bot.auto_upgrade_ocr.borrow();
+        (
+            crate::village::report::read_main_gold_from_image(&screen, &ocr, &vcfg, &bot.screen_cfg),
+            crate::village::report::read_main_elixir_from_image(&screen, &ocr, &vcfg, &bot.screen_cfg),
+        )
+    };
+    let res_guard = obstacle_resource_guard(mv_gold, mv_elixir, MIN_OBSTACLE_REMOVE_RESOURCE);
+    tracing::info!(
+        "obstacles: resource guard gold={:?} elixir={:?} min={} -> allow_gold={} allow_elixir={}",
+        mv_gold,
+        mv_elixir,
+        MIN_OBSTACLE_REMOVE_RESOURCE,
+        res_guard.allow_gold,
+        res_guard.allow_elixir
+    );
+    if !opts.dry_run && !res_guard.allow_any() {
+        let msg = format!(
+            "obstacles: skip (gold/elixir below min or unreadable) gold={:?} elixir={:?} min={}",
+            mv_gold, mv_elixir, MIN_OBSTACLE_REMOVE_RESOURCE
+        );
+        tracing::info!("{}", msg);
+        return Ok((0, msg));
+    }
+
     let mut diamond = match bot.village_diamond {
         Some(d) => d,
         None => match get_village_size(&screen).diamond {
@@ -660,6 +742,7 @@ pub async fn clear_obstacles_with_options(
 
     let mut removed = 0u32;
     let mut stashed_skipped = 0u32;
+    let mut low_res_skipped = 0u32;
     let mut missed_remove = 0u32;
     let mut saved_rem_ov = false;
 
@@ -748,13 +831,21 @@ pub async fn clear_obstacles_with_options(
         }
 
         if let Some(rh) = remove_hit {
-            tracing::info!(
-                "obstacles: tap {} di ({},{}) conf={:.2}",
-                rh.label, rh.cx, rh.cy, rh.conf
-            );
-            bot.emulator.tap(rh.cx, rh.cy).await?;
-            sleep_control(TAP_REMOVE_DELAY).await?;
-            removed += 1;
+            if res_guard.allow_button(rh.label) {
+                tracing::info!(
+                    "obstacles: tap {} di ({},{}) conf={:.2}",
+                    rh.label, rh.cx, rh.cy, rh.conf
+                );
+                bot.emulator.tap(rh.cx, rh.cy).await?;
+                sleep_control(TAP_REMOVE_DELAY).await?;
+                removed += 1;
+            } else {
+                tracing::info!(
+                    "obstacles: skip {} for {}@({},{}) (resource < {} or unreadable: gold={:?} elixir={:?})",
+                    rh.label, hit.template, hit.cx, hit.cy, MIN_OBSTACLE_REMOVE_RESOURCE, mv_gold, mv_elixir
+                );
+                low_res_skipped += 1;
+            }
         } else {
             let near_txt = match &diag_near {
                 Some(d) => format!("{}@({},{})[{:.2}]", d.label, d.cx, d.cy, d.conf),
@@ -782,9 +873,10 @@ pub async fn clear_obstacles_with_options(
         ""
     };
     let msg = format!(
-        "obstacles [LIVE]: removed={} stash_cancel={} no_btn={} edge_skip={} (safe={}){}{}",
+        "obstacles [LIVE]: removed={} stash_cancel={} res_skip={} no_btn={} edge_skip={} (safe={}){}{}",
         removed,
         stashed_skipped,
+        low_res_skipped,
         missed_remove,
         scan.edge_hits.len(),
         scan.safe_hits.len(),
@@ -841,6 +933,24 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].template, "bush.png");
         assert_eq!(out[1].template, "tree_b.png");
+    }
+
+    #[test]
+    fn resource_guard_checks_gold_and_elixir_independently() {
+        let g = obstacle_resource_guard(Some(472_008), Some(2_883_023), MIN_OBSTACLE_REMOVE_RESOURCE);
+        assert!(!g.allow_gold);
+        assert!(g.allow_elixir);
+        assert!(g.allow_any());
+        assert!(!g.allow_button("gold_remove"));
+        assert!(g.allow_button("elix_remove"));
+
+        let b = obstacle_resource_guard(Some(100_000), None, MIN_OBSTACLE_REMOVE_RESOURCE);
+        assert!(!b.allow_any());
+        assert!(!b.allow_button("gold_remove"));
+        assert!(!b.allow_button("elix_remove"));
+
+        let both = obstacle_resource_guard(Some(500_000), Some(500_000), MIN_OBSTACLE_REMOVE_RESOURCE);
+        assert!(both.allow_gold && both.allow_elixir);
     }
 
     #[test]

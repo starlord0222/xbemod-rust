@@ -383,6 +383,32 @@ pub fn read_main_elixir_from_image(
     d.parse::<u64>().ok()
 }
 
+/// Read current Gold directly from an already-captured Normal `MainScreen` image.
+/// Returns `None` if not on Normal `MainScreen`, font is missing, or OCR produces no digits.
+pub fn read_main_gold_from_image(
+    img: &Image,
+    ocr: &SymbolOcr,
+    cfg: &VillageConfig,
+    screen_cfg: &CoCScreenConfig,
+) -> Option<u64> {
+    let analyzer = ColorAnalyzer::new();
+    if detect_screen(&analyzer, img, screen_cfg) != ScreenStep::MainScreen
+        || detect_main_kind(&analyzer, img, screen_cfg) != MainKind::Normal
+    {
+        return None;
+    }
+    if !ocr.fonts.contains_key(&cfg.font_resources) {
+        return None;
+    }
+    let cropped = crop_for_ocr(img, cfg.gold, cfg.invert);
+    let res = ocr.recognize(&cropped, &cfg.font_resources).ok()?;
+    let d = digits(&res.text);
+    if d.is_empty() {
+        return None;
+    }
+    d.parse::<u64>().ok()
+}
+
 /// Snapshot of MainScreen storage fullness detected from `VillageConfig::main_storage_full`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MainStorageStatus {
