@@ -858,6 +858,41 @@ impl ConfigApp {
         Ok(())
     }
 
+    /// Persist the last active multi-account slot as `start_account` when the bot stops.
+    ///
+    /// Only updates `profile.config.general.start_account` on disk so unsaved edits to
+    /// other fields are left untouched and no emulator-conflict modal is triggered.
+    fn sync_start_account_from_last_active(&mut self) {
+        if self.config.general.switch_accounts.is_empty() {
+            return;
+        }
+        let Some(slot) = self.last_active_account else {
+            return;
+        };
+        if !self.config.general.switch_accounts.contains(&slot) {
+            return;
+        }
+        if self.config.general.start_account == Some(slot) {
+            return;
+        }
+        self.config.general.start_account = Some(slot);
+        if let Some(profile) = self.profile.as_mut() {
+            profile.config.general.start_account = Some(slot);
+            if let Err(e) = profile.save() {
+                tracing::warn!(
+                    "Failed to persist start_account={} after stop: {}",
+                    slot,
+                    e
+                );
+            } else {
+                tracing::info!(
+                    "Auto-synced start_account to last active slot #{} and saved to config",
+                    slot
+                );
+            }
+        }
+    }
+
     /// Create and select a brand-new profile folder with `config.toml`.
     pub(crate) fn create_profile(&mut self, name: &str) -> anyhow::Result<()> {
         let trimmed = name.trim();
@@ -2776,7 +2811,16 @@ impl ConfigApp {
                                             let chip_font = egui::FontId::proportional(11.0);
                                             for &slot in &accounts {
                                                 let short_lbl = chip_label(&s.config.general, slot);
-                                                let prefix = if s.running && active_slot == Some(slot) { "▶ " } else { "" };
+                                                let is_active = s.running && active_slot == Some(slot);
+                                                let is_start = s.config.general.start_account == Some(slot);
+                                                let is_last_active = !s.running && s.last_active_account == Some(slot) && !is_start;
+                                                let prefix = if is_active {
+                                                    "▶ "
+                                                } else if is_last_active {
+                                                    "■ "
+                                                } else {
+                                                    ""
+                                                };
                                                 let txt = format!("{}{}", prefix, short_lbl);
                                                 let txt_w = ui.fonts(|f| {
                                                     f.layout_no_wrap(txt, chip_font.clone(), TEXT_SECONDARY)
@@ -2804,6 +2848,7 @@ impl ConfigApp {
                                                         let short_lbl = chip_label(&s.config.general, slot);
                                                         let is_active = s.running && active_slot == Some(slot);
                                                         let is_start = s.config.general.start_account == Some(slot);
+                                                        let is_last_active = !s.running && s.last_active_account == Some(slot) && !is_start;
                                                         let (fill, stroke, text_col, prefix) = if is_active {
                                                             (
                                                                 egui::Color32::from_rgba_unmultiplied(46, 204, 113, 40),
@@ -2817,6 +2862,13 @@ impl ConfigApp {
                                                                 Stroke::new(1.0_f32, egui::Color32::from_rgb(88, 166, 255)),
                                                                 egui::Color32::from_rgb(160, 208, 255),
                                                                 "",
+                                                            )
+                                                        } else if is_last_active {
+                                                            (
+                                                                egui::Color32::from_rgba_unmultiplied(251, 191, 36, 30),
+                                                                Stroke::new(1.0_f32, WARNING),
+                                                                egui::Color32::from_rgb(253, 224, 130),
+                                                                "■ ",
                                                             )
                                                         } else {
                                                             (
@@ -2836,6 +2888,16 @@ impl ConfigApp {
                                                             .min_size(egui::vec2(0.0, 20.0));
                                                         let tip = if s.running {
                                                             full_lbl
+                                                        } else if is_last_active {
+                                                            xbemod_common::tr_fmt(
+                                                                "dashboard.chip_last_active_hint",
+                                                                &[("label", &full_lbl)],
+                                                            )
+                                                        } else if is_start && s.last_active_account == Some(slot) {
+                                                            xbemod_common::tr_fmt(
+                                                                "dashboard.chip_start_last_active_hint",
+                                                                &[("label", &full_lbl)],
+                                                            )
                                                         } else {
                                                             xbemod_common::tr_fmt(
                                                                 "dashboard.chip_click_hint",
@@ -9152,6 +9214,7 @@ impl ConfigApp {
                                     }
                                 }
                             }
+                            self.sync_start_account_from_last_active();
                             self.running = false;
                             self.stopping = false;
                             self.paused = false;
@@ -9205,6 +9268,7 @@ impl ConfigApp {
                             }
                         }
                     }
+                    self.sync_start_account_from_last_active();
                     self.bot_control = None;
                     self.preview_seq = 0;
                     self.emu.status = xbemod_common::tr("status.bg_ended").to_string();
