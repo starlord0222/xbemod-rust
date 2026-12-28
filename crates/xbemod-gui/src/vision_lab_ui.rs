@@ -3,8 +3,8 @@
 use egui::RichText;
 use xbemod_core::vision_lab::{
     filter_templates_by_alias, list_ocr_fonts, list_roi_presets, list_template_pngs,
-    LabColorMode, LabColorRequest, LabOcrRequest, LabTemplateBatchRequest, LabTemplateRequest,
-    RoiPreset, ALL_FONTS_LABEL, TEMPLATE_ALIASES,
+    LabColorMode, LabColorRequest, LabDynamicRoi, LabOcrRequest, LabTemplateBatchRequest,
+    LabTemplateRequest, RoiPreset, ALL_FONTS_LABEL, TEMPLATE_ALIASES,
 };
 
 use crate::theme::{BG_CARD, BORDER_SUBTLE, TEXT_MUTED, TEXT_SECONDARY};
@@ -53,6 +53,7 @@ pub struct VisionLabState {
 
     // Template Probe
     pub tmpl_full_screen: bool,
+    pub tmpl_dynamic_roi: Option<LabDynamicRoi>,
     pub tmpl_x: i32,
     pub tmpl_y: i32,
     pub tmpl_w: i32,
@@ -107,6 +108,7 @@ impl Default for VisionLabState {
             ocr_invert: false,
             cached_fonts: None,
             tmpl_full_screen: true,
+            tmpl_dynamic_roi: None,
             tmpl_x: 0,
             tmpl_y: 0,
             tmpl_w: 1080,
@@ -465,10 +467,16 @@ impl VisionLabState {
         // Row 4: Options
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            ui.checkbox(
-                &mut self.tmpl_full_screen,
-                xbemod_common::tr("vision_lab.full_screen"),
-            );
+            if ui
+                .checkbox(
+                    &mut self.tmpl_full_screen,
+                    xbemod_common::tr("vision_lab.full_screen"),
+                )
+                .changed()
+                && self.tmpl_full_screen
+            {
+                self.tmpl_dynamic_roi = None;
+            }
             ui.label(xbemod_common::tr("vision_lab.min_conf"));
             ui.add(
                 egui::DragValue::new(&mut self.tmpl_min_conf)
@@ -484,19 +492,64 @@ impl VisionLabState {
         });
 
         let presets = self.ensure_roi_presets();
-        if let Some(is_full) = Self::draw_roi_preset_picker(
-            ui,
-            "lab_roi_tmpl",
-            &presets,
-            &mut self.roi_preset_label,
-            &mut self.tmpl_x,
-            &mut self.tmpl_y,
-            &mut self.tmpl_w,
-            &mut self.tmpl_h,
-        ) {
-            self.tmpl_full_screen = is_full;
-        }
-        if !self.tmpl_full_screen {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(xbemod_common::tr("vision_lab.roi_preset"));
+            let shown = if let Some(kind) = self.tmpl_dynamic_roi {
+                format!("{} (dynamic)", kind.key())
+            } else if self.roi_preset_label.is_empty() {
+                xbemod_common::tr("vision_lab.pick_roi").to_string()
+            } else {
+                self.roi_preset_label.clone()
+            };
+            ui.push_id("lab_roi_tmpl", |ui| {
+                egui::ComboBox::from_label("")
+                    .selected_text(shown)
+                    .width(290.0)
+                    .show_ui(ui, |ui| {
+                        for kind in [LabDynamicRoi::DonateTroops, LabDynamicRoi::DonateSpells] {
+                            let lbl = format!("{} (dynamic: anchor)", kind.key());
+                            if ui
+                                .selectable_label(self.tmpl_dynamic_roi == Some(kind), lbl)
+                                .clicked()
+                            {
+                                self.tmpl_dynamic_roi = Some(kind);
+                                self.roi_preset_label = kind.key().to_string();
+                                self.tmpl_full_screen = false;
+                            }
+                        }
+                        ui.separator();
+                        for p in &presets {
+                            let lbl = format!("{} ({},{},{}x{})", p.label, p.x, p.y, p.w, p.h);
+                            if ui
+                                .selectable_label(
+                                    self.tmpl_dynamic_roi.is_none() && self.roi_preset_label == p.label,
+                                    lbl,
+                                )
+                                .clicked()
+                            {
+                                self.tmpl_dynamic_roi = None;
+                                self.roi_preset_label = p.label.to_string();
+                                self.tmpl_x = p.x;
+                                self.tmpl_y = p.y;
+                                self.tmpl_w = p.w;
+                                self.tmpl_h = p.h;
+                                self.tmpl_full_screen = p.label == "full_screen";
+                            }
+                        }
+                    });
+            });
+        });
+
+        if let Some(kind) = self.tmpl_dynamic_roi {
+            ui.label(
+                RichText::new(format!(
+                    "Dynamic ROI: scans donate_window_anchor.png -> {}",
+                    kind.key()
+                ))
+                .size(11.0)
+                .color(TEXT_SECONDARY),
+            );
+        } else if !self.tmpl_full_screen {
             Self::draw_roi_row(
                 ui,
                 &mut self.tmpl_x,
@@ -523,6 +576,7 @@ impl VisionLabState {
                 *action = Some(LabAction::TemplateProbe(LabTemplateRequest {
                     template_rel: self.tmpl_selected.clone(),
                     use_full_screen: self.tmpl_full_screen,
+                    dynamic_roi: self.tmpl_dynamic_roi,
                     x: self.tmpl_x,
                     y: self.tmpl_y,
                     w: self.tmpl_w,
@@ -548,6 +602,7 @@ impl VisionLabState {
                     group_key: self.tmpl_group.clone(),
                     filter: self.tmpl_filter.clone(),
                     use_full_screen: self.tmpl_full_screen,
+                    dynamic_roi: self.tmpl_dynamic_roi,
                     x: self.tmpl_x,
                     y: self.tmpl_y,
                     w: self.tmpl_w,

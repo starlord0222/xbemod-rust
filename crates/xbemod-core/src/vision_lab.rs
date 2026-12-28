@@ -20,6 +20,7 @@ const COLOR_YELLOW: (u8, u8, u8, u8) = (255, 220, 40, 255);
 const COLOR_GREEN: (u8, u8, u8, u8) = (40, 240, 90, 255);
 const COLOR_CYAN: (u8, u8, u8, u8) = (40, 230, 255, 255);
 const COLOR_RED: (u8, u8, u8, u8) = (255, 70, 70, 255);
+const COLOR_MAGENTA: (u8, u8, u8, u8) = (255, 60, 220, 255);
 
 #[derive(Debug, Clone)]
 pub struct LabOcrRequest {
@@ -229,6 +230,7 @@ pub struct LabTemplateBatchRequest {
     pub group_key: String,
     pub filter: String,
     pub use_full_screen: bool,
+    pub dynamic_roi: Option<LabDynamicRoi>,
     pub x: i32,
     pub y: i32,
     pub w: i32,
@@ -237,10 +239,27 @@ pub struct LabTemplateBatchRequest {
     pub find_all: bool,
     pub multi_scale: bool,
 }
+/// Dynamic ROI computed at capture time relative to a detected anchor template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LabDynamicRoi {
+    DonateTroops,
+    DonateSpells,
+}
+
+impl LabDynamicRoi {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::DonateTroops => "donate_donate_troops",
+            Self::DonateSpells => "donate_donate_spells",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct LabTemplateRequest {
     pub template_rel: String,
     pub use_full_screen: bool,
+    pub dynamic_roi: Option<LabDynamicRoi>,
     pub x: i32,
     pub y: i32,
     pub w: i32,
@@ -532,6 +551,95 @@ pub async fn lab_ocr_probe(bot: &mut crate::Bot, req: LabOcrRequest) -> Result<S
     Ok(summary)
 }
 
+fn resolve_dynamic_roi(
+    bot: &crate::Bot,
+    screen: &Image,
+    overlay: &mut Image,
+    kind: LabDynamicRoi,
+) -> Result<(u32, u32, u32, u32, String)> {
+    let donate_roi = crate::donate::roi::DonateRoiConfig::default();
+    let (ax0, ay0, ax1, ay1) = donate_roi.donate_window_anchor_rect;
+    crate::helpers::pixels::draw_rect(
+        overlay,
+        ax0,
+        ay0,
+        (ax1 - ax0).max(0) as u32,
+        (ay1 - ay0).max(0) as u32,
+        COLOR_CYAN,
+        1,
+    );
+
+    let anchor_path = Path::new("assets/templates/donate/buttons/donate_window_anchor.png");
+    let anchor_tmpl = Template::load(anchor_path)?.with_scales(vec![1.0]);
+    let anchor_conf = bot.config.advanced.template_confidence;
+    let matcher = TemplateMatcher {
+        min_confidence: anchor_conf,
+        scales: vec![1.0],
+        ..Default::default()
+    };
+
+    let Some(anchor_hit) = matcher.find_best_region(screen, &anchor_tmpl, donate_roi.donate_window_anchor_rect) else {
+        let probe = TemplateMatcher {
+            min_confidence: 0.0,
+            scales: vec![1.0],
+            ..Default::default()
+        };
+        let near = match probe.find_best_region(screen, &anchor_tmpl, donate_roi.donate_window_anchor_rect) {
+            Some(b) => {
+                crate::helpers::pixels::draw_rect(overlay, b.x, b.y, b.w, b.h, COLOR_RED, 2);
+                format!("best={:.3}@({},{})", b.confidence, b.x, b.y)
+            }
+            None => "best=NONE".to_string(),
+        };
+        let _ = overlay.save(debug_dir().join("lab_template_overlay.png"));
+        anyhow::bail!(
+            "{}: donate_window_anchor.png not found in {:?} (min_conf={:.2}, {}) | overlay: Logs/{}/lab_template_overlay.png",
+            kind.key(),
+            donate_roi.donate_window_anchor_rect,
+            anchor_conf,
+            near,
+            LAB_DEBUG_SUBDIR
+        );
+    };
+
+    crate::helpers::pixels::draw_rect(
+        overlay,
+        anchor_hit.x,
+        anchor_hit.y,
+        anchor_hit.w,
+        anchor_hit.h,
+        COLOR_MAGENTA,
+        2,
+    );
+
+    let offset = match kind {
+        LabDynamicRoi::DonateTroops => bot.screen_cfg.donate_troop_offset_rect,
+        LabDynamicRoi::DonateSpells => bot.screen_cfg.donate_spell_offset_rect,
+    };
+    let (sw, sh) = (screen.width() as i32, screen.height() as i32);
+    let Some((rx, ry, rw, rh)) =
+        crate::donate::resolve_relative_rect((anchor_hit.x, anchor_hit.y), offset, sw, sh)
+    else {
+        let _ = overlay.save(debug_dir().join("lab_template_overlay.png"));
+        anyhow::bail!(
+            "{}: resolved ROI is empty/uncalibrated for anchor=({},{}) offset={:?}",
+            kind.key(),
+            anchor_hit.x,
+            anchor_hit.y,
+            offset
+        );
+    };
+
+    let note = format!(
+        "dyn={} anchor=({},{}) a_conf={:.3}",
+        kind.key(),
+        anchor_hit.x,
+        anchor_hit.y,
+        anchor_hit.confidence
+    );
+    Ok((rx.max(0) as u32, ry.max(0) as u32, rw, rh, note))
+}
+
 /// 2. Template Probe: match a template PNG inside ROI or full screen.
 pub async fn lab_template_probe(bot: &mut crate::Bot, req: LabTemplateRequest) -> Result<String> {
     let rel = req.template_rel.trim().replace('\\', "/");
@@ -554,10 +662,15 @@ pub async fn lab_template_probe(bot: &mut crate::Bot, req: LabTemplateRequest) -
         .with_scales(scales.clone());
 
     let screen = grab_screen(bot).await?;
-    let (rx, ry, rw, rh) = if req.use_full_screen {
-        (0, 0, screen.width(), screen.height())
+    let mut overlay = screen.clone();
+    let (rx, ry, rw, rh, dyn_note) = if let Some(kind) = req.dynamic_roi {
+        let (dx, dy, dw, dh, note) = resolve_dynamic_roi(bot, &screen, &mut overlay, kind)?;
+        (dx, dy, dw, dh, format!(" | {}", note))
+    } else if req.use_full_screen {
+        (0, 0, screen.width(), screen.height(), String::new())
     } else {
-        clamp_roi(screen.width(), screen.height(), req.x, req.y, req.w, req.h)?
+        let (cx, cy, cw, ch) = clamp_roi(screen.width(), screen.height(), req.x, req.y, req.w, req.h)?;
+        (cx, cy, cw, ch, String::new())
     };
     let region_bounds = (rx as i32, ry as i32, (rx + rw) as i32, (ry + rh) as i32);
 
@@ -611,13 +724,12 @@ pub async fn lab_template_probe(bot: &mut crate::Bot, req: LabTemplateRequest) -
         None
     };
 
-    let mut overlay = screen.clone();
     crate::helpers::pixels::draw_rect(&mut overlay, rx as i32, ry as i32, rw, rh, COLOR_YELLOW, 2);
 
     let mode_lbl = if req.find_all { "all" } else { "best" };
     let mut lines = Vec::new();
     lines.push(format!(
-        "Template {} ({}x{}) mode={} ms={} min_conf={:.3} roi=({},{},{}x{}) | hits={}",
+        "Template {} ({}x{}) mode={} ms={} min_conf={:.3} roi=({},{},{}x{}){} | hits={}",
         rel,
         tmpl.image.width(),
         tmpl.image.height(),
@@ -628,6 +740,7 @@ pub async fn lab_template_probe(bot: &mut crate::Bot, req: LabTemplateRequest) -
         ry,
         rw,
         rh,
+        dyn_note,
         matches.len()
     ));
 
@@ -714,10 +827,15 @@ pub async fn lab_template_group_probe(
         vec![1.0]
     };
     let screen = grab_screen(bot).await?;
-    let (rx, ry, rw, rh) = if req.use_full_screen {
-        (0, 0, screen.width(), screen.height())
+    let mut overlay = screen.clone();
+    let (rx, ry, rw, rh, dyn_note) = if let Some(kind) = req.dynamic_roi {
+        let (dx, dy, dw, dh, note) = resolve_dynamic_roi(bot, &screen, &mut overlay, kind)?;
+        (dx, dy, dw, dh, format!(" | {}", note))
+    } else if req.use_full_screen {
+        (0, 0, screen.width(), screen.height(), String::new())
     } else {
-        clamp_roi(screen.width(), screen.height(), req.x, req.y, req.w, req.h)?
+        let (cx, cy, cw, ch) = clamp_roi(screen.width(), screen.height(), req.x, req.y, req.w, req.h)?;
+        (cx, cy, cw, ch, String::new())
     };
     let region_bounds = (rx as i32, ry as i32, (rx + rw) as i32, (ry + rh) as i32);
 
@@ -787,13 +905,12 @@ pub async fn lab_template_group_probe(
 
     hits.sort_by(|a, b| b.1.confidence.total_cmp(&a.1.confidence).then_with(|| a.0.cmp(&b.0)));
 
-    let mut overlay = screen.clone();
     crate::helpers::pixels::draw_rect(&mut overlay, rx as i32, ry as i32, rw, rh, COLOR_YELLOW, 2);
 
     let mode_lbl = if req.find_all { "all" } else { "best" };
     let mut lines = Vec::new();
     lines.push(format!(
-        "Group {} filter={:?} scanned={} err={} mode={} ms={} min_conf={:.3} roi=({},{},{}x{}) | hits={}",
+        "Group {} filter={:?} scanned={} err={} mode={} ms={} min_conf={:.3} roi=({},{},{}x{}){} | hits={}",
         req.group_key,
         req.filter.trim(),
         targets.len(),
@@ -805,6 +922,7 @@ pub async fn lab_template_group_probe(
         ry,
         rw,
         rh,
+        dyn_note,
         hits.len()
     ));
 
