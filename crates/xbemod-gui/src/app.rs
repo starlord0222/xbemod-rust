@@ -3861,6 +3861,15 @@ impl ConfigApp {
                         &mut s.config.village.free_magic_items,
                         xbemod_common::tr("village.free_magic_items"),
                     );
+                    if s.config.village.free_magic_items {
+                        ui.indent("free_magic_sell_indent", |ui| {
+                            widgets::toggle_switch(
+                                ui,
+                                &mut s.config.village.free_magic_sell_when_full,
+                                xbemod_common::tr("village.free_magic_sell_when_full"),
+                            );
+                        });
+                    }
                     ui.add_space(4.0);
                     widgets::toggle_switch(
                         ui,

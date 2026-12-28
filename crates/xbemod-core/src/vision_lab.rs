@@ -120,6 +120,8 @@ pub fn list_roi_presets() -> Vec<RoiPreset> {
         preset_u("village.obstacles_remove_btn", crate::village::obstacles::REMOVE_BTN_ROI_XYWH),
         preset_xywh_i("village.free_magic_box", crate::village::free_magic_items::FREE_MAGIC_BOX_ROI),
         preset_xywh_i("village.free_magic_confirm", crate::village::free_magic_items::CONFIRM_SCAN_ROI),
+        preset_xywh_i("village.free_magic_sell", crate::village::free_magic_items::SELL_BTN_ROI),
+        preset_xywh_i("village.free_magic_sell_okay", crate::village::free_magic_items::SELL_OKAY_ROI),
         preset_xywh_i("village.cc_gold_scan", crate::village::clan_capital::CC_GOLD_SCAN_ROI_XYWH),
         preset_u("village.forge_ocr", crate::village::clan_capital::FORGE_OCR_ROI_XYWH),
         preset_u("village.super_troop_barrel", crate::village::super_troop::SUPER_TROOP_BARREL_ROI_XYWH),

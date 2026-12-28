@@ -40,11 +40,37 @@ pub const BOX_CLICK_W: u32 = 60;
 pub const BOX_CLICK_H: u32 = 55;
 pub const POPUP_OPEN_DELAY: Duration = Duration::from_secs(1);
 
-// Relative to `(bx, by)` — stored as `(dx, dy, w, h)`
-pub const USE_BTN_REL_ROI: (i32, i32, i32, i32) = (-330, -188, 380, 50);
+// Relative to `(bx, by)` — stored as `(dx, dy, w, h)` covering all 4 tray cards.
+pub const USE_BTN_REL_ROI: (i32, i32, i32, i32) = (-440, -188, 500, 55);
 pub const USE_BTN_TEMPLATE_PATH: &str = "assets/templates/collect/use_free_magic.png";
 pub const USE_BTN_MIN_CONF: f32 = 0.80;
 pub const USE_BTN_DIAG_CONF: f32 = 0.50;
+
+// `Full!` ribbon template inside the same tray scan rect.
+pub const FULL_BTN_TEMPLATE_PATH: &str = "assets/templates/collect/full_free_magic.png";
+pub const FULL_BTN_MIN_CONF: f32 = 0.80;
+pub const FULL_BTN_DIAG_CONF: f32 = 0.50;
+
+// Relative to matched `full_free_magic.png` top-left (card body below the `Full!` ribbon).
+pub const FULL_ITEM_CLICK_OFFSET_X: i32 = 0;
+pub const FULL_ITEM_CLICK_OFFSET_Y: i32 = 20;
+pub const FULL_ITEM_CLICK_W: u32 = 70;
+pub const FULL_ITEM_CLICK_H: u32 = 55;
+pub const FULL_OPEN_DELAY: Duration = Duration::from_secs(1);
+
+// Item detail modal red `Sell` button (`#F61E22`, probed 8664/10000 = 86.64% at tol=15).
+pub const SELL_BTN_ROI: (i32, i32, i32, i32) = (240, 560, 200, 50);
+pub const SELL_BTN_RGB: [u8; 3] = [0xF6, 0x1E, 0x22];
+pub const SELL_BTN_TOL: u8 = 20;
+pub const SELL_BTN_MIN_RATIO: f32 = 0.60;
+pub const SELL_CONFIRM_OPEN_DELAY: Duration = Duration::from_secs(1);
+
+// `Sell Magic Item` confirm popup green `Okay` button (`#6DBC20`, probed 4498/4500 = 99.96% at tol=15).
+pub const SELL_OKAY_ROI: (i32, i32, i32, i32) = (570, 500, 180, 25);
+pub const SELL_OKAY_RGB: [u8; 3] = [0x6D, 0xBC, 0x20];
+pub const SELL_OKAY_TOL: u8 = 20;
+pub const SELL_OKAY_MIN_RATIO: f32 = 0.60;
+const SOLD_NOTIFY_COOLDOWN: Duration = Duration::from_secs(60);
 
 // Relative to matched `use_free_magic.png` top-left `(u.x, u.y)` (centered inside card icon body, clear of left/right card gaps & top/bottom edges)
 pub const USE_ITEM_CLICK_OFFSET_X: i32 = 0;
@@ -152,6 +178,15 @@ impl UseButtonHit {
             self.y + USE_ITEM_CLICK_OFFSET_Y,
             USE_ITEM_CLICK_W,
             USE_ITEM_CLICK_H,
+        )
+    }
+
+    pub fn full_item_click_rect(&self) -> (i32, i32, u32, u32) {
+        (
+            self.x + FULL_ITEM_CLICK_OFFSET_X,
+            self.y + FULL_ITEM_CLICK_OFFSET_Y,
+            FULL_ITEM_CLICK_W,
+            FULL_ITEM_CLICK_H,
         )
     }
 }
@@ -266,6 +301,85 @@ pub fn find_all_use_buttons(
     (hits, diag_best)
 }
 
+/// Compute fraction of pixels in `rect` (`xywh`) within Euclidean RGB distance `tol` of `rgb`.
+pub fn color_ratio_in_rect(
+    img: &Image,
+    rect: (i32, i32, i32, i32),
+    rgb: [u8; 3],
+    tol: u8,
+) -> (usize, usize, f32) {
+    let (rx, ry, rw, rh) = rect;
+    let x0 = rx.max(0) as u32;
+    let y0 = ry.max(0) as u32;
+    let x1 = rx.saturating_add(rw).min(img.width() as i32).max(0) as u32;
+    let y1 = ry.saturating_add(rh).min(img.height() as i32).max(0) as u32;
+    if x1 <= x0 || y1 <= y0 {
+        return (0, 0, 0.0);
+    }
+    let tol_sq = (tol as i32) * (tol as i32);
+    let mut matched = 0usize;
+    let mut total = 0usize;
+    for yy in y0..y1 {
+        for xx in x0..x1 {
+            let p = img.get_pixel(xx, yy);
+            let dr = p[0] as i32 - rgb[0] as i32;
+            let dg = p[1] as i32 - rgb[1] as i32;
+            let db = p[2] as i32 - rgb[2] as i32;
+            if dr * dr + dg * dg + db * db <= tol_sq {
+                matched += 1;
+            }
+            total += 1;
+        }
+    }
+    let ratio = if total > 0 { matched as f32 / total as f32 } else { 0.0 };
+    (matched, total, ratio)
+}
+
+/// Scan ALL `full_free_magic.png` badges inside `scan_rect` (`xywh`) using 2D NMS, sorted by `x` DESC.
+pub fn find_all_full_buttons(
+    screen: &Image,
+    scan_rect: (i32, i32, i32, i32),
+    tmpl: &Template,
+) -> (Vec<UseButtonHit>, Option<UseButtonHit>) {
+    let Some(cache) = TemplateMatcher::prepare_region_cache(screen, rect_xywh_to_xyxy(scan_rect)) else {
+        return (Vec::new(), None);
+    };
+    let matcher = TemplateMatcher {
+        min_confidence: FULL_BTN_MIN_CONF,
+        ..Default::default()
+    };
+    let mut hits: Vec<UseButtonHit> = matcher
+        .find_all_region_cached_nms(&cache, tmpl)
+        .into_iter()
+        .map(|m| UseButtonHit {
+            x: m.x,
+            y: m.y,
+            w: tmpl.image.width(),
+            h: tmpl.image.height(),
+            confidence: m.confidence,
+        })
+        .collect();
+    hits.sort_by(|a, b| b.x.cmp(&a.x));
+
+    let diag_best = if hits.is_empty() {
+        let diag = TemplateMatcher {
+            min_confidence: FULL_BTN_DIAG_CONF,
+            ..Default::default()
+        };
+        diag.find_best_region_cached(&cache, tmpl).map(|m| UseButtonHit {
+            x: m.x,
+            y: m.y,
+            w: tmpl.image.width(),
+            h: tmpl.image.height(),
+            confidence: m.confidence,
+        })
+    } else {
+        None
+    };
+
+    (hits, diag_best)
+}
+
 /// Scan `use_free_magic_confirm.png` inside `CONFIRM_SCAN_ROI` (`(635, 545, 200, 70)` xywh).
 pub fn find_use_confirm_button(screen: &Image, tmpl: &Template) -> Option<ConfirmButtonHit> {
     let cache = TemplateMatcher::prepare_region_cache(screen, rect_xywh_to_xyxy(CONFIRM_SCAN_ROI))?;
@@ -335,7 +449,9 @@ fn save_free_magic_popup_overlay(
     screen: &Image,
     scan_rect: (i32, i32, i32, i32),
     hits: &[UseButtonHit],
+    full_hits: &[UseButtonHit],
     diag: Option<&UseButtonHit>,
+    full_diag: Option<&UseButtonHit>,
 ) -> bool {
     let dir = xbemod_common::logs_path("village_crops");
     if std::fs::create_dir_all(&dir).is_err() {
@@ -346,7 +462,6 @@ fn save_free_magic_popup_overlay(
     draw_rect(&mut ov, rx, ry, rw.max(0) as u32, rh.max(0) as u32, (0, 220, 255, 255), 2);
     for (idx, h) in hits.iter().enumerate() {
         draw_rect(&mut ov, h.x, h.y, h.w, h.h, (0, 255, 120, 255), 2);
-        // Item click rect `(x, y + 18, 75, 52)` (yellow for rightmost target #1, purple for others)
         let (ix, iy, iw, ih) = h.item_click_rect();
         let col = if idx == 0 {
             (255, 230, 0, 255)
@@ -355,10 +470,44 @@ fn save_free_magic_popup_overlay(
         };
         draw_rect(&mut ov, ix, iy, iw, ih, col, 2);
     }
+    for (idx, f) in full_hits.iter().enumerate() {
+        draw_rect(&mut ov, f.x, f.y, f.w, f.h, (255, 60, 60, 255), 2);
+        let (ix, iy, iw, ih) = f.full_item_click_rect();
+        let col = if idx == 0 {
+            (255, 120, 0, 255)
+        } else {
+            (200, 60, 120, 255)
+        };
+        draw_rect(&mut ov, ix, iy, iw, ih, col, 2);
+    }
     if let Some(d) = diag {
         draw_rect(&mut ov, d.x, d.y, d.w, d.h, (255, 140, 0, 255), 2);
     }
+    if let Some(fd) = full_diag {
+        draw_rect(&mut ov, fd.x, fd.y, fd.w, fd.h, (255, 80, 180, 255), 2);
+    }
     ov.save(dir.join("free_magic_popup_overlay.png")).is_ok()
+}
+
+fn save_color_box_overlay(
+    screen: &Image,
+    rect: (i32, i32, i32, i32),
+    matched: bool,
+    filename: &str,
+) -> bool {
+    let dir = xbemod_common::logs_path("village_crops");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return false;
+    }
+    let mut ov = screen.clone();
+    let (rx, ry, rw, rh) = rect;
+    let color = if matched {
+        (0, 255, 120, 255)
+    } else {
+        (255, 140, 0, 255)
+    };
+    draw_rect(&mut ov, rx, ry, rw.max(0) as u32, rh.max(0) as u32, color, 2);
+    ov.save(dir.join(filename)).is_ok()
 }
 
 fn save_free_magic_confirm_overlay(screen: &Image, hit: Option<&ConfirmButtonHit>) -> bool {
@@ -506,52 +655,269 @@ async fn run_free_magic_once(
     let use_rect = h.use_btn_scan_rect();
     let use_tmpl = Template::load(Path::new(USE_BTN_TEMPLATE_PATH))
         .with_context(|| format!("Gagal load template {}", USE_BTN_TEMPLATE_PATH))?;
+    let full_tmpl = match Template::load(Path::new(FULL_BTN_TEMPLATE_PATH)) {
+        Ok(t) => Some(t),
+        Err(e) => {
+            tracing::warn!(
+                "free_magic_box: failed to load {} ({}), Full! detection disabled",
+                FULL_BTN_TEMPLATE_PATH, e
+            );
+            None
+        }
+    };
 
     // Check if the popup tray is already open (common on iteration 2+ right after confirming an item);
     // tapping the box again while open would close the tray and produce `popup 0 HIT`.
     let (pre_hits, _) = find_all_use_buttons(&img, use_rect, &use_tmpl);
-    let (_popup_img, use_hits, diag_best) = if !pre_hits.is_empty() {
-        tracing::info!(
-            "free_magic_box: tray already open ({} HIT, x desc) | badge=({}, {}) {} OK -> skip tap box",
-            pre_hits.len(),
-            badge_x,
-            badge_y,
-            badge_hex
-        );
-        let _ = save_free_magic_popup_overlay(&img, use_rect, &pre_hits, None);
-        (img, pre_hits, None)
-    } else {
-        // Badge merah valid -> klik box untuk buka popup
-        let (bx_click, by_click, bw_click, bh_click) = h.click_rect();
-        tracing::info!(
-            "free_magic_box: {} | badge=({}, {}) {} OK -> tap box rect=({}, {}, {}, {})",
-            h.format_coords(),
-            badge_x,
-            badge_y,
-            badge_hex,
-            bx_click,
-            by_click,
-            bw_click,
-            bh_click
-        );
-        tap_rect_random(&*bot.emulator, (bx_click, by_click, bw_click, bh_click)).await?;
-        sleep_control(POPUP_OPEN_DELAY).await?;
-
-        let pimg = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
-        let (hits, diag) = find_all_use_buttons(&pimg, use_rect, &use_tmpl);
-        let _ = save_free_magic_popup_overlay(&pimg, use_rect, &hits, diag.as_ref());
-        (pimg, hits, diag)
+    let (pre_full_hits, _) = match full_tmpl.as_ref() {
+        Some(ft) => find_all_full_buttons(&img, use_rect, ft),
+        None => (Vec::new(), None),
     };
+    let (popup_img, use_hits, diag_best, full_hits, full_diag) =
+        if !pre_hits.is_empty() || !pre_full_hits.is_empty() {
+            tracing::info!(
+                "free_magic_box: tray already open (use={} full={}) | badge=({}, {}) {} OK -> skip tap box",
+                pre_hits.len(),
+                pre_full_hits.len(),
+                badge_x,
+                badge_y,
+                badge_hex
+            );
+            let _ = save_free_magic_popup_overlay(&img, use_rect, &pre_hits, &pre_full_hits, None, None);
+            (img, pre_hits, None, pre_full_hits, None)
+        } else {
+            // Badge merah valid -> klik box untuk buka popup
+            let (bx_click, by_click, bw_click, bh_click) = h.click_rect();
+            tracing::info!(
+                "free_magic_box: {} | badge=({}, {}) {} OK -> tap box rect=({}, {}, {}, {})",
+                h.format_coords(),
+                badge_x,
+                badge_y,
+                badge_hex,
+                bx_click,
+                by_click,
+                bw_click,
+                bh_click
+            );
+            tap_rect_random(&*bot.emulator, (bx_click, by_click, bw_click, bh_click)).await?;
+            sleep_control(POPUP_OPEN_DELAY).await?;
+
+            let pimg = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+            let (hits, diag) = find_all_use_buttons(&pimg, use_rect, &use_tmpl);
+            let (fhits, fdiag) = match full_tmpl.as_ref() {
+                Some(ft) => find_all_full_buttons(&pimg, use_rect, ft),
+                None => (Vec::new(), None),
+            };
+            let _ = save_free_magic_popup_overlay(&pimg, use_rect, &hits, &fhits, diag.as_ref(), fdiag.as_ref());
+            (pimg, hits, diag, fhits, fdiag)
+        };
 
     let Some(target) = use_hits.first().copied() else {
+        if let Some(full_target) = full_hits.first().copied() {
+            let sell_enabled = bot.config.village.free_magic_sell_when_full;
+            if !sell_enabled {
+                if !dry_run {
+                    let shot = if bot.notifier.is_enabled(NotifyEvent::ManualAction) {
+                        save_temp_image_png(&popup_img)
+                    } else {
+                        None
+                    };
+                    bot.notifier.send(NotifyMessage {
+                        event: NotifyEvent::ManualAction,
+                        severity: NotifySeverity::Warning,
+                        title: "Free Magic Item Full! (Perlu Manual)".to_string(),
+                        description: format!(
+                            "Terdeteksi {} item Free Magic Box bertanda Full! (auto-sell nonaktif). Silakan pakai/jual manual sebelum hangus.",
+                            full_hits.len()
+                        ),
+                        fields: vec![
+                            ("Full Detected".to_string(), full_hits.len().to_string(), true),
+                            ("Auto-Sell".to_string(), "Disabled".to_string(), true),
+                        ],
+                        ping: true,
+                        screenshot_path: shot,
+                        delete_screenshot_after_send: true,
+                        cooldown_key: Some(format!("free_magic_full:{}", bot.notifier.account_key())),
+                        cooldown: MANUAL_NOTIFY_COOLDOWN,
+                    });
+                }
+                click_away(&*bot.emulator).await?;
+                let msg = format!(
+                    "free_magic_box: {} Full! HIT (rightmost pos=({}, {}) conf={:.3}) | auto-sell OFF -> click_away{} | overlay: Logs/village_crops/free_magic_popup_overlay.png",
+                    full_hits.len(),
+                    full_target.x,
+                    full_target.y,
+                    full_target.confidence,
+                    if dry_run { "" } else { " + Discord ManualAction" }
+                );
+                tracing::info!("{}", msg);
+                return Ok((0, msg));
+            }
+
+            // Auto-sell enabled: tap Full! card -> wait 1s -> verify red Sell -> tap -> wait 1s -> verify green Okay -> tap.
+            let (fx, fy, fw, fh) = full_target.full_item_click_rect();
+            tracing::info!(
+                "free_magic_box: {} Full! HIT (x desc), pilih paling kanan pos=({}, {}) conf={:.3} -> tap card rect=({}, {}, {}, {}) + delay 1s",
+                full_hits.len(),
+                full_target.x,
+                full_target.y,
+                full_target.confidence,
+                fx, fy, fw, fh
+            );
+            tap_rect_random(&*bot.emulator, (fx, fy, fw, fh)).await?;
+            sleep_control(FULL_OPEN_DELAY).await?;
+
+            let modal_img = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+            let (sell_m, sell_tot, sell_ratio) = color_ratio_in_rect(&modal_img, SELL_BTN_ROI, SELL_BTN_RGB, SELL_BTN_TOL);
+            let sell_ok = sell_ratio >= SELL_BTN_MIN_RATIO;
+            let _ = save_color_box_overlay(&modal_img, SELL_BTN_ROI, sell_ok, "free_magic_sell_overlay.png");
+            tracing::info!(
+                "free_magic_box: Sell btn probe roi={:?} #F61E22 tol={} matched={}/{} ({:.2}%) -> {}",
+                SELL_BTN_ROI, SELL_BTN_TOL, sell_m, sell_tot, sell_ratio * 100.0, sell_ok
+            );
+
+            if !sell_ok {
+                if !dry_run {
+                    let shot = if bot.notifier.is_enabled(NotifyEvent::ManualAction) {
+                        save_temp_image_png(&modal_img)
+                    } else {
+                        None
+                    };
+                    bot.notifier.send(NotifyMessage {
+                        event: NotifyEvent::ManualAction,
+                        severity: NotifySeverity::Warning,
+                        title: "Free Magic Item Full! (Sell Gagal Terdeteksi)".to_string(),
+                        description: format!(
+                            "Kartu Full! sudah diklik, tetapi tombol Sell merah tidak cocok ({}/{} = {:.2}%). Silakan cek manual.",
+                            sell_m, sell_tot, sell_ratio * 100.0
+                        ),
+                        fields: vec![
+                            ("Full Detected".to_string(), full_hits.len().to_string(), true),
+                            ("Auto-Sell".to_string(), "Enabled".to_string(), true),
+                        ],
+                        ping: true,
+                        screenshot_path: shot,
+                        delete_screenshot_after_send: true,
+                        cooldown_key: Some(format!("free_magic_sell_miss:{}", bot.notifier.account_key())),
+                        cooldown: MANUAL_NOTIFY_COOLDOWN,
+                    });
+                }
+                click_away(&*bot.emulator).await?;
+                sleep_control(DISMISS_DELAY).await?;
+                let msg = format!(
+                    "free_magic_box: Full! Sell btn NOT FOUND ({}/{} = {:.2}%) -> click_away | overlay: Logs/village_crops/free_magic_sell_overlay.png",
+                    sell_m, sell_tot, sell_ratio * 100.0
+                );
+                tracing::info!("{}", msg);
+                return Ok((0, msg));
+            }
+
+            if dry_run {
+                click_away(&*bot.emulator).await?;
+                sleep_control(DISMISS_DELAY).await?;
+                let msg = format!(
+                    "free_magic_box [DRY-RUN]: Full! Sell btn MATCH ({}/{} = {:.2}%) -> SKIP tap Sell, click_away | overlay: Logs/village_crops/free_magic_sell_overlay.png",
+                    sell_m, sell_tot, sell_ratio * 100.0
+                );
+                tracing::info!("{}", msg);
+                return Ok((0, msg));
+            }
+
+            let (sx, sy, sw, sh) = (SELL_BTN_ROI.0, SELL_BTN_ROI.1, SELL_BTN_ROI.2 as u32, SELL_BTN_ROI.3 as u32);
+            tap_rect_random(&*bot.emulator, (sx, sy, sw, sh)).await?;
+            sleep_control(SELL_CONFIRM_OPEN_DELAY).await?;
+
+            let confirm_sell_img = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+            let (ok_m, ok_tot, ok_ratio) = color_ratio_in_rect(&confirm_sell_img, SELL_OKAY_ROI, SELL_OKAY_RGB, SELL_OKAY_TOL);
+            let okay_ok = ok_ratio >= SELL_OKAY_MIN_RATIO;
+            let _ = save_color_box_overlay(&confirm_sell_img, SELL_OKAY_ROI, okay_ok, "free_magic_sell_confirm_overlay.png");
+            tracing::info!(
+                "free_magic_box: Sell Okay probe roi={:?} #6DBC20 tol={} matched={}/{} ({:.2}%) -> {}",
+                SELL_OKAY_ROI, SELL_OKAY_TOL, ok_m, ok_tot, ok_ratio * 100.0, okay_ok
+            );
+
+            if !okay_ok {
+                let shot = if bot.notifier.is_enabled(NotifyEvent::ManualAction) {
+                    save_temp_image_png(&confirm_sell_img)
+                } else {
+                    None
+                };
+                bot.notifier.send(NotifyMessage {
+                    event: NotifyEvent::ManualAction,
+                    severity: NotifySeverity::Warning,
+                    title: "Free Magic Item Full! (Confirm Okay Tidak Muncul)".to_string(),
+                    description: format!(
+                        "Tombol Sell sudah diklik, tetapi tombol Okay hijau tidak cocok ({}/{} = {:.2}%). Silakan cek manual.",
+                        ok_m, ok_tot, ok_ratio * 100.0
+                    ),
+                    fields: vec![
+                        ("Full Detected".to_string(), full_hits.len().to_string(), true),
+                        ("Auto-Sell".to_string(), "Enabled".to_string(), true),
+                    ],
+                    ping: true,
+                    screenshot_path: shot,
+                    delete_screenshot_after_send: true,
+                    cooldown_key: Some(format!("free_magic_sell_ok_miss:{}", bot.notifier.account_key())),
+                    cooldown: MANUAL_NOTIFY_COOLDOWN,
+                });
+                click_away(&*bot.emulator).await?;
+                sleep_control(DISMISS_DELAY).await?;
+                let msg = format!(
+                    "free_magic_box: Full! Sell Okay NOT FOUND ({}/{} = {:.2}%) -> click_away | overlay: Logs/village_crops/free_magic_sell_confirm_overlay.png",
+                    ok_m, ok_tot, ok_ratio * 100.0
+                );
+                tracing::info!("{}", msg);
+                return Ok((0, msg));
+            }
+
+            let shot = if bot.notifier.is_enabled(NotifyEvent::ManualAction) {
+                save_temp_image_png(&confirm_sell_img)
+            } else {
+                None
+            };
+            let (ox, oy, ow, oh) = (SELL_OKAY_ROI.0, SELL_OKAY_ROI.1, SELL_OKAY_ROI.2 as u32, SELL_OKAY_ROI.3 as u32);
+            tap_rect_random(&*bot.emulator, (ox, oy, ow, oh)).await?;
+            sleep_control(DISMISS_DELAY).await?;
+
+            bot.notifier.send(NotifyMessage {
+                event: NotifyEvent::ManualAction,
+                severity: NotifySeverity::Info,
+                title: "Free Magic Item Full! Dijual Otomatis".to_string(),
+                description: format!(
+                    "Item Free Magic Box bertanda Full! berhasil dijual otomatis (Sell={:.1}%, Okay={:.1}%).",
+                    sell_ratio * 100.0,
+                    ok_ratio * 100.0
+                ),
+                fields: vec![
+                    ("Full Detected".to_string(), full_hits.len().to_string(), true),
+                    ("Auto-Sell".to_string(), "Sold".to_string(), true),
+                ],
+                ping: true,
+                screenshot_path: shot,
+                delete_screenshot_after_send: true,
+                cooldown_key: Some(format!("free_magic_full_sold:{}", bot.notifier.account_key())),
+                cooldown: SOLD_NOTIFY_COOLDOWN,
+            });
+            let msg = format!(
+                "free_magic_box [LIVE]: SOLD Full! item (pos=({}, {}) sell={:.1}% okay={:.1}%) + Discord notify | overlay: Logs/village_crops/free_magic_sell_confirm_overlay.png",
+                full_target.x, full_target.y, sell_ratio * 100.0, ok_ratio * 100.0
+            );
+            tracing::info!("{}", msg);
+            return Ok((1, msg));
+        }
+
         click_away(&*bot.emulator).await?;
         let diag_str = match diag_best {
-            Some(d) => format!("near-miss pos=({}, {}) conf={:.3}", d.x, d.y, d.confidence),
-            None => format!("best < {:.2}", USE_BTN_DIAG_CONF),
+            Some(d) => format!("use near-miss pos=({}, {}) conf={:.3}", d.x, d.y, d.confidence),
+            None => format!("use best < {:.2}", USE_BTN_DIAG_CONF),
+        };
+        let full_diag_str = match full_diag {
+            Some(fd) => format!("full near-miss pos=({}, {}) conf={:.3}", fd.x, fd.y, fd.confidence),
+            None => format!("full best < {:.2}", FULL_BTN_DIAG_CONF),
         };
         let msg = format!(
-            "free_magic_box: popup 0 HIT ({}) -> click_away | overlay: Logs/village_crops/free_magic_popup_overlay.png",
-            diag_str
+            "free_magic_box: popup 0 HIT ({}, {}) -> click_away | overlay: Logs/village_crops/free_magic_popup_overlay.png",
+            diag_str, full_diag_str
         );
         tracing::info!("{}", msg);
         return Ok((0, msg));
@@ -685,7 +1051,7 @@ mod tests {
         };
         assert_eq!(hit.badge_point(), (823, 700));
         assert_eq!(hit.click_rect(), (773, 688, 60, 55));
-        assert_eq!(hit.use_btn_scan_rect(), (458, 520, 380, 50));
+        assert_eq!(hit.use_btn_scan_rect(), (348, 520, 500, 55));
 
         let use_hit = UseButtonHit {
             x: 745,
@@ -793,5 +1159,27 @@ mod tests {
         assert!(hit.matched);
         assert_eq!((hit.x, hit.y), (712, 704));
         assert_eq!(hit.center(), (722, 714));
+    }
+
+    #[test]
+    fn color_ratio_in_rect_matches_sell_and_okay_colors() {
+        let mut screen = Image::new(1080, 760);
+        for yy in 560..610u32 {
+            for xx in 240..440u32 {
+                screen.put_pixel(xx, yy, Rgba([0xF6, 0x1E, 0x22, 255]));
+            }
+        }
+        let (m, t, r) = color_ratio_in_rect(&screen, SELL_BTN_ROI, SELL_BTN_RGB, SELL_BTN_TOL);
+        assert_eq!((m, t), (10000, 10000));
+        assert!(r >= SELL_BTN_MIN_RATIO);
+
+        for yy in 500..525u32 {
+            for xx in 570..750u32 {
+                screen.put_pixel(xx, yy, Rgba([0x6D, 0xBC, 0x20, 255]));
+            }
+        }
+        let (om, ot, oratio) = color_ratio_in_rect(&screen, SELL_OKAY_ROI, SELL_OKAY_RGB, SELL_OKAY_TOL);
+        assert_eq!((om, ot), (4500, 4500));
+        assert!(oratio >= SELL_OKAY_MIN_RATIO);
     }
 }

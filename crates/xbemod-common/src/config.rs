@@ -796,6 +796,9 @@ pub struct VillageTasksConfig {
     /// Auto-use expiring 24h Free Magic Items (and alert Discord if manual action required).
     #[serde(default)]
     pub free_magic_items: bool,
+    /// When a Free Magic Item is marked `Full!`, auto-sell it for Gems (Discord is still notified either way).
+    #[serde(default)]
+    pub free_magic_sell_when_full: bool,
     /// Minimum interval between resource collection passes (seconds).
     pub collect_interval_secs: u64,
     /// Minimum interval between auto-upgrade checks when no attack ran (seconds).
@@ -946,6 +949,7 @@ impl Default for VillageTasksConfig {
             boost_super_troop_use_potion: false,
             boost_super_troop_priority: None,
             free_magic_items: false,
+            free_magic_sell_when_full: false,
             collect_interval_secs: 600,
             upgrade_interval_secs: 300,
             cycle_interval_secs: 30,

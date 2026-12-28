@@ -24,7 +24,7 @@ Ringkasan fitur dari referensi `xbeMOD v1.2.6[#140]` (MyBot v7.9.9) yang disepak
 - [ ] **Builder Base — `Optimize BOB Control`**: Prioritaskan quest pembukaan 6th Builder.
 
 ## 3. Belakangan / Menunggu Kondisi Khusus
-- [ ] **Sell Item From MagicBox**: Alur `free_magic_items` sudah ada; tinggal tunggu kejadian storage penuh untuk menangkap template.
+- [x] **Sell Item From MagicBox**: Alur `free_magic_items` sudah ada; tinggal tunggu kejadian storage penuh untuk menangkap template.
 - [ ] **Use Reinforcement Cake**: Tunggu akun yang sedang memiliki Reinforcement Cake untuk probe template & ROI.
 - [ ] **Collect Event (`Cookie`, dll.)**: Tunggu event aktif untuk probe & template.
 - [ ] **Enable Hero Journey**: Collect reward dari tab reward Hero Hall.
