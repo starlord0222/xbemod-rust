@@ -11,10 +11,10 @@ use std::time::Duration;
 use xbemod_vision::{Image, Match, Template, TemplateMatcher};
 
 pub const CAPITAL_PILLAR_TEMPLATE: &str = "assets/templates/capital/pillar_837_516.png";
-pub const CAPITAL_PEAK_PILLAR_TEMPLATE: &str = "assets/templates/capital/capitalpeak_pillar_890_532.png";
-pub const CAPITAL_PEAK_DEFAULT_PILLAR_REF: (i32, i32) = (890, 532);
-/// Reference diamond `(left, right, top, bottom)` when Capital Peak pillar is at `(890, 532)`.
-pub const CAPITAL_PEAK_REF_DIAMOND: (i32, i32, i32, i32) = (95, 1006, -11, 674);
+pub const CAPITAL_PEAK_PILLAR_TEMPLATE: &str = "assets/templates/capital/capitalpeak_pillar_885_507.png";
+pub const CAPITAL_PEAK_DEFAULT_PILLAR_REF: (i32, i32) = (885, 507);
+/// Reference diamond `(left, right, top, bottom)` when Capital Peak pillar is at `(885, 507)`.
+pub const CAPITAL_PEAK_REF_DIAMOND: (i32, i32, i32, i32) = (98, 1013, -42, 640);
 pub const CAPITAL_STONE_TEMPLATE: &str = "assets/templates/capital/stone_649_97.png";
 
 pub const CAPITAL_REF_DISTANCE: f32 = 448.17;
@@ -270,10 +270,10 @@ mod tests {
         let dist = (((693 - 649) as f32).powi(2) + ((543 - 97) as f32).powi(2)).sqrt();
         assert!((dist - CAPITAL_REF_DISTANCE).abs() < 0.05);
 
-        assert_eq!(parse_ref_coords_from_filename(CAPITAL_PEAK_PILLAR_TEMPLATE), Some((890, 532)));
-        let cp_ref = compute_capital_diamond_with_ref((890, 532), (890, 532), CAPITAL_PEAK_REF_DIAMOND, 1.0);
+        assert_eq!(parse_ref_coords_from_filename(CAPITAL_PEAK_PILLAR_TEMPLATE), Some((885, 507)));
+        let cp_ref = compute_capital_diamond_with_ref((885, 507), (885, 507), CAPITAL_PEAK_REF_DIAMOND, 1.0);
         assert_eq!(cp_ref, CAPITAL_PEAK_REF_DIAMOND);
-        let cp_shift = compute_capital_diamond_with_ref((840, 522), (890, 532), CAPITAL_PEAK_REF_DIAMOND, 1.0);
-        assert_eq!(cp_shift, (45, 956, -21, 664));
+        let cp_shift = compute_capital_diamond_with_ref((835, 497), (885, 507), CAPITAL_PEAK_REF_DIAMOND, 1.0);
+        assert_eq!(cp_shift, (48, 963, -52, 630));
     }
 }

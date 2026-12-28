@@ -88,6 +88,10 @@ pub fn check_hard_ignore_upgrade(name: &str, config: &AutoUpgradeConfig) -> bool
     }
     let cand_norm_raw = normalize_name(norm);
     let cand_norm = strip_ocr_trailing_x(&cand_norm_raw);
+    let cand_il = cand_norm.replace('l', "i");
+    if cand_il.contains("craftingstation") {
+        return true;
+    }
     if (cand_norm.contains("townhall") || cand_norm == "town")
         && config.stay_at_th_level > 0
         && config.town_hall_level >= config.stay_at_th_level
@@ -777,6 +781,9 @@ mod tests {
         assert!(check_hard_ignore_upgrade("Wall", &cfg));
         assert!(check_hard_ignore_upgrade("TownHall", &cfg));
         assert!(check_hard_ignore_upgrade("BarbarianKing", &cfg));
+        assert!(check_hard_ignore_upgrade("CraftingStation", &cfg));
+        assert!(check_hard_ignore_upgrade("Crafting Station", &cfg));
+        assert!(check_ignore_upgrade("CraftingStation", &cfg));
 
         // Regular ignored buildings are bypassed only by hard-ignore check
         assert!(check_ignore_upgrade("GoldMine", &cfg));
