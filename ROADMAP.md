@@ -3,7 +3,7 @@
 Ringkasan fitur dari referensi `xbeMOD v1.2.6[#140]` (MyBot v7.9.9) yang disepakati untuk dikerjakan secara bertahap di `xbemod-rust` (`v0.5.3+`).
 
 ## 1. Quick Wins (Siap Dikerjakan)
-- [ ] **Trader Raid Medals — Item Tambahan**: Tambah `Builder Gold`, `Builder Elixir`, dan `Clock Tower Potion` (template PNG di `assets/templates/collect/trader/`, verifikasi halaman scroll via Vision Tester `Trader Raid Scan`, option/config/GUI/i18n). Pertimbangkan biaya per item bila perlu presisi di luar `TRADER_MAX_ITEM_COST = 350`.
+- [x] **Trader Raid Medals — Item Tambahan**: Tambah `Builder Gold`, `Builder Elixir`, dan `Clock Tower Potion` (template PNG di `assets/templates/collect/trader/`, verifikasi halaman scroll via Vision Tester `Trader Raid Scan`, option/config/GUI/i18n). Pertimbangkan biaya per item bila perlu presisi di luar `TRADER_MAX_ITEM_COST = 350`.
 - [ ] **Clear Tombstones**: Selipkan deteksi & tap tombstone di alur `collect` resource Main Village.
 - [ ] **Collect LootCart**: Deteksi & klaim LootCart di Main Village.
 - [ ] **Builder Base — `Remove Obstacles`**: Bersihkan obstacle BB untuk tambahan gems (gunakan pola proteksi/overlay mirip Main Village).
