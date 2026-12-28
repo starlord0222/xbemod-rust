@@ -252,7 +252,7 @@ enum VisionTarget {
     Donate,
     Capital,
     ClanGames,
-    RunFn,
+    Lab,
 }
 
 struct VisionTaskResult {
@@ -402,8 +402,7 @@ pub struct ConfigApp {
     pub vision_capital_pan_before_scan: bool,
     pub vision_capital_raid_dry_run: bool,
     pub vision_screen_status: String,
-    pub vision_fn_input: String,
-    pub vision_fn_status: String,
+    pub vision_lab: crate::vision_lab_ui::VisionLabState,
     pub vision_attack_status: String,
     pub vision_upgrade_status: String,
     pub vision_upgrade_dry_run: bool,
@@ -638,8 +637,7 @@ impl ConfigApp {
             vision_capital_pan_before_scan: true,
             vision_capital_raid_dry_run: true,
             vision_screen_status: String::new(),
-            vision_fn_input: String::new(),
-            vision_fn_status: String::new(),
+            vision_lab: crate::vision_lab_ui::VisionLabState::default(),
             vision_attack_status: String::new(),
             vision_upgrade_status: String::new(),
             vision_upgrade_dry_run: false,
@@ -929,6 +927,135 @@ impl ConfigApp {
         Ok(bot)
     }
 
+    fn dispatch_vision_lab_action(&mut self, action: crate::vision_lab_ui::LabAction) {
+        use crate::vision_lab_ui::LabAction;
+        match action {
+            LabAction::OpenDebugDir => {
+                self.open_logs_subdir(Some(xbemod_core::vision_lab::LAB_DEBUG_SUBDIR));
+            }
+            LabAction::OcrProbe(req) => {
+                self.spawn_vision_task(
+                    VisionTarget::Lab,
+                    true,
+                    false,
+                    "Running OCR Probe...",
+                    move |mut b| async move {
+                        let msg = xbemod_core::vision_lab::lab_ocr_probe(&mut b, req).await?;
+                        Ok(VisionTaskResult::ok(VisionTarget::Lab, msg))
+                    },
+                );
+            }
+            LabAction::TemplateProbe(req) => {
+                self.spawn_vision_task(
+                    VisionTarget::Lab,
+                    false,
+                    false,
+                    "Running Template Probe...",
+                    move |mut b| async move {
+                        let msg = xbemod_core::vision_lab::lab_template_probe(&mut b, req).await?;
+                        Ok(VisionTaskResult::ok(VisionTarget::Lab, msg))
+                    },
+                );
+            }
+            LabAction::TemplateGroupProbe(req) => {
+                self.spawn_vision_task(
+                    VisionTarget::Lab,
+                    false,
+                    false,
+                    "Scanning Template Group...",
+                    move |mut b| async move {
+                        let msg = xbemod_core::vision_lab::lab_template_group_probe(&mut b, req).await?;
+                        Ok(VisionTaskResult::ok(VisionTarget::Lab, msg))
+                    },
+                );
+            }
+            LabAction::ColorProbe(req) => {
+                self.spawn_vision_task(
+                    VisionTarget::Lab,
+                    false,
+                    false,
+                    "Running Color Probe...",
+                    move |mut b| async move {
+                        let msg = xbemod_core::vision_lab::lab_color_probe(&mut b, req).await?;
+                        Ok(VisionTaskResult::ok(VisionTarget::Lab, msg))
+                    },
+                );
+            }
+            LabAction::SaveScreenshot => {
+                self.spawn_vision_task(
+                    VisionTarget::Lab,
+                    false,
+                    false,
+                    "Saving full screenshot...",
+                    move |mut b| async move {
+                        let msg = xbemod_core::vision_lab::lab_save_screenshot(&mut b).await?;
+                        Ok(VisionTaskResult::ok(VisionTarget::Lab, msg))
+                    },
+                );
+            }
+            LabAction::SaveCrop { x, y, w, h } => {
+                self.spawn_vision_task(
+                    VisionTarget::Lab,
+                    false,
+                    false,
+                    "Saving ROI crop...",
+                    move |mut b| async move {
+                        let msg = xbemod_core::vision_lab::lab_save_crop(&mut b, x, y, w, h).await?;
+                        Ok(VisionTaskResult::ok(VisionTarget::Lab, msg))
+                    },
+                );
+            }
+            LabAction::Tap { x, y, times, delay_ms } => {
+                self.spawn_vision_task(
+                    VisionTarget::Lab,
+                    false,
+                    false,
+                    "Running Tap test...",
+                    move |mut b| async move {
+                        let msg = xbemod_core::vision_lab::lab_tap(&mut b, x, y, times, delay_ms).await?;
+                        Ok(VisionTaskResult::ok(VisionTarget::Lab, msg))
+                    },
+                );
+            }
+            LabAction::Swipe { x1, y1, x2, y2, duration_ms } => {
+                self.spawn_vision_task(
+                    VisionTarget::Lab,
+                    false,
+                    false,
+                    "Running Swipe test...",
+                    move |mut b| async move {
+                        let msg = xbemod_core::vision_lab::lab_swipe(&mut b, x1, y1, x2, y2, duration_ms).await?;
+                        Ok(VisionTaskResult::ok(VisionTarget::Lab, msg))
+                    },
+                );
+            }
+            LabAction::ClickAway => {
+                self.spawn_vision_task(
+                    VisionTarget::Lab,
+                    false,
+                    false,
+                    "Running ClickAway...",
+                    move |mut b| async move {
+                        let msg = xbemod_core::vision_lab::lab_click_away(&mut b).await?;
+                        Ok(VisionTaskResult::ok(VisionTarget::Lab, msg))
+                    },
+                );
+            }
+            LabAction::Back => {
+                self.spawn_vision_task(
+                    VisionTarget::Lab,
+                    false,
+                    false,
+                    "Sending Back key...",
+                    move |mut b| async move {
+                        let msg = xbemod_core::vision_lab::lab_back(&mut b).await?;
+                        Ok(VisionTaskResult::ok(VisionTarget::Lab, msg))
+                    },
+                );
+            }
+        }
+    }
+
     fn apply_vision_status(&mut self, target: VisionTarget, status: String) {
         match target {
             VisionTarget::Screen => self.vision_screen_status = status,
@@ -939,7 +1066,7 @@ impl ConfigApp {
             VisionTarget::Donate => self.vision_donate_status = status,
             VisionTarget::Capital => self.vision_capital_status = status,
             VisionTarget::ClanGames => self.vision_clan_games_status = status,
-            VisionTarget::RunFn => self.vision_fn_status = status,
+            VisionTarget::Lab => self.vision_lab.status = status,
         }
     }
 
@@ -4061,6 +4188,50 @@ impl ConfigApp {
                             &mut s.config.village.builder_base_upgrade,
                             xbemod_common::tr("village.bb_upgrade"),
                         );
+                        ui.add_enabled_ui(s.config.village.builder_base_upgrade, |ui| {
+                            ui.indent("bb_lab_opts", |ui| {
+                                widgets::toggle_switch(
+                                    ui,
+                                    &mut s.config.village.bb_lab.enabled,
+                                    xbemod_common::tr("village.bb_lab_enable"),
+                                );
+                                ui.add_enabled_ui(s.config.village.bb_lab.enabled, |ui| {
+                                    widgets::toggle_switch(
+                                        ui,
+                                        &mut s.config.village.bb_lab.upgrade_any,
+                                        xbemod_common::tr("village.bb_lab_upgrade_any"),
+                                    );
+                                    ui.add_space(2.0);
+                                    ui.label(
+                                        RichText::new(xbemod_common::tr("village.bb_lab_priority_label"))
+                                            .small()
+                                            .color(TEXT_SECONDARY),
+                                    );
+                                    const BB_LAB_PRESETS: &[&str] = &[
+                                        "Raged Barbarian",
+                                        "Sneaky Archer",
+                                        "Boxer Giant",
+                                        "Beta Minion",
+                                        "Bomber",
+                                        "Baby Dragon",
+                                        "Cannon Cart",
+                                        "Night Witch",
+                                        "Drop Ship",
+                                        "Power P.E.K.K.A",
+                                        "Hog Glider",
+                                        "Electrofire Wizard",
+                                    ];
+                                    widgets::string_list_editor(
+                                        ui,
+                                        "bb_lab_priority",
+                                        &mut s.config.village.bb_lab.priority,
+                                        &mut s.list_drafts,
+                                        xbemod_common::tr("village.bb_lab_hint"),
+                                        BB_LAB_PRESETS,
+                                    );
+                                });
+                            });
+                        });
                         ui.add_space(4.0);
                         widgets::toggle_switch(
                             ui,
@@ -4670,52 +4841,6 @@ impl ConfigApp {
                     }
                 });
 
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Fn:").size(11.5).color(TEXT_MUTED));
-                    let resp = ui.add_enabled(
-                        !self.running && !self.vision_pending,
-                        egui::TextEdit::singleline(&mut self.vision_fn_input)
-                            .hint_text("click(400,500,20, \"test click 20x\")")
-                            .desired_width(320.0),
-                    );
-                    let enter_pressed = resp.lost_focus()
-                        && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    let run_clicked = ui
-                        .add_enabled(
-                            !self.running && !self.vision_pending,
-                            egui::Button::new(format!("{} Run", icons::PLAY)),
-                        )
-                        .clicked();
-                    if ui
-                        .button("?")
-                        .on_hover_text("Show supported Run Function commands")
-                        .clicked()
-                    {
-                        self.vision_fn_status = "Commands: help() | click(x,y[,times[,delay_ms|\"label\"]]) | swipe(x1,y1,x2,y2[,ms]) | key(code) | clickaway() | pixel(x,y) | screen() | screenshot()".to_string();
-                    }
-                    if (run_clicked || enter_pressed) && !self.vision_fn_input.trim().is_empty() {
-                        let expr = self.vision_fn_input.clone();
-                        self.spawn_vision_task(
-                            VisionTarget::RunFn,
-                            false,
-                            false,
-                            "Running debug function...",
-                            move |mut b| async move {
-                                let msg = xbemod_core::vision_test::run_debug_function(&mut b, &expr).await?;
-                                Ok(VisionTaskResult::ok(VisionTarget::RunFn, msg))
-                            },
-                        );
-                    }
-                });
-                if !self.vision_fn_status.is_empty() {
-                    ui.add_space(2.0);
-                    ui.label(
-                        RichText::new(&self.vision_fn_status)
-                            .size(11.0)
-                            .color(TEXT_SECONDARY),
-                    );
-                }
 
                 if img_on || ocr_on {
                     ui.add_space(3.0);
@@ -4735,6 +4860,7 @@ impl ConfigApp {
             ui.label(RichText::new("Section:").color(TEXT_MUTED));
             for (idx, label) in [
                 (0usize, "All"),
+                (9, xbemod_common::tr("vision_lab.section_pill")),
                 (1, "Screen"),
                 (2, "Village"),
                 (3, "Builder Base"),
@@ -4753,6 +4879,23 @@ impl ConfigApp {
 
         let cat = self.vision_category;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if cat == 0 || cat == 9 {
+                let lab_busy = self.running || self.vision_pending;
+                let mut lab_action = None;
+                self.card_with_icon(
+                    ui,
+                    icons::WRENCH,
+                    xbemod_common::tr("vision_lab.title"),
+                    Some(xbemod_common::tr("vision_lab.subtitle")),
+                    |s, ui| {
+                        lab_action = s.vision_lab.ui(ui, lab_busy);
+                    },
+                );
+                if let Some(act) = lab_action {
+                    self.dispatch_vision_lab_action(act);
+                }
+            }
+
             if cat == 0 || cat == 1 {
             self.card_with_icon(
                 ui,
@@ -9326,8 +9469,7 @@ mod tests {
             vision_capital_pan_before_scan: true,
             vision_capital_raid_dry_run: true,
             vision_screen_status: String::new(),
-            vision_fn_input: String::new(),
-            vision_fn_status: String::new(),
+            vision_lab: crate::vision_lab_ui::VisionLabState::default(),
             vision_attack_status: String::new(),
             vision_upgrade_status: String::new(),
             vision_upgrade_dry_run: false,

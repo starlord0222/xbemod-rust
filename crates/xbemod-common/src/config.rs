@@ -874,6 +874,9 @@ pub struct VillageTasksConfig {
     pub builder_base_collect: bool,
     /// Run Builder Base upgrade routine (Master Builder & Star Laboratory).
     pub builder_base_upgrade: bool,
+    /// Builder Base Star Laboratory priority order & fallback settings.
+    #[serde(default = "default_bb_lab")]
+    pub bb_lab: LabConfig,
     /// Enable dedicated Builder Base Wall Upgrade runner (2-pass via BB Builder Menu).
     pub wallbb_enabled: bool,
     /// Allow spending Builder Gold for BB Wall upgrades.
@@ -924,6 +927,14 @@ impl VillageTasksConfig {
 
 fn default_bb_attacks_per_cycle() -> u32 { 1 }
 
+fn default_bb_lab() -> LabConfig {
+    LabConfig {
+        enabled: true,
+        priority: Vec::new(),
+        upgrade_any: true,
+    }
+}
+
 impl Default for VillageTasksConfig {
     fn default() -> Self {
         Self {
@@ -965,6 +976,7 @@ impl Default for VillageTasksConfig {
             builder_base_enabled: false,
             builder_base_collect: true,
             builder_base_upgrade: true,
+            bb_lab: default_bb_lab(),
             wallbb_enabled: false,
             wallbb_use_gold: true,
             wallbb_use_elixir: true,

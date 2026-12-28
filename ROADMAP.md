@@ -7,9 +7,9 @@ Ringkasan fitur dari referensi `xbeMOD v1.2.6[#140]` (MyBot v7.9.9) yang disepak
 - [ ] **Clear Tombstones**: Selipkan deteksi & tap tombstone di alur `collect` resource Main Village.
 - [ ] **Collect LootCart**: Deteksi & klaim LootCart di Main Village.
 - [ ] **Builder Base — `Remove Obstacles`**: Bersihkan obstacle BB untuk tambahan gems (gunakan pola proteksi/overlay mirip Main Village).
-- [ ] **Builder Base — `Star Lab` Order**: Tambahkan config `order` & `upgrade_any` untuk Star Laboratory (ikuti gaya Lab Main Village).
+- [x] **Builder Base — `Star Lab` Order**: Tambahkan config `order` & `upgrade_any` untuk Star Laboratory (ikuti gaya Lab Main Village).
 - [x] **Android Util — `Enable/Disable Touches`**: Tombol utilitas ADB untuk mengaktifkan/menonaktifkan sentuhan layar emulator.
-- [x] **Vision Tester — `Run Function`**: Input perintah/fungsi cepat langsung dari GUI (contoh: `click(400,500,20, "test click 20x")`).
+- [x] **Vision Tester — General Vision Lab**: Form interaktif OCR (`ALL FONTS`), Template (filter/ROI/multi-scale), Pixel/Color, Screenshot/Crop, dan Tap/Swipe (menggantikan bar `Fn:`).
 
 ## 2. Fitur Inti Menengah
 - [ ] **Sell Magic Items (di `MagicItemWindow`)**: Modal seluruh template magic item, jual langsung dari `MagicItemWindow` (bukan dari Daily Bonus) untuk menambah gems dan membersihkan tombol boost hero/troop saat attack.

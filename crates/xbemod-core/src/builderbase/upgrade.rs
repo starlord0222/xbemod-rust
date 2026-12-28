@@ -24,7 +24,6 @@ use crate::screen::{
 use anyhow::Result;
 use std::path::Path;
 use std::time::Duration;
-use xbemod_common::LabConfig;
 use xbemod_vision::{ColorAnalyzer, Image, ImageBuf, Match, SymbolOcr, Template, TemplateMatcher};
 
 /// Builder Base resource & Master Builder HUD snapshot.
@@ -503,11 +502,7 @@ fn build_bb_upgrade_config(bot: &Bot, dry_run: bool) -> AutoUpgradeConfig {
             max_level: 10,
             ..Default::default()
         },
-        lab: LabConfig {
-            enabled: bot.auto_upgrade_config.lab.enabled,
-            upgrade_any: true,
-            ..Default::default()
-        },
+        lab: bot.config.village.bb_lab.clone(),
         ..Default::default()
     }
 }
@@ -700,11 +695,29 @@ pub async fn run_builder_base_upgrade(
             };
             summary.lab_candidates = rows.len();
             score_lab_candidates(&mut rows, &cfg.lab);
+            let raw_desc: Vec<String> = rows
+                .iter()
+                .map(|c| format!("{}(cost={},score={:?})", c.name, c.cost, c.score))
+                .collect();
             rows.retain(|c| c.score != UpgradeScore::Disabled);
             rows.retain(|c| check_lab_or_pet_resource(c, elixir, 0, &cfg));
             rows.sort_by(|a, b| b.score.cmp(&a.score));
+            tracing::info!(
+                "BB Star Lab: prio={:?} any={} elixir={} raw=[{}] eligible={}",
+                cfg.lab.priority,
+                cfg.lab.upgrade_any,
+                elixir,
+                raw_desc.join(", "),
+                rows.len()
+            );
 
             if let Some(target) = rows.into_iter().next() {
+                tracing::info!(
+                    "BB Star Lab: selected={} (cost={}, score={:?})",
+                    target.name,
+                    target.cost,
+                    target.score
+                );
                 if dry_run {
                     tracing::info!(
                         "[BB TEST MODE] Kandidat Star Lab ditemukan: {} (cost={})",

@@ -16,6 +16,7 @@ pub mod notify;
 pub mod screen;
 pub mod state;
 pub mod village;
+pub mod vision_lab;
 pub mod vision_test;
 
 pub use attack::{AccountLootTotals, AttackReportEntry, SessionLootReport};

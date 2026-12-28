@@ -7,6 +7,7 @@ pub mod app;
 pub mod settings;
 pub mod theme;
 pub mod tray;
+pub mod vision_lab_ui;
 pub mod widgets;
 
 pub use app::{format_window_title, global_log_buffer, push_global_log, set_log_level_handler, ConfigApp, LogEntry};
