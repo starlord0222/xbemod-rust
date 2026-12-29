@@ -2225,6 +2225,7 @@ impl Bot {
             t.step_label = xbemod_common::tr("step.starting").to_string();
         }
 
+        let mut schedule_sleeping = false;
         loop {
             match self.run_state() {
                 RunState::Stopped => break,
@@ -2234,6 +2235,42 @@ impl Bot {
                     continue;
                 }
                 RunState::Running => {}
+            }
+
+            if self.config.scheduler.daily_schedule_enabled {
+                let now = crate::clan_games::schedule::local_now();
+                if !self.config.scheduler.is_within_active_window(now.hour, now.minute) {
+                    if !schedule_sleeping {
+                        tracing::info!(
+                            "Scheduler: outside daily active window ({:02}:{:02} not in {}..{}) -> pausing loop",
+                            now.hour,
+                            now.minute,
+                            self.config.scheduler.daily_active_start,
+                            self.config.scheduler.daily_active_end
+                        );
+                        schedule_sleeping = true;
+                    }
+                    self.set_telemetry_step(&xbemod_common::tr_fmt(
+                        "step.scheduled_pause",
+                        &[
+                            ("start", &self.config.scheduler.daily_active_start),
+                            ("end", &self.config.scheduler.daily_active_end),
+                        ],
+                    ));
+                    self.sleep_responsive(Duration::from_secs(15)).await;
+                    continue;
+                } else if schedule_sleeping {
+                    tracing::info!(
+                        "Scheduler: entered daily active window ({:02}:{:02} in {}..{}) -> resuming loop",
+                        now.hour,
+                        now.minute,
+                        self.config.scheduler.daily_active_start,
+                        self.config.scheduler.daily_active_end
+                    );
+                    schedule_sleeping = false;
+                }
+            } else {
+                schedule_sleeping = false;
             }
 
             if let Some(interval) = self.notifier.loot_summary_interval() {

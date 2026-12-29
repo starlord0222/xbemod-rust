@@ -1049,12 +1049,22 @@ impl Default for VillageTasksConfig {
     }
 }
 
-/// Builder Base Clock Tower boost schedule (configured in the Builder Base card on the Village tab).
+/// Scheduler & auto-start settings (Builder Base Clock Tower + GUI auto-start + daily active window).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SchedulerConfig {
     pub clock_tower: bool,
     pub clock_tower_interval_hours: u32,
+    /// Automatically start the bot after a countdown when the GUI opens.
+    pub auto_start: bool,
+    /// Countdown delay in seconds before auto-starting (default: 10s).
+    pub auto_start_delay_secs: u64,
+    /// Pause the main bot loop outside the configured daily active window (local PC time).
+    pub daily_schedule_enabled: bool,
+    /// Daily active start time in 24h `"HH:MM"` format (local PC time).
+    pub daily_active_start: String,
+    /// Daily active end time in 24h `"HH:MM"` format (supports overnight windows like `"22:00"` -> `"06:00"`).
+    pub daily_active_end: String,
 }
 
 impl Default for SchedulerConfig {
@@ -1062,7 +1072,83 @@ impl Default for SchedulerConfig {
         Self {
             clock_tower: true,
             clock_tower_interval_hours: 8,
+            auto_start: false,
+            auto_start_delay_secs: 10,
+            daily_schedule_enabled: false,
+            daily_active_start: "06:00".to_string(),
+            daily_active_end: "23:00".to_string(),
         }
+    }
+}
+
+impl SchedulerConfig {
+    /// Parse a 24h `"HH:MM"` string into minutes since midnight (`0..1440`).
+    pub fn parse_hhmm(spec: &str) -> Option<u16> {
+        let (h_s, m_s) = spec.trim().split_once(':')?;
+        let h: u16 = h_s.trim().parse().ok()?;
+        let m: u16 = m_s.trim().parse().ok()?;
+        if h > 23 || m > 59 {
+            return None;
+        }
+        Some(h * 60 + m)
+    }
+
+    /// Check whether local `(hour, minute)` falls inside the configured daily active window.
+    /// Returns `true` when disabled, when start == end (24h), or when either bound is invalid (fail-safe).
+    pub fn is_within_active_window(&self, hour: u8, minute: u8) -> bool {
+        if !self.daily_schedule_enabled {
+            return true;
+        }
+        let (Some(start), Some(end)) = (
+            Self::parse_hhmm(&self.daily_active_start),
+            Self::parse_hhmm(&self.daily_active_end),
+        ) else {
+            return true;
+        };
+        if start == end {
+            return true;
+        }
+        let now = (hour as u16).saturating_mul(60).saturating_add(minute as u16);
+        if start < end {
+            now >= start && now < end
+        } else {
+            now >= start || now < end
+        }
+    }
+}
+
+#[cfg(test)]
+mod scheduler_window_tests {
+    use super::SchedulerConfig;
+
+    #[test]
+    fn parses_hhmm_and_evaluates_normal_and_overnight_windows() {
+        assert_eq!(SchedulerConfig::parse_hhmm("06:00"), Some(360));
+        assert_eq!(SchedulerConfig::parse_hhmm("23:59"), Some(1439));
+        assert_eq!(SchedulerConfig::parse_hhmm("24:00"), None);
+        assert_eq!(SchedulerConfig::parse_hhmm("12:60"), None);
+
+        let mut cfg = SchedulerConfig::default();
+        assert!(cfg.is_within_active_window(2, 0)); // disabled => always active
+
+        cfg.daily_schedule_enabled = true;
+        cfg.daily_active_start = "06:00".to_string();
+        cfg.daily_active_end = "23:00".to_string();
+        assert!(cfg.is_within_active_window(6, 0));
+        assert!(cfg.is_within_active_window(22, 59));
+        assert!(!cfg.is_within_active_window(23, 0));
+        assert!(!cfg.is_within_active_window(5, 59));
+
+        // Overnight window: 22:00 -> 06:00
+        cfg.daily_active_start = "22:00".to_string();
+        cfg.daily_active_end = "06:00".to_string();
+        assert!(cfg.is_within_active_window(22, 30));
+        assert!(cfg.is_within_active_window(3, 15));
+        assert!(!cfg.is_within_active_window(12, 0));
+
+        // Invalid bound fails open
+        cfg.daily_active_start = "invalid".to_string();
+        assert!(cfg.is_within_active_window(12, 0));
     }
 }
 

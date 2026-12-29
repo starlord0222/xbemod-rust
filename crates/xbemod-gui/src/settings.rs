@@ -2416,6 +2416,56 @@ impl ConfigApp {
                     &mut s.config.advanced.multi_instance,
                     xbemod_common::tr("settings.advanced.multi_instance"),
                 );
+                ui.add_space(6.0);
+                ui.separator();
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(xbemod_common::tr("settings.scheduler.title"))
+                        .strong()
+                        .color(TEXT_PRIMARY),
+                );
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    widgets::toggle_switch(
+                        ui,
+                        &mut s.config.scheduler.auto_start,
+                        xbemod_common::tr("settings.scheduler.auto_start"),
+                    );
+                    ui.add_space(8.0);
+                    ui.add_enabled(
+                        s.config.scheduler.auto_start,
+                        egui::DragValue::new(&mut s.config.scheduler.auto_start_delay_secs)
+                            .range(1..=300)
+                            .suffix("s"),
+                    )
+                    .on_hover_text(xbemod_common::tr("settings.scheduler.auto_start_delay"));
+                });
+                ui.add_space(4.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.scheduler.daily_schedule_enabled,
+                    xbemod_common::tr("settings.scheduler.daily_enabled"),
+                );
+                ui.add_enabled_ui(s.config.scheduler.daily_schedule_enabled, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(xbemod_common::tr("settings.scheduler.active_window"))
+                                .color(TEXT_SECONDARY),
+                        );
+                        ui.add_sized(
+                            [56.0, 20.0],
+                            egui::TextEdit::singleline(&mut s.config.scheduler.daily_active_start)
+                                .hint_text("06:00"),
+                        );
+                        ui.label("-");
+                        ui.add_sized(
+                            [56.0, 20.0],
+                            egui::TextEdit::singleline(&mut s.config.scheduler.daily_active_end)
+                                .hint_text("23:00"),
+                        );
+                    });
+                    ui.weak(xbemod_common::tr("settings.scheduler.daily_hint"));
+                });
             },
         );
     }

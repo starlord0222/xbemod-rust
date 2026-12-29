@@ -454,6 +454,7 @@ pub struct ConfigApp {
     cg_challenge_search: String,
     last_window_title: String,
     update_checker: crate::update_check::UpdateCheckerState,
+    auto_start_deadline: Option<std::time::Instant>,
     rt: tokio::runtime::Runtime,
 }
 
@@ -704,8 +705,15 @@ impl ConfigApp {
             cg_challenge_search: String::new(),
             last_window_title: String::new(),
             update_checker: crate::update_check::UpdateCheckerState::new(),
+            auto_start_deadline: None,
             rt: tokio::runtime::Runtime::new().expect("failed to build tokio runtime"),
         };
+        if app.config.scheduler.auto_start {
+            let secs = app.config.scheduler.auto_start_delay_secs.max(1);
+            app.auto_start_deadline =
+                Some(std::time::Instant::now() + std::time::Duration::from_secs(secs));
+            tracing::info!("GUI: Auto-Start armed (countdown={}s)", secs);
+        }
         app.sync_emulator_visibility();
         app
     }
@@ -1392,6 +1400,17 @@ impl eframe::App for ConfigApp {
         self.update_checker.maybe_start_initial(ctx);
         self.update_checker.poll();
         self.poll_tray_events(ctx);
+        if let Some(deadline) = self.auto_start_deadline {
+            if self.running || self.vision_pending || !self.config.scheduler.auto_start {
+                self.auto_start_deadline = None;
+            } else if deadline > std::time::Instant::now() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            } else {
+                self.auto_start_deadline = None;
+                tracing::info!("GUI: Auto-Start countdown finished -> starting bot");
+                self.start_bot();
+            }
+        }
         self.track_window_state(ctx);
 
         // Top header bar (exact_height prevents egui TopBottomPanel ratchet drift and snaps cleanly between 1-row and 2-row).
@@ -1913,8 +1932,23 @@ impl ConfigApp {
             if solid_icon_btn(ui, icons::STOP, DANGER_SOLID, xbemod_common::tr("header.stop_vision")).clicked() {
                 self.stop_vision_test();
             }
-        } else if solid_icon_btn(ui, icons::PLAY, SUCCESS_SOLID, xbemod_common::tr("header.start_bot")).clicked() {
-            self.start_bot();
+        } else {
+            if self.auto_start_deadline.is_some()
+                && solid_icon_btn(
+                    ui,
+                    icons::STOP,
+                    DANGER_SOLID,
+                    xbemod_common::tr("header.cancel_auto_start"),
+                )
+                .clicked()
+            {
+                self.auto_start_deadline = None;
+                tracing::info!("GUI: Auto-Start countdown cancelled by user");
+            }
+            if solid_icon_btn(ui, icons::PLAY, SUCCESS_SOLID, xbemod_common::tr("header.start_bot")).clicked() {
+                self.auto_start_deadline = None;
+                self.start_bot();
+            }
         }
 
         let (vis_icon, vis_tip) = if self.emu_hidden {
@@ -2273,6 +2307,15 @@ impl ConfigApp {
                 self.config_status.clone()
             };
             (txt, SUCCESS)
+        } else if let Some(deadline) = self.auto_start_deadline {
+            let rem = deadline
+                .saturating_duration_since(std::time::Instant::now())
+                .as_secs()
+                .max(1);
+            (
+                xbemod_common::tr_fmt("header.status_auto_start", &[("secs", &rem.to_string())]),
+                WARNING,
+            )
         } else if !self.config_status.is_empty() {
             (self.config_status.clone(), SUCCESS)
         } else {
@@ -9091,6 +9134,7 @@ impl ConfigApp {
     }
 
     fn start_bot(&mut self) {
+        self.auto_start_deadline = None;
         if self.running {
             return;
         }
@@ -10137,6 +10181,7 @@ mod tests {
             cg_challenge_search: String::new(),
             last_window_title: String::new(),
             update_checker: crate::update_check::UpdateCheckerState::new(),
+            auto_start_deadline: None,
             rt: tokio::runtime::Runtime::new().unwrap(),
         }
     }
