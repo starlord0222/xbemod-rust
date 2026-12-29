@@ -15,10 +15,10 @@ pub const KNOWN_DONATE_TROOPS: &[&str] = &[
     "DragonRider", "Druid", "ElectroDragon", "ElectroTitan", "Furnace", "Giant", "Goblin",
     "Golem", "Headhunter", "Healer", "HogRider", "IceGolem", "IceHound", "InfernoDragon",
     "LavaHound", "MeteorGolem", "Miner", "Minion", "Pekka", "RocketBalloon", "RootRider",
-    "SneakyGoblin", "SuperArcher", "SuperBarbarian", "SuperBowler", "SuperDragon", "SuperGiant",
-    "SuperHogRider", "SuperMiner", "SuperMinion", "SuperValkyrie", "SuperWallBreaker",
-    "SuperWitch", "SuperWizard", "SuperYeti", "Thrower", "Valkyrie", "WallBreaker", "Witch",
-    "Wizard", "Yeti",
+    "RuinWitch", "SneakyGoblin", "SuperArcher", "SuperBarbarian", "SuperBowler", "SuperDragon",
+    "SuperGiant", "SuperHogRider", "SuperMiner", "SuperMinion", "SuperValkyrie",
+    "SuperWallBreaker", "SuperWitch", "SuperWizard", "SuperYeti", "Thrower", "Valkyrie",
+    "WallBreaker", "Witch", "Wizard", "Yeti",
 ];
 
 pub const KNOWN_DONATE_SPELLS: &[&str] = &[
@@ -30,11 +30,11 @@ pub const KNOWN_DONATE_SPELLS: &[&str] = &[
 
 pub const KNOWN_DONATE_SIEGES: &[&str] = &[
     "BattleBlimp", "BattleDrill", "FlameFlinger", "LogLauncher", "SiegeBarracks",
-    "StoneSlammer", "TroopLauncher", "WallWrecker",
+    "SkyWagon", "StoneSlammer", "TroopLauncher", "WallWrecker",
 ];
 
 pub const KNOWN_EVENT_TROOPS: &[&str] = &[
-    "Duke", "IceWizard", "RuinWitch", "SQBarch", "SQGiwiz", "SQMini", "SQWall",
+    "Duke", "IceWizard", "SQBarch", "SQGiwiz", "SQMini", "SQWall",
 ];
 
 const SIEGE_NAMES: &[&str] = KNOWN_DONATE_SIEGES;
@@ -81,6 +81,7 @@ pub fn canonical_donate_stem(stem: &str) -> &str {
         "rball" | "rocketballoon" => "RocketBalloon",
         "rdrag" | "dragr" | "dragonrider" => "DragonRider",
         "rootr" | "rootrider" => "RootRider",
+        "ruinwitch" => "RuinWitch",
         "sarch" | "superarcher" => "SuperArcher",
         "sbabyd" | "infernodragon" => "InfernoDragon",
         "sbarb" | "superbarbarian" => "SuperBarbarian",
@@ -126,6 +127,7 @@ pub fn canonical_donate_stem(stem: &str) -> &str {
         "flamef" | "flameflinger" => "FlameFlinger",
         "logl" | "loglauncher" => "LogLauncher",
         "siegeb" | "siegebarracks" => "SiegeBarracks",
+        "skyw" | "skywagon" => "SkyWagon",
         "stones" | "stoneslammer" => "StoneSlammer",
         "troopl" | "trooplauncher" => "TroopLauncher",
         "wallw" | "wallwrecker" => "WallWrecker",
