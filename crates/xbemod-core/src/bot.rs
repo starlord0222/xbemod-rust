@@ -1141,28 +1141,11 @@ impl Bot {
         }
 
         if self.config.village.sell_magic_items {
-            if self.config.village.sell_magic_items_list.is_empty() {
-                tracing::info!(
-                    "FirstCheck: skip Sell Magic Items (sell_magic_items=true tapi sell_magic_items_list kosong)"
-                );
-            } else {
-                self.set_telemetry_step(xbemod_common::tr("step.sell_magic_items"));
-                match crate::village::magic_items::sell_magic_items(self).await {
-                    Ok(n) => {
-                        tracing::info!(
-                            "FirstCheck: Sell Magic Items selesai (sold={}, selected={})",
-                            n,
-                            self.config.village.sell_magic_items_list.len()
-                        );
-                    }
-                    Err(e) => {
-                        tracing::warn!("FirstCheck: Sell Magic Items gagal ({})", e);
-                    }
-                }
-                if let Some(cont) = self.check_abort() {
-                    return Ok((false, false, Some(cont)));
-                }
-            }
+            // Temporarily disabled from live loop until detail-modal close X + cur/max OCR are fixed.
+            tracing::info!(
+                "FirstCheck: Sell Magic Items temporarily disabled in live loop (selected={})",
+                self.config.village.sell_magic_items_list.len()
+            );
         }
 
         self.set_telemetry_step(xbemod_common::tr("step.first_check_report"));
