@@ -12,7 +12,7 @@ Ringkasan fitur dari referensi `xbeMOD v1.2.6[#140]` (MyBot v7.9.9) yang disepak
 - [x] **Vision Tester — General Vision Lab**: Form interaktif OCR (`ALL FONTS`), Template (filter/ROI/multi-scale), Pixel/Color, Screenshot/Crop, dan Tap/Swipe (menggantikan bar `Fn:`).
 
 ## 2. Fitur Inti Menengah
-- [ ] **Sell Magic Items (di `MagicItemWindow`)**: Modal seluruh template magic item, jual langsung dari `MagicItemWindow` (bukan dari Daily Bonus) untuk menambah gems dan membersihkan tombol boost hero/troop saat attack.
+- [x] **Sell Magic Items (di `MagicItemWindow`)**: Modal seluruh template magic item, jual langsung dari `MagicItemWindow` (bukan dari Daily Bonus) untuk menambah gems dan membersihkan tombol boost hero/troop saat attack.
 - [ ] **Auto Request Specific Troop**: Edit isi slot request Clan Castle (Troop/Spell/Siege + qty) langsung di popup request CoC.
 - [ ] **Hero Preference (Main Village)**: Pilih hero yang diinginkan; pengecekan & perubahan dilakukan di `ArmyOverview` sebelum berangkat attack.
 - [ ] **Siege Preference (Main Village)**: Cek Siege di attack bar; jika tidak sesuai preference, switch ke Siege pilihan.

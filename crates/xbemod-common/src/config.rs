@@ -824,6 +824,12 @@ pub struct VillageTasksConfig {
     /// When a Free Magic Item is marked `Full!`, auto-sell it for Gems (Discord is still notified either way).
     #[serde(default)]
     pub free_magic_sell_when_full: bool,
+    /// Sell selected Magic Items directly from `MagicItemWindow` during First Check.
+    #[serde(default)]
+    pub sell_magic_items: bool,
+    /// Selected Magic Item template stems (`assets/templates/collect/magic_items/<stem>.png`) to sell.
+    #[serde(default)]
+    pub sell_magic_items_list: Vec<String>,
     /// Minimum interval between resource collection passes (seconds).
     pub collect_interval_secs: u64,
     /// Minimum interval between auto-upgrade checks when no attack ran (seconds).
@@ -992,6 +998,8 @@ impl Default for VillageTasksConfig {
             boost_super_troop_priority: None,
             free_magic_items: false,
             free_magic_sell_when_full: false,
+            sell_magic_items: false,
+            sell_magic_items_list: Vec::new(),
             collect_interval_secs: 600,
             upgrade_interval_secs: 300,
             cycle_interval_secs: 30,

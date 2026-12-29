@@ -3999,6 +3999,63 @@ impl ConfigApp {
                         );
                     });
                 }
+                ui.add_space(4.0);
+                widgets::toggle_switch(
+                    ui,
+                    &mut s.config.village.sell_magic_items,
+                    xbemod_common::tr("village.sell_magic_items"),
+                );
+                if s.config.village.sell_magic_items {
+                    ui.indent("sell_magic_items_indent", |ui| {
+                        ui.label(
+                            egui::RichText::new(xbemod_common::tr("village.sell_magic_items_hint"))
+                                .size(11.0)
+                                .color(ui.visuals().weak_text_color()),
+                        );
+                        ui.add_space(2.0);
+                        egui::Grid::new("sell_magic_items_grid")
+                            .num_columns(3)
+                            .spacing([12.0, 4.0])
+                            .show(ui, |ui| {
+                                for (idx, (stem, label)) in
+                                    xbemod_core::village::magic_items::MAGIC_ITEM_CATALOG
+                                        .iter()
+                                        .enumerate()
+                                {
+                                    let mut checked = s
+                                        .config
+                                        .village
+                                        .sell_magic_items_list
+                                        .iter()
+                                        .any(|v| v == *stem);
+                                    if ui.checkbox(&mut checked, *label).changed() {
+                                        if checked {
+                                            if !s
+                                                .config
+                                                .village
+                                                .sell_magic_items_list
+                                                .iter()
+                                                .any(|v| v == *stem)
+                                            {
+                                                s.config
+                                                    .village
+                                                    .sell_magic_items_list
+                                                    .push((*stem).to_string());
+                                            }
+                                        } else {
+                                            s.config
+                                                .village
+                                                .sell_magic_items_list
+                                                .retain(|v| v != *stem);
+                                        }
+                                    }
+                                    if (idx + 1) % 3 == 0 {
+                                        ui.end_row();
+                                    }
+                                }
+                            });
+                    });
+                }
             },
         );
     }
@@ -5980,6 +6037,52 @@ impl ConfigApp {
                                         Err(e) => Ok(VisionTaskResult::err(
                                             VisionTarget::Village,
                                             format!("loot_cart error: {}", e),
+                                        )),
+                                    }
+                                },
+                            );
+                        }
+                        if ui
+                            .button("Test Sell Magic Items")
+                            .on_hover_text(
+                                "Open MagicItemWindow from MainScreen (865,690,55,55) -> scan selected items in (95,265,900,350) -> verify red Sell btn (235,565,210,45) -> sell if not dry-run",
+                            )
+                            .clicked()
+                        {
+                            let mode_lbl = if village_dry_run { "dry-run" } else { "live" };
+                            s.add_log(
+                                "INFO",
+                                &format!(
+                                    "VisionTester: running Test Sell Magic Items ({})...",
+                                    mode_lbl
+                                ),
+                            );
+                            s.spawn_vision_task(
+                                VisionTarget::Village,
+                                false,
+                                false,
+                                "Running Test Sell Magic Items...",
+                                move |mut b| async move {
+                                    match xbemod_core::village::magic_items::sell_magic_items_with_mode(
+                                        &mut b,
+                                        village_dry_run,
+                                    )
+                                    .await
+                                    {
+                                        Ok(msg) => Ok(VisionTaskResult {
+                                            target: VisionTarget::Village,
+                                            level: "INFO",
+                                            log: Some(format!(
+                                                "VisionTester [SellMagicItems]: {}",
+                                                msg
+                                            )),
+                                            status: msg,
+                                            scenery: None,
+                                            detected_th: None,
+                                        }),
+                                        Err(e) => Ok(VisionTaskResult::err(
+                                            VisionTarget::Village,
+                                            format!("magic_items error: {}", e),
                                         )),
                                     }
                                 },

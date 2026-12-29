@@ -64,8 +64,8 @@ impl Default for VillageConfig {
             builders: (954, 606, 48, 18),
             has_dark: Some(PixelPoint { x: 1050, y: 128, color: Rgba([0x3E, 0x31, 0x3B, 255]) }),
             main_storage_full: [
-                PixelPoint::rgb(833, 41, 0xE7, 0xC0, 0x0D), // Gold bar full tip
-                PixelPoint::rgb(833, 82, 0xC0, 0x27, 0xC0), // Elixir bar full tip
+                PixelPoint::rgb(835, 41, 0xE7, 0xC0, 0x0D), // Gold bar full tip (~97%)
+                PixelPoint::rgb(835, 82, 0xC0, 0x27, 0xC0), // Elixir bar full tip (~97%)
                 PixelPoint::rgb(893, 128, 0x27, 0x0D, 0x33), // Dark Elixir full tip 270D33
             ],
             hero_journey: Some((

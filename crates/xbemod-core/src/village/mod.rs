@@ -16,6 +16,7 @@ pub mod daily_bonus;
 pub mod free_magic_items;
 pub mod gembox;
 pub mod loot_cart;
+pub mod magic_items;
 pub mod report;
 pub mod tombstones;
 pub mod size;

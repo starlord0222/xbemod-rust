@@ -99,17 +99,41 @@ pub fn check_chat_badge(screen: &Image, cfg: &CoCScreenConfig) -> Option<bool> {
     has_new_chat_badge(&analyzer, screen, cfg)
 }
 
+const I_UNDERSTAND_MIN_CONF: f32 = 0.92;
+const I_UNDERSTAND_NEAR_MISS_FLOOR: f32 = 0.70;
+
 async fn dismiss_i_understand(bot: &mut Bot, roi: &DonateRoiConfig) -> Result<()> {
     let Some(tmpl) = load_button_template("i_understand") else {
         return Ok(());
     };
     let screen = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
-    let m = matcher_with_conf(bot.config.advanced.template_confidence);
-    if let Some(m) = m.find_best_region(&screen, &tmpl, roi.i_understand_rect) {
+    let min_conf = bot
+        .config
+        .advanced
+        .template_confidence
+        .max(I_UNDERSTAND_MIN_CONF);
+    let matcher = matcher_with_conf(I_UNDERSTAND_NEAR_MISS_FLOOR);
+    if let Some(m) = matcher.find_best_region(&screen, &tmpl, roi.i_understand_rect) {
         let (cx, cy) = m.center();
-        tracing::info!("donate: klik 'I Understand' di ({}, {})", cx, cy);
-        tap(&*bot.emulator, cx, cy).await?;
-        crate::control::sleep_control(Duration::from_millis(600)).await?;
+        if m.confidence >= min_conf {
+            tracing::info!(
+                "donate: klik 'I Understand' di ({}, {}) conf={:.3} (min={:.2})",
+                cx,
+                cy,
+                m.confidence,
+                min_conf
+            );
+            tap(&*bot.emulator, cx, cy).await?;
+            crate::control::sleep_control(Duration::from_millis(600)).await?;
+        } else {
+            tracing::info!(
+                "donate: skip 'I Understand' near-miss di ({}, {}) conf={:.3} < min={:.2}",
+                cx,
+                cy,
+                m.confidence,
+                min_conf
+            );
+        }
     }
     Ok(())
 }

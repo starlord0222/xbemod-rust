@@ -1140,6 +1140,31 @@ impl Bot {
             }
         }
 
+        if self.config.village.sell_magic_items {
+            if self.config.village.sell_magic_items_list.is_empty() {
+                tracing::info!(
+                    "FirstCheck: skip Sell Magic Items (sell_magic_items=true tapi sell_magic_items_list kosong)"
+                );
+            } else {
+                self.set_telemetry_step(xbemod_common::tr("step.sell_magic_items"));
+                match crate::village::magic_items::sell_magic_items(self).await {
+                    Ok(n) => {
+                        tracing::info!(
+                            "FirstCheck: Sell Magic Items selesai (sold={}, selected={})",
+                            n,
+                            self.config.village.sell_magic_items_list.len()
+                        );
+                    }
+                    Err(e) => {
+                        tracing::warn!("FirstCheck: Sell Magic Items gagal ({})", e);
+                    }
+                }
+                if let Some(cont) = self.check_abort() {
+                    return Ok((false, false, Some(cont)));
+                }
+            }
+        }
+
         self.set_telemetry_step(xbemod_common::tr("step.first_check_report"));
         if let Err(e) = crate::village::townhall::detect_own_th_level(
             self,
@@ -1172,18 +1197,54 @@ impl Bot {
             && (self.auto_upgrade_config.walls.use_gold
                 || self.auto_upgrade_config.walls.use_elixir);
         let can_try_upgrade = report.ok && self.any_upgrade_module_eligible(report.free_builders);
+        let wall_cfg = &self.auto_upgrade_config.walls;
+        let gold_or_elix_full = (wall_cfg.use_gold && status.gold_full)
+            || (wall_cfg.use_elixir && status.elixir_full);
+        let gold_or_elix_above_min = (wall_cfg.use_gold && report.gold > wall_cfg.min_gold)
+            || (wall_cfg.use_elixir && report.elixir > wall_cfg.min_elixir);
+        let (early_wall_affordable, early_wall_reason) = if !can_try_wall {
+            (false, "cannot_try_wall")
+        } else if let Some(cache) = self.main_wall_cache.as_ref() {
+            if crate::auto_upgrade::walls::main_cache_allows_upgrade(
+                cache,
+                report.gold,
+                report.elixir,
+                wall_cfg,
+                wall_cfg.use_gold,
+                wall_cfg.use_elixir,
+            ) {
+                (true, "cache_affordable")
+            } else {
+                (false, "cache_unaffordable")
+            }
+        } else if gold_or_elix_full {
+            (true, "no_cache_gold_or_elix_full")
+        } else if gold_or_elix_above_min {
+            (true, "no_cache_above_min")
+        } else {
+            (false, "no_cache_below_min")
+        };
 
-        if halted && (can_try_wall || can_try_upgrade) {
+        if (halted && (can_try_wall || can_try_upgrade)) || early_wall_affordable {
+            let run_wall_now = can_try_wall && (halted || early_wall_affordable);
+            let run_auto_now = halted && can_try_upgrade;
             tracing::info!(
-                "FirstCheck: halt_attack={:?} aktif (G={} E={} D={}) -> jalankan Wall/Auto-Upgrade dulu (wall={}, auto_upgrade={})",
+                "FirstCheck: trigger upgrade awal (halted={} halt_when={:?} G={} E={} D={} early_wall={}({}) G_val={} minG={} E_val={} minE={}) -> wall={}, auto_upgrade={}",
+                halted,
                 halt_when,
                 status.gold_full,
                 status.elixir_full,
                 status.dark_full,
-                can_try_wall,
-                can_try_upgrade
+                early_wall_affordable,
+                early_wall_reason,
+                report.gold,
+                wall_cfg.min_gold,
+                report.elixir,
+                wall_cfg.min_elixir,
+                run_wall_now,
+                run_auto_now
             );
-            if can_try_wall {
+            if run_wall_now {
                 self.set_telemetry_step(xbemod_common::tr("step.first_check_wall"));
                 if crate::auto_upgrade::walls::run_wall_upgrade(self).await? {
                     upgraded = true;
@@ -1192,7 +1253,7 @@ impl Bot {
                     return Ok((halted, upgraded, Some(cont)));
                 }
             }
-            if can_try_upgrade {
+            if run_auto_now {
                 self.set_telemetry_step(xbemod_common::tr("step.first_check_upgrade"));
                 run_auto_upgrade(self).await?;
                 upgraded = true;
@@ -1228,6 +1289,32 @@ impl Bot {
             if !halted {
                 tracing::info!("FirstCheck: resource berkurang setelah Auto-Upgrade; lanjut normal!");
             }
+        } else {
+            let wall_cache_str = match &self.main_wall_cache {
+                Some(c) => format!("costs={:?},no_elix={:?}", c.costs, c.elix_unsupported_costs),
+                None => "None".to_string(),
+            };
+            tracing::info!(
+                "FirstCheck: skip upgrade awal (halted={} [G={} E={} D={} when={:?}], report_ok={}, builders={}/{}, G={} minG={}, E={} minE={}, walls_en={}, can_wall={}, early_wall={}({}), can_auto={}, wall_cache=[{}])",
+                halted,
+                status.gold_full,
+                status.elixir_full,
+                status.dark_full,
+                halt_when,
+                report.ok,
+                report.free_builders,
+                report.total_builders,
+                report.gold,
+                self.auto_upgrade_config.walls.min_gold,
+                report.elixir,
+                self.auto_upgrade_config.walls.min_elixir,
+                self.auto_upgrade_config.walls.enabled,
+                can_try_wall,
+                early_wall_affordable,
+                early_wall_reason,
+                can_try_upgrade,
+                wall_cache_str
+            );
         }
 
         if report.ok && !can_try_upgrade {
