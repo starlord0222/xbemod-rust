@@ -1,8 +1,10 @@
 # xbeMod v0.5.6 — Main Bot 1-Cycle Automation Flow
 
-- **Status**: Draft (menunggu generate gambar `docs/flows/v0.5.6/cycle.jpg`)
+- **Snapshot**: `v0.5.6` (`564e74e`)
+- **Gambar**: `docs/flows/v0.5.6/cycle.jpg`
 - **Diff dari `v0.5.5`**:
   - Judul naik ke `v0.5.6`.
+  - Fase `[2] FIRST CHECK` ditambah **Sell Magic Items** (sebelum `VillageReport`) dan **Early Wall Trigger** (saat `!halted` bila `wall_cache` / storage penuh / di atas `minG/minE`).
   - Fase `[5]` ditambah **Clear Tombstones** (single highest-conf tap inside `village_diamond`) dan **Collect Loot Cart** (ROI icon -> Collect button).
 - **Referensi gaya**: attach `docs/flows/v0.5.5/cycle.jpg` di Gemini Image saat generate.
 
@@ -18,10 +20,11 @@ COLUMN 1 (Left — Startup, FirstCheck & Attack):
 - [2] FIRST CHECK (teal card):
   • Zoom-out & center (converge_view)
   • Collect Treasury (if interval due)
+  • Sell Magic Items (selected list, before report)
   • Detect TH & VillageReport (Gold/Elixir/Dark/Gems/Builders)
   • Decision diamond: "Storage Halted?"
     - YES & Upgrade eligible -> Run Wall Upgrade + Auto-Upgrade -> Re-converge & re-check halt
-    - NO -> Continue
+    - NO -> If early_wall eligible -> Run Wall Upgrade only -> Continue
 - [3] CLAN CHAT (purple card): Request CC & Donate CC (runs even if halted).
 - [4] ATTACK LOOP (red/orange card, conditional branch: "Not Halted OR CG Bypass"):
   • Loop 1..N attacks:

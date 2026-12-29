@@ -7,7 +7,7 @@ Aturan: **jangan overwrite versi lama** — salin folder/file versi sebelumnya s
 | Versi | Status | Diagram | Prompt / Catatan |
 | --- | --- | --- | --- |
 | `v0.5.5` | Arsip rilis | [cycle.jpg](v0.5.5/cycle.jpg) | [cycle.md](v0.5.5/cycle.md) |
-| `v0.5.6` | Draft (menunggu generate) | `v0.5.6/cycle.jpg` | [cycle.md](v0.5.6/cycle.md) — +Clear Tombstones & +Collect Loot Cart di `[5]` |
+| `v0.5.6` | Arsip rilis | [cycle.jpg](v0.5.6/cycle.jpg) | [cycle.md](v0.5.6/cycle.md) — +Sell Magic Items & early wall di `[2]`, +Clear Tombstones & +Collect Loot Cart di `[5]` |
 
 ## Tips Generate Ulang (Gemini Image)
 1. Attach gambar rilis sebelumnya (mis. `v0.5.5/cycle.jpg`) sebagai referensi gaya visual.
