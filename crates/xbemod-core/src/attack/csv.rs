@@ -5,16 +5,19 @@
 
 use crate::attack::models::{AttackBar, AttackSlot, AttackSummary, LootInfo, UnitKind};
 use crate::attack::smart_farm::{monitor_battle_until_end, Side4};
+use crate::attack::spells::scan_static_heavy_defenses;
 use crate::attack_csv::{parse_u64_range, AttackCsv, CsvStep, DropCommand, MakeCommand};
 use crate::bot::Bot;
-use crate::control::{check_control, sleep_control};
+use crate::control::check_control;
 use crate::helpers::click::rand_range;
 use crate::screen::{capture_screen, detect_screen_in_context, ScreenContext, ScreenStep};
-use xbemod_vision::ColorAnalyzer;
+use xbemod_vision::{ColorAnalyzer, Image};
 use crate::village::scenery::ScanScope;
 use crate::village::size::get_village_size_with_scope;
+use crate::village::townhall::detect_enemy_th_from_image;
 use anyhow::Result;
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Safe deploy bounds `(min_x, max_x, min_y, max_y)` calibrated specifically for CSV on 1080x760.
@@ -121,6 +124,16 @@ pub struct PlannedVector {
     pub skip_reason: Option<String>,
 }
 
+/// Detected enemy buildings used by targeted `MAKE ... BUILDING` CSV directives.
+#[derive(Debug, Clone, Default)]
+pub struct CsvBuildingCatalog {
+    pub townhall: Option<(i32, i32, String)>,
+    pub eagles: Vec<(i32, i32, String)>,
+    pub infernos: Vec<(i32, i32, String)>,
+    pub monoliths: Vec<(i32, i32, String)>,
+    pub airdefenses: Vec<(i32, i32, String)>,
+}
+
 /// Full dry-run preview of a CSV attack script on a concrete diamond/bounds.
 #[derive(Debug, Clone)]
 pub struct CsvDryRunPlan {
@@ -132,6 +145,188 @@ pub struct CsvDryRunPlan {
     pub vectors: Vec<PlannedVector>,
     pub ok_count: usize,
     pub skipped_count: usize,
+}
+
+/// Map a pixel `(px, py)` inside `diamond` to its exact isometric 8-slice octant.
+pub fn point_slice8(px: i32, py: i32, diamond: (i32, i32, i32, i32)) -> Slice8 {
+    let cx = (diamond.0 + diamond.1) as f32 * 0.5;
+    let cy = (diamond.2 + diamond.3) as f32 * 0.5;
+    let hw = ((diamond.1 - diamond.0) as f32 * 0.5).abs().max(1.0);
+    let hh = ((diamond.3 - diamond.2) as f32 * 0.5).abs().max(1.0);
+    let dx = (px as f32 - cx) / hw;
+    let dy = (py as f32 - cy) / hh;
+    let u = dx + dy;
+    let v = dx - dy;
+
+    if u.abs() >= v.abs() {
+        if u <= 0.0 {
+            if v >= 0.0 {
+                Slice8::TopLeftUp
+            } else {
+                Slice8::TopLeftDown
+            }
+        } else if v >= 0.0 {
+            Slice8::BottomRightUp
+        } else {
+            Slice8::BottomRightDown
+        }
+    } else if v >= 0.0 {
+        if u <= 0.0 {
+            Slice8::TopRightUp
+        } else {
+            Slice8::TopRightDown
+        }
+    } else if u <= 0.0 {
+        Slice8::BottomLeftUp
+    } else {
+        Slice8::BottomLeftDown
+    }
+}
+
+/// Scan only the enemy building categories referenced by `csv.make` (reuses existing read-only detectors).
+pub fn scan_csv_target_buildings(
+    screen: &Image,
+    diamond: (i32, i32, i32, i32),
+    csv: &AttackCsv,
+) -> CsvBuildingCatalog {
+    let mut need_th = false;
+    let mut need_ad = false;
+    let mut need_freeze = false;
+    for m in &csv.make {
+        let Some(b) = &m.target_building else {
+            continue;
+        };
+        match b.trim().to_ascii_uppercase().as_str() {
+            "TOWNHALL" | "TH" => need_th = true,
+            "AIRDEFENSE" | "AD" => need_ad = true,
+            "EAGLE" | "INFERNO" | "MONOLITH" => need_freeze = true,
+            _ => {}
+        }
+    }
+
+    let mut cat = CsvBuildingCatalog::default();
+    if !need_th && !need_ad && !need_freeze {
+        return cat;
+    }
+
+    if need_th {
+        if let Some(th) = detect_enemy_th_from_image(screen, Some(diamond), false) {
+            cat.townhall = Some((
+                th.center.0,
+                th.center.1,
+                format!("TH{}(conf={:.2})", th.level, th.confidence),
+            ));
+        }
+    }
+    if need_ad {
+        let ad_dir = Path::new("assets").join("templates").join("spells").join("airdef");
+        for d in scan_static_heavy_defenses(screen, diamond, &ad_dir) {
+            cat.airdefenses.push((d.x, d.y, d.label));
+        }
+    }
+    if need_freeze {
+        let freeze_dir = Path::new("assets").join("templates").join("spells").join("freeze");
+        for d in scan_static_heavy_defenses(screen, diamond, &freeze_dir) {
+            let low = d.label.to_ascii_lowercase();
+            if low.starts_with("eagle") {
+                cat.eagles.push((d.x, d.y, d.label));
+            } else if low.starts_with("inferno") {
+                cat.infernos.push((d.x, d.y, d.label));
+            } else if low.starts_with("monolith") {
+                cat.monoliths.push((d.x, d.y, d.label));
+            }
+        }
+    }
+
+    tracing::info!(
+        "CSV Buildings: TH={:?} EAGLE={} INFERNO={} MONOLITH={} AIRDEF={}",
+        cat.townhall.as_ref().map(|(x, y, l)| format!("{}@({},{})", l, x, y)),
+        cat.eagles.len(),
+        cat.infernos.len(),
+        cat.monoliths.len(),
+        cat.airdefenses.len()
+    );
+    cat
+}
+
+fn pick_building_target_points(
+    bldg: &str,
+    slice8: Slice8,
+    cmd: &MakeCommand,
+    diamond: (i32, i32, i32, i32),
+    tile_px: f32,
+    bounds: (i32, i32, i32, i32),
+    catalog: &CsvBuildingCatalog,
+) -> std::result::Result<Vec<(i32, i32)>, String> {
+    let key = bldg.trim().to_ascii_uppercase();
+    let owned_th;
+    let candidates: &[(i32, i32, String)] = match key.as_str() {
+        "TOWNHALL" | "TH" => {
+            owned_th = catalog.townhall.iter().cloned().collect::<Vec<_>>();
+            &owned_th
+        }
+        "EAGLE" => &catalog.eagles,
+        "INFERNO" => &catalog.infernos,
+        "MONOLITH" => &catalog.monoliths,
+        "AIRDEFENSE" | "AD" => &catalog.airdefenses,
+        _ => return Err(format!("building_target_unsupported:{}", bldg)),
+    };
+
+    if candidates.is_empty() {
+        return Err(format!("building_not_found:{}", key));
+    }
+
+    let (ext_pt, int_pt) = slice8.ext_int_segment(diamond);
+    let smx = (ext_pt.0 + int_pt.0) * 0.5;
+    let smy = (ext_pt.1 + int_pt.1) * 0.5;
+    let dist2 = |x: i32, y: i32| {
+        let dx = x as f32 - smx;
+        let dy = y as f32 - smy;
+        dx * dx + dy * dy
+    };
+
+    let is_singleton = matches!(key.as_str(), "TOWNHALL" | "TH" | "EAGLE" | "MONOLITH");
+    let chosen = if is_singleton && candidates.len() == 1 {
+        &candidates[0]
+    } else {
+        let mut octant_hits: Vec<&(i32, i32, String)> = candidates
+            .iter()
+            .filter(|(x, y, _)| point_slice8(*x, *y, diamond) == slice8)
+            .collect();
+        if octant_hits.is_empty() {
+            octant_hits = candidates
+                .iter()
+                .filter(|(x, y, _)| point_slice8(*x, *y, diamond).parent_edge() == slice8.parent_edge())
+                .collect();
+        }
+        if octant_hits.is_empty() {
+            return Err(format!("building_not_on_side:{}:{}", key, slice8.as_str()));
+        }
+        octant_hits.sort_by(|a, b| {
+            dist2(a.0, a.1)
+                .partial_cmp(&dist2(b.0, b.1))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        octant_hits[0]
+    };
+
+    let (nx, ny) = isometric_outward_normal(slice8.parent_edge(), diamond);
+    let shift = cmd.add_tiles as f32 * tile_px;
+    let bx = (chosen.0 as f32 + nx * shift)
+        .round()
+        .clamp(bounds.0 as f32, bounds.1 as f32) as i32;
+    let by = (chosen.1 as f32 + ny * shift)
+        .round()
+        .clamp(bounds.2 as f32, bounds.3 as f32) as i32;
+
+    if cmd.drop_points == 5 {
+        let ring = [(bx, by), (bx - 12, by), (bx + 12, by), (bx, by - 12), (bx, by + 12)];
+        return Ok(ring
+            .into_iter()
+            .map(|(x, y)| (x.clamp(bounds.0, bounds.1), y.clamp(bounds.2, bounds.3)))
+            .collect());
+    }
+    Ok(vec![(bx, by)])
 }
 
 /// Deterministic helper for `resolve_main_side` (unit tests & reproducible previews).
@@ -355,24 +550,31 @@ fn interpolate_f32(a: (f32, f32), b: (f32, f32), count: usize) -> Vec<(i32, i32)
 ///
 /// Positive `add_tiles` pushes outward from the edge; negative `add_tiles` pushes inward
 /// toward the village center (for Spell drops).
-pub fn build_make_vector(
+pub fn build_make_vector_with_buildings(
     cmd: &MakeCommand,
     diamond: (i32, i32, i32, i32),
     main_side: Side4,
     tile_px_override: Option<f32>,
     bounds: (i32, i32, i32, i32),
     apply_jitter: bool,
+    buildings: Option<&CsvBuildingCatalog>,
 ) -> std::result::Result<(Slice8, Vec<(i32, i32)>), String> {
-    if let Some(bldg) = &cmd.target_building {
-        return Err(format!("building_target_unsupported:{}", bldg));
-    }
     let Some(slice8) = resolve_csv_slice8(main_side, &cmd.side) else {
         return Err(format!("unknown_side:{}", cmd.side));
     };
-
     let tile_px = tile_px_override
         .unwrap_or_else(|| diamond_tile_px(diamond))
         .max(1.0);
+
+    if let Some(bldg) = &cmd.target_building {
+        let Some(cat) = buildings else {
+            return Err(format!("building_target_unsupported:{}", bldg));
+        };
+        let pts = pick_building_target_points(
+            bldg, slice8, cmd, diamond, tile_px, bounds, cat,
+        )?;
+        return Ok((slice8, pts));
+    }
     let (ext_pt, int_pt) = slice8.ext_int_segment(diamond);
     let (nx, ny) = isometric_outward_normal(slice8.parent_edge(), diamond);
     let shift = cmd.add_tiles as f32 * tile_px;
@@ -424,13 +626,34 @@ pub fn build_make_vector(
     Ok((slice8, pts))
 }
 
-/// Build a deterministic dry-run plan for all `MAKE` lines in `csv` (for Vision Tester preview).
-pub fn plan_csv_dry_run(
+/// Build a `MAKE` vector without building detection (skips `target_building` lines).
+pub fn build_make_vector(
+    cmd: &MakeCommand,
+    diamond: (i32, i32, i32, i32),
+    main_side: Side4,
+    tile_px_override: Option<f32>,
+    bounds: (i32, i32, i32, i32),
+    apply_jitter: bool,
+) -> std::result::Result<(Slice8, Vec<(i32, i32)>), String> {
+    build_make_vector_with_buildings(
+        cmd,
+        diamond,
+        main_side,
+        tile_px_override,
+        bounds,
+        apply_jitter,
+        None,
+    )
+}
+
+/// Build a deterministic dry-run plan for all `MAKE` lines in `csv` (with optional building catalog).
+pub fn plan_csv_dry_run_with_buildings(
     csv: &AttackCsv,
     diamond: (i32, i32, i32, i32),
     main_side: Side4,
     tile_px_override: Option<f32>,
     deploy_bounds: (i32, i32, i32, i32),
+    buildings: Option<&CsvBuildingCatalog>,
 ) -> CsvDryRunPlan {
     let tile_px = tile_px_override
         .unwrap_or_else(|| diamond_tile_px(diamond))
@@ -440,7 +663,15 @@ pub fn plan_csv_dry_run(
     let mut skipped_count = 0usize;
 
     for cmd in &csv.make {
-        match build_make_vector(cmd, diamond, main_side, Some(tile_px), deploy_bounds, false) {
+        match build_make_vector_with_buildings(
+            cmd,
+            diamond,
+            main_side,
+            Some(tile_px),
+            deploy_bounds,
+            false,
+            buildings,
+        ) {
             Ok((slice8, pts)) => {
                 ok_count += 1;
                 vectors.push(PlannedVector {
@@ -482,6 +713,24 @@ pub fn plan_csv_dry_run(
         ok_count,
         skipped_count,
     }
+}
+
+/// Build a deterministic dry-run plan for all `MAKE` lines in `csv` (no building scan).
+pub fn plan_csv_dry_run(
+    csv: &AttackCsv,
+    diamond: (i32, i32, i32, i32),
+    main_side: Side4,
+    tile_px_override: Option<f32>,
+    deploy_bounds: (i32, i32, i32, i32),
+) -> CsvDryRunPlan {
+    plan_csv_dry_run_with_buildings(
+        csv,
+        diamond,
+        main_side,
+        tile_px_override,
+        deploy_bounds,
+        None,
+    )
 }
 
 /// Parse delay string like `"50-70"` or `"200"` into milliseconds.
@@ -757,55 +1006,167 @@ pub fn build_drop_tap_schedule(
     out
 }
 
-struct CsvDroppedHero {
+#[derive(Debug, Clone)]
+struct ScheduledHero {
     name: String,
     tap_x: i32,
     tap_y: i32,
     dropped_at: Instant,
+    activate_at: Instant,
     activated: bool,
 }
 
-async fn activate_due_csv_heroes(
-    bot: &Bot,
-    dropped_heroes: &mut [CsvDroppedHero],
-    phase: &str,
-) {
-    for hero in dropped_heroes {
-        if hero.activated {
-            continue;
+/// Reusable cooperative Hero ability scheduler.
+///
+/// Wakes sleeps right at each hero's exact `activate_at` deadline, resets `last_selected_slot`
+/// whenever a hero ability steals AttackBar focus, shifts deadlines across Pause durations,
+/// and stays 100% safe on Stop without detached background tasks.
+#[derive(Debug, Clone, Default)]
+pub struct HeroAbilityScheduler {
+    heroes: Vec<ScheduledHero>,
+}
+
+impl HeroAbilityScheduler {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Register a dropped hero once (no duplicate timers for the same hero name).
+    pub fn register_if_hero(&mut self, slot: &AttackSlot, delay_secs: u64) {
+        if slot.kind != UnitKind::Hero || self.heroes.iter().any(|h| h.name == slot.name) {
+            return;
         }
-        let delay = Duration::from_secs(
-            bot.config
-                .attack
-                .hero_delays
-                .delay_for(&hero.name, bot.config.attack.hero_ability_delay_secs),
-        );
-        if hero.dropped_at.elapsed() >= delay {
-            tracing::info!(
-                "CSV {}: aktivasi ability Hero {} ({}s sejak turun)",
-                phase,
-                hero.name,
-                hero.dropped_at.elapsed().as_secs()
-            );
-            let _ = bot.emulator.tap(hero.tap_x, hero.tap_y).await;
-            hero.activated = true;
+        let now = Instant::now();
+        self.heroes.push(ScheduledHero {
+            name: slot.name.clone(),
+            tap_x: slot.tap_x,
+            tap_y: slot.tap_y,
+            dropped_at: now,
+            activate_at: now + Duration::from_secs(delay_secs),
+            activated: false,
+        });
+    }
+
+    /// Shift pending deadlines forward when the bot was paused.
+    pub fn shift_for_pause(&mut self, paused: Duration) {
+        if paused.is_zero() {
+            return;
         }
+        for h in &mut self.heroes {
+            if !h.activated {
+                h.dropped_at += paused;
+                h.activate_at += paused;
+            }
+        }
+    }
+
+    /// Earliest pending hero ability deadline, if any.
+    pub fn next_deadline(&self) -> Option<Instant> {
+        self.heroes
+            .iter()
+            .filter(|h| !h.activated)
+            .map(|h| h.activate_at)
+            .min()
+    }
+
+    /// Tap any hero abilities whose deadline has arrived, resetting `last_selected_slot = None`.
+    pub async fn activate_due(
+        &mut self,
+        bot: &Bot,
+        phase: &str,
+        last_selected_slot: &mut Option<usize>,
+    ) -> bool {
+        let now = Instant::now();
+        let mut any_tapped = false;
+        for h in &mut self.heroes {
+            if !h.activated && now >= h.activate_at {
+                let elapsed_ms = now.saturating_duration_since(h.dropped_at).as_millis();
+                tracing::info!(
+                    "CSV {}: aktivasi ability Hero {} ({:.1}s sejak turun)",
+                    phase,
+                    h.name,
+                    elapsed_ms as f32 / 1000.0
+                );
+                let _ = bot.emulator.tap(h.tap_x, h.tap_y).await;
+                h.activated = true;
+                any_tapped = true;
+            }
+        }
+        if any_tapped {
+            *last_selected_slot = None;
+        }
+        any_tapped
+    }
+
+    /// Return unactivated hero taps to hand off cleanly to `monitor_battle_until_end`.
+    pub fn remaining_unactivated(&self) -> Vec<(String, i32, i32)> {
+        self.heroes
+            .iter()
+            .filter(|h| !h.activated)
+            .map(|h| (h.name.clone(), h.tap_x, h.tap_y))
+            .collect()
     }
 }
 
+/// Sleep for `total` while firing due hero abilities right on their millisecond deadlines
+/// and honoring cooperative Pause/Stop (`check_control`).
+pub async fn sleep_with_heroes(
+    bot: &Bot,
+    total: Duration,
+    phase: &str,
+    heroes: &mut HeroAbilityScheduler,
+    last_selected_slot: &mut Option<usize>,
+) -> Result<Duration> {
+    let mut paused_total = check_control().await?;
+    heroes.shift_for_pause(paused_total);
+    heroes.activate_due(bot, phase, last_selected_slot).await;
+
+    if total.is_zero() {
+        return Ok(paused_total);
+    }
+
+    let mut deadline = Instant::now() + total + paused_total;
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let mut target = deadline;
+        if let Some(hero_at) = heroes.next_deadline() {
+            if hero_at < target {
+                target = hero_at;
+            }
+        }
+        let slice = target
+            .saturating_duration_since(now)
+            .min(Duration::from_millis(100));
+        if !slice.is_zero() {
+            tokio::time::sleep(slice).await;
+        }
+        let paused = check_control().await?;
+        if !paused.is_zero() {
+            paused_total += paused;
+            deadline += paused;
+            heroes.shift_for_pause(paused);
+        }
+        heroes.activate_due(bot, phase, last_selected_slot).await;
+    }
+    Ok(paused_total)
+}
+
 /// Sleep until `Instant::now() + total_ms` (accurate even with screen capture overhead),
-/// activating due hero abilities and checking every ~1s for early battle end.
-/// Returns `Ok(true)` if the battle has already ended.
+/// firing due hero abilities on exact deadlines and checking every ~1s for early battle end.
 async fn sleep_csv_checking_end(
     bot: &mut Bot,
     total_ms: u64,
     label: &str,
-    dropped_heroes: &mut [CsvDroppedHero],
+    heroes: &mut HeroAbilityScheduler,
+    last_selected_slot: &mut Option<usize>,
 ) -> Result<bool> {
     if total_ms == 0 {
         return Ok(false);
     }
-    let deadline = Instant::now() + Duration::from_millis(total_ms);
+    let mut deadline = Instant::now() + Duration::from_millis(total_ms);
     let analyzer = ColorAnalyzer::new();
     loop {
         let rem = deadline.saturating_duration_since(Instant::now());
@@ -813,9 +1174,8 @@ async fn sleep_csv_checking_end(
             break;
         }
         let chunk = rem.min(Duration::from_millis(1000));
-        sleep_control(chunk).await?;
-        check_control().await?;
-        activate_due_csv_heroes(bot, dropped_heroes, label).await;
+        let paused = sleep_with_heroes(bot, chunk, label, heroes, last_selected_slot).await?;
+        deadline += paused;
 
         if total_ms > 1000
             && deadline.saturating_duration_since(Instant::now()) >= Duration::from_millis(400)
@@ -839,23 +1199,10 @@ async fn sleep_csv_checking_end(
                     return Ok(true);
                 }
             }
+            heroes.activate_due(bot, label, last_selected_slot).await;
         }
     }
     Ok(false)
-}
-
-fn push_hero_once(dropped_heroes: &mut Vec<CsvDroppedHero>, slot: &AttackSlot) {
-    if slot.kind == UnitKind::Hero
-        && !dropped_heroes.iter().any(|h| h.name == slot.name)
-    {
-        dropped_heroes.push(CsvDroppedHero {
-            name: slot.name.clone(),
-            tap_x: slot.tap_x,
-            tap_y: slot.tap_y,
-            dropped_at: Instant::now(),
-            activated: false,
-        });
-    }
 }
 
 /// Execute a `DROP` schedule draining across all matching slots (e.g. own + CC `LightningSpell`).
@@ -868,7 +1215,7 @@ async fn execute_drop_multi_slot(
     fixed_slot_pos: Option<usize>,
     total_qty: u32,
     last_selected_slot: &mut Option<usize>,
-    dropped_heroes: &mut Vec<CsvDroppedHero>,
+    heroes: &mut HeroAbilityScheduler,
 ) -> Result<(u32, bool)> {
     let schedule = build_drop_tap_schedule(vec_keys, vectors, &cmd.index, total_qty);
     if schedule.is_empty() {
@@ -929,28 +1276,62 @@ async fn execute_drop_multi_slot(
         let slot_idx = bar.slots[active_pos].slot_index;
         let tap_x = bar.slots[active_pos].tap_x;
         let tap_y = bar.slots[active_pos].tap_y;
+        let phase = format!("DROP#{}", cmd.line_no);
         if *last_selected_slot != Some(slot_idx) {
             check_control().await?;
             bot.emulator.tap(tap_x, tap_y).await?;
             *last_selected_slot = Some(slot_idx);
             let select_ms = parse_delay_ms(&cmd.delay_change).max(50);
-            sleep_control(Duration::from_millis(select_ms)).await?;
+            sleep_with_heroes(
+                bot,
+                Duration::from_millis(select_ms),
+                &phase,
+                heroes,
+                last_selected_slot,
+            )
+            .await?;
+            // Hero ability may have fired during select sleep and reset last_selected_slot
+            if *last_selected_slot != Some(slot_idx) {
+                check_control().await?;
+                bot.emulator.tap(tap_x, tap_y).await?;
+                *last_selected_slot = Some(slot_idx);
+            }
         }
 
         check_control().await?;
         bot.emulator.tap(tap.x, tap.y).await?;
         bar.slots[active_pos].amount -= 1;
         deployed += 1;
-        push_hero_once(dropped_heroes, &bar.slots[active_pos]);
+        if bar.slots[active_pos].kind == UnitKind::Hero {
+            let delay_secs = bot.config.attack.hero_delays.delay_for(
+                &bar.slots[active_pos].name,
+                bot.config.attack.hero_ability_delay_secs,
+            );
+            heroes.register_if_hero(&bar.slots[active_pos], delay_secs);
+        }
 
         let drop_ms = parse_delay_ms(&cmd.delay_drop);
         if drop_ms > 0 {
-            sleep_control(Duration::from_millis(drop_ms)).await?;
+            sleep_with_heroes(
+                bot,
+                Duration::from_millis(drop_ms),
+                &phase,
+                heroes,
+                last_selected_slot,
+            )
+            .await?;
         }
         if tap.change_after {
             let change_ms = parse_delay_ms(&cmd.delay_change);
             if change_ms > 0 {
-                sleep_control(Duration::from_millis(change_ms)).await?;
+                sleep_with_heroes(
+                    bot,
+                    Duration::from_millis(change_ms),
+                    &phase,
+                    heroes,
+                    last_selected_slot,
+                )
+                .await?;
             }
         }
     }
@@ -960,7 +1341,8 @@ async fn execute_drop_multi_slot(
         bot,
         sleep_after_ms,
         &format!("DROP#{}", cmd.line_no),
-        dropped_heroes,
+        heroes,
+        last_selected_slot,
     )
     .await?;
 
@@ -985,7 +1367,7 @@ async fn execute_drop(
     vectors: &HashMap<String, Vec<(i32, i32)>>,
     bar: &mut AttackBar,
     last_selected_slot: &mut Option<usize>,
-    dropped_heroes: &mut Vec<CsvDroppedHero>,
+    heroes: &mut HeroAbilityScheduler,
 ) -> Result<(u32, bool)> {
     let vec_keys = parse_vector_keys(&cmd.vector);
     if vec_keys.is_empty() {
@@ -1023,7 +1405,7 @@ async fn execute_drop(
                 Some(pos),
                 avail,
                 last_selected_slot,
-                dropped_heroes,
+                heroes,
             )
             .await?;
             total_deployed += dep;
@@ -1044,7 +1426,7 @@ async fn execute_drop(
         None,
         total_qty,
         last_selected_slot,
-        dropped_heroes,
+        heroes,
     )
     .await
 }
@@ -1061,6 +1443,7 @@ pub async fn run_csv_attack(
     let vs = get_village_size_with_scope(&img, ScanScope::AllSceneries);
     let diamond = vs.diamond.unwrap_or((99, 903, 59, 672));
     let main_side = resolve_main_side(&csv.side.forced_side);
+    let buildings = scan_csv_target_buildings(&img, diamond, csv);
 
     tracing::info!(
         "CSV Attack: scenery={} diamond={:?} forced='{}' main_side={} steps={} ignored_legacy={} warnings={}",
@@ -1075,20 +1458,21 @@ pub async fn run_csv_attack(
 
     let mut vectors: HashMap<String, Vec<(i32, i32)>> = HashMap::new();
     let mut last_selected_slot: Option<usize> = None;
-    let mut dropped_heroes: Vec<CsvDroppedHero> = Vec::new();
+    let mut heroes = HeroAbilityScheduler::new();
     let mut units_deployed = 0u32;
 
     for step in &csv.steps {
         check_control().await?;
         match step {
             CsvStep::Make(cmd) => {
-                match build_make_vector(
+                match build_make_vector_with_buildings(
                     cmd,
                     diamond,
                     main_side,
                     None,
                     CSV_DEPLOY_BOUNDS,
                     true,
+                    Some(&buildings),
                 ) {
                     Ok((slice8, pts)) => {
                         tracing::debug!(
@@ -1122,7 +1506,7 @@ pub async fn run_csv_attack(
                     &vectors,
                     bar,
                     &mut last_selected_slot,
-                    &mut dropped_heroes,
+                    &mut heroes,
                 )
                 .await?;
                 units_deployed += dep;
@@ -1144,7 +1528,8 @@ pub async fn run_csv_attack(
                         bot,
                         wait_ms,
                         &format!("WAIT#{}", cmd.line_no),
-                        &mut dropped_heroes,
+                        &mut heroes,
+                        &mut last_selected_slot,
                     )
                     .await?
                     {
@@ -1175,14 +1560,12 @@ pub async fn run_csv_attack(
                 last_selected_slot = None;
             }
         }
-        activate_due_csv_heroes(bot, &mut dropped_heroes, "CSV step").await;
+        heroes
+            .activate_due(bot, "CSV step", &mut last_selected_slot)
+            .await;
     }
 
-    let remaining_hero_taps: Vec<(String, i32, i32)> = dropped_heroes
-        .into_iter()
-        .filter(|h| !h.activated)
-        .map(|h| (h.name, h.tap_x, h.tap_y))
-        .collect();
+    let remaining_hero_taps = heroes.remaining_unactivated();
     let outcome =
         monitor_battle_until_end(bot, bar, target_loot, &remaining_hero_taps, started).await?;
 
@@ -1377,5 +1760,86 @@ mod tests {
         };
         assert_eq!(find_slot_pos(&bar, "Castle"), Some(1));
         assert_eq!(find_slot_pos(&bar, "LSpell"), Some(3));
+    }
+
+    #[test]
+    fn point_slice8_covers_all_8_octants() {
+        let d = (100, 900, 60, 660);
+        assert_eq!(point_slice8(420, 150, d), Slice8::TopLeftUp);
+        assert_eq!(point_slice8(200, 320, d), Slice8::TopLeftDown);
+        assert_eq!(point_slice8(580, 150, d), Slice8::TopRightUp);
+        assert_eq!(point_slice8(800, 320, d), Slice8::TopRightDown);
+        assert_eq!(point_slice8(800, 400, d), Slice8::BottomRightUp);
+        assert_eq!(point_slice8(580, 580, d), Slice8::BottomRightDown);
+        assert_eq!(point_slice8(200, 400, d), Slice8::BottomLeftUp);
+        assert_eq!(point_slice8(420, 580, d), Slice8::BottomLeftDown);
+    }
+
+    #[test]
+    fn building_target_resolves_unique_and_side_filtered_defenses() {
+        let csv = parse_attack_csv_str(
+            "SIDE|0|0|0|0|0|0|0|TOP-LEFT|\n\
+             MAKE|P|FRONT-LEFT|1|0|IGNORE|0|0|TOWNHALL|\n\
+             MAKE|B|RIGHT-FRONT|1|0|IGNORE|0|0|EAGLE|\n\
+             MAKE|E|FRONT-LEFT|1|0|IGNORE|0|0|AIRDEFENSE|\n\
+             MAKE|I|BACK-LEFT|1|0|IGNORE|0|0|AIRDEFENSE|\n\
+             MAKE|X|FRONT-LEFT|1|0|IGNORE|0|0|XBOW|\n",
+        )
+        .unwrap();
+        let cat = CsvBuildingCatalog {
+            townhall: Some((520, 370, "TH16".to_string())),
+            eagles: vec![(600, 300, "Eagle_6".to_string())],
+            infernos: vec![],
+            monoliths: vec![],
+            airdefenses: vec![
+                (420, 160, "AirDef_14".to_string()),
+            ],
+        };
+        let plan = plan_csv_dry_run_with_buildings(
+            &csv,
+            (100, 900, 60, 660),
+            Side4::TopLeft,
+            None,
+            CSV_DEPLOY_BOUNDS,
+            Some(&cat),
+        );
+        assert_eq!(plan.ok_count, 3);
+        assert_eq!(plan.skipped_count, 2);
+        assert_eq!(plan.vectors[0].points, vec![(520, 370)]);
+        assert_eq!(plan.vectors[1].points, vec![(600, 300)]);
+        assert_eq!(plan.vectors[2].points, vec![(420, 160)]);
+        assert_eq!(
+            plan.vectors[3].skip_reason.as_deref(),
+            Some("building_not_on_side:AIRDEFENSE:BOTTOM-RIGHT-UP")
+        );
+        assert_eq!(
+            plan.vectors[4].skip_reason.as_deref(),
+            Some("building_target_unsupported:XBOW")
+        );
+    }
+
+    #[test]
+    fn hero_scheduler_orders_deadlines_and_shifts_pause() {
+        let mk_hero = |idx: usize, name: &str| AttackSlot {
+            slot_index: idx,
+            name: name.to_string(),
+            kind: UnitKind::Hero,
+            amount: 1,
+            tap_x: 300 + idx as i32 * 50,
+            tap_y: 690,
+            ocr_x: 0,
+            ocr_y: 0,
+            header_pixel: None,
+        };
+        let mut sched = HeroAbilityScheduler::new();
+        sched.register_if_hero(&mk_hero(4, "ArcherQueen"), 12);
+        sched.register_if_hero(&mk_hero(6, "GrandWarden"), 8);
+        sched.register_if_hero(&mk_hero(4, "ArcherQueen"), 12); // duplicate ignored
+        assert_eq!(sched.remaining_unactivated().len(), 2);
+
+        let before = sched.next_deadline().unwrap();
+        sched.shift_for_pause(Duration::from_secs(5));
+        let after = sched.next_deadline().unwrap();
+        assert_eq!(after.duration_since(before), Duration::from_secs(5));
     }
 }

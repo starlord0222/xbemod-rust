@@ -5756,10 +5756,33 @@ pub async fn test_csv_attack_preview(bot: &mut crate::Bot) -> Result<String> {
     let diamond = vs.diamond.unwrap_or((99, 903, 59, 672));
     let bounds = crate::attack::csv::CSV_DEPLOY_BOUNDS;
     let main_side = crate::attack::csv::resolve_main_side(&csv.side.forced_side);
-    let plan = crate::attack::csv::plan_csv_dry_run(&csv, diamond, main_side, None, bounds);
+    let buildings = crate::attack::csv::scan_csv_target_buildings(&screen, diamond, &csv);
+    let plan = crate::attack::csv::plan_csv_dry_run_with_buildings(
+        &csv,
+        diamond,
+        main_side,
+        None,
+        bounds,
+        Some(&buildings),
+    );
     let tile_px = plan.tile_px;
 
     let mut overlay = screen.clone();
+
+    // Draw detected target buildings (pink boxes)
+    let bldg_color = (255, 100, 180, 255);
+    if let Some((bx, by, _)) = &buildings.townhall {
+        crate::helpers::pixels::draw_rect(&mut overlay, bx - 10, by - 10, 21, 21, bldg_color, 2);
+    }
+    for (bx, by, _) in buildings
+        .eagles
+        .iter()
+        .chain(buildings.infernos.iter())
+        .chain(buildings.monoliths.iter())
+        .chain(buildings.airdefenses.iter())
+    {
+        crate::helpers::pixels::draw_rect(&mut overlay, bx - 9, by - 9, 19, 19, bldg_color, 2);
+    }
 
     // Draw village diamond (cyan)
     let (dl, dr, dt, db) = diamond;
