@@ -64,7 +64,7 @@ pub async fn test_upgrades_cmd(
             let name_crop =
                 imageops::crop_imm(&screen, ncx as u32, crop_y as u32, ncw, nch).to_image();
             if let Err(e) = name_crop.save(dbg_dir.join(format!("cand_{:02}_y{}_name.png", idx, c.anchor_y))) {
-                tracing::warn!("Gagal simpan name crop row {}: {}", idx, e);
+                tracing::warn!("Failed to save name crop row {}: {}", idx, e);
             }
         }
         draw_rect(&mut screen, ncx, crop_y, ncw, nch, (0, 120, 255, 255), 2); // Biru: name
@@ -88,9 +88,9 @@ pub async fn test_upgrades_cmd(
 
     let out = dbg_dir.join("rows.png");
     if let Err(e) = screen.save(&out) {
-        tracing::warn!("test_upgrades_cmd: gagal simpan {}: {}", out.display(), e);
+        tracing::warn!("test_upgrades_cmd: failed to save {}: {}", out.display(), e);
     } else {
-        tracing::info!("test_upgrades_cmd: debug disimpan ke {}", out.display());
+        tracing::info!("test_upgrades_cmd: debug saved to {}", out.display());
     }
 
     Ok(())

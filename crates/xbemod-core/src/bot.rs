@@ -255,7 +255,7 @@ impl Bot {
             return Ok(None);
         }
         self.set_telemetry_step(xbemod_common::tr("step.converging_camera"));
-        tracing::info!("Menyesuaikan kamera desa (zoomout & center)...");
+        tracing::info!("Adjusting village camera (zoomout & center)...");
         let res = converge_view(self, 6, 25, 0.9, 1.2, false).await?;
         tracing::info!(
             "converge_view: success={} zoom={:.3} centered={} reason={}",
@@ -511,7 +511,7 @@ impl Bot {
             if crate::control::is_stopped_error(&e) || self.run_state() == RunState::Stopped {
                 return Err(e);
             }
-            tracing::warn!("ensure_game_alive gagal ({}), mencoba recover emulator...", e);
+            tracing::warn!("ensure_game_alive failed ({}), attempting emulator recovery...", e);
             self.emulator.relaunch().await?;
             crate::control::check_control().await?;
             self.needs_converge = true;
@@ -575,13 +575,13 @@ impl Bot {
         // Tahap 1: Restart app jika proses game masih hidup tapi freeze.
         if !self.package.is_empty() {
             tracing::warn!(
-                "wait_main_screen gagal ({}); game kemungkinan freeze, restart app {}...",
+                "wait_main_screen failed ({}); game may be frozen, restarting app {}...",
                 err,
                 self.package
             );
             self.set_telemetry_step(xbemod_common::tr("step.recover_restart_app"));
             if let Err(re) = self.emulator.restart_app(&self.package).await {
-                tracing::warn!("restart_app gagal: {}", re);
+                tracing::warn!("restart_app failed: {}", re);
             } else {
                 crate::control::sleep_control(Duration::from_secs(3)).await?;
                 self.needs_converge = true;
@@ -603,14 +603,14 @@ impl Bot {
                         {
                             return Err(e2.into());
                         }
-                        tracing::warn!("Restart app belum memulihkan main screen ({})", e2);
+                        tracing::warn!("App restart did not recover main screen yet ({})", e2);
                     }
                 }
             }
         }
 
         // Tahap 2: Full emulator relaunch.
-        tracing::warn!("Memicu emulator.relaunch() untuk memulihkan game freeze...");
+        tracing::warn!("Triggering emulator.relaunch() to recover frozen game...");
         self.set_telemetry_step(xbemod_common::tr("step.recover_relaunch_emu"));
         self.emulator.relaunch().await?;
         crate::control::check_control().await?;
@@ -643,9 +643,9 @@ impl Bot {
     async fn ensure_main_village(&mut self, timeout: Duration) -> Result<()> {
         let kind = self.recover_main_screen_kind(timeout).await?;
         if kind == MainKind::Builder {
-            tracing::warn!("Bot berada di Builder Base padahal butuh Main Village!");
+            tracing::warn!("Bot is in Builder Base when Main Village is required!");
             if !crate::builderbase::switch_to_main_village(self, timeout).await? {
-                tracing::warn!("ensure_main_village: gagal kembali via boat, coba recover ulang");
+                tracing::warn!("ensure_main_village: failed to return via boat, retrying recovery");
                 let _ = self.recover_main_screen_kind(timeout).await?;
             }
         }
@@ -1018,7 +1018,7 @@ impl Bot {
             return Ok(false);
         }
         if !report.ok {
-            tracing::warn!("Skip Wall Upgrade: village report gagal membaca total builder (ok=false)");
+            tracing::warn!("Skip Wall Upgrade: village report failed to read total builders (ok=false)");
             return Ok(false);
         }
         if report.free_builders == 0 {
@@ -1042,10 +1042,10 @@ impl Bot {
 
         let mut ran_upgrade = false;
         if !self.auto_upgrade_config.enabled {
-            tracing::info!("Skip auto-upgrade: nonaktif di konfigurasi");
+            tracing::info!("Skip auto-upgrade: disabled in config");
         } else if !report.ok {
             tracing::warn!(
-                "Skip auto-upgrade: village report gagal membaca total builder (ok=false)"
+                "Skip auto-upgrade: village report failed to read total builders (ok=false)"
             );
         } else if !self.any_upgrade_module_eligible(report.free_builders) {
             tracing::info!(
@@ -1055,7 +1055,7 @@ impl Bot {
         } else {
             if report.free_builders == 0 {
                 tracing::info!(
-                    "Builders 0/{}, masuk auto-upgrade untuk cek Potion/Lab/Blacksmith/PetHouse",
+                    "Builders 0/{}, entering auto-upgrade to check Potion/Lab/Blacksmith/PetHouse",
                     report.total_builders
                 );
             }
@@ -1132,7 +1132,7 @@ impl Bot {
                     }
                 }
                 Err(e) => {
-                    tracing::warn!("FirstCheck: collect_treasury gagal ({})", e);
+                    tracing::warn!("FirstCheck: collect_treasury failed ({})", e);
                 }
             }
             if let Some(cont) = self.check_abort() {
@@ -1155,7 +1155,7 @@ impl Bot {
         )
         .await
         {
-            tracing::warn!("FirstCheck: gagal deteksi own TH ({})", e);
+            tracing::warn!("FirstCheck: failed to detect own TH ({})", e);
         }
         let report = self.read_village_report().await?;
         if let Some(cont) = self.check_abort() {
@@ -1212,7 +1212,7 @@ impl Bot {
             let run_wall_now = can_try_wall && (halted || early_wall_affordable);
             let run_auto_now = halted && can_try_upgrade;
             tracing::info!(
-                "FirstCheck: trigger upgrade awal (halted={} halt_when={:?} G={} E={} D={} early_wall={}({}) G_val={} minG={} E_val={} minE={}) -> wall={}, auto_upgrade={}",
+                "FirstCheck: early upgrade triggered (halted={} halt_when={:?} G={} E={} D={} early_wall={}({}) G_val={} minG={} E_val={} minE={}) -> wall={}, auto_upgrade={}",
                 halted,
                 halt_when,
                 status.gold_full,
@@ -1270,7 +1270,7 @@ impl Bot {
             let (still_halted, _) = self.check_storage_halted().await?;
             halted = still_halted;
             if !halted {
-                tracing::info!("FirstCheck: resource berkurang setelah Auto-Upgrade; lanjut normal!");
+                tracing::info!("FirstCheck: resources decreased after Auto-Upgrade; continuing normally!");
             }
         } else {
             let wall_cache_str = match &self.main_wall_cache {
@@ -1278,7 +1278,7 @@ impl Bot {
                 None => "None".to_string(),
             };
             tracing::info!(
-                "FirstCheck: skip upgrade awal (halted={} [G={} E={} D={} when={:?}], report_ok={}, builders={}/{}, G={} minG={}, E={} minE={}, walls_en={}, can_wall={}, early_wall={}({}), can_auto={}, wall_cache=[{}])",
+                "FirstCheck: skipping early upgrade (halted={} [G={} E={} D={} when={:?}], report_ok={}, builders={}/{}, G={} minG={}, E={} minE={}, walls_en={}, can_wall={}, early_wall={}({}), can_auto={}, wall_cache=[{}])",
                 halted,
                 status.gold_full,
                 status.elixir_full,
@@ -1307,7 +1307,7 @@ impl Bot {
 
         if halted {
             tracing::warn!(
-                "FirstCheck: storage tetap penuh ({:?}); flag halted=true (action={:?})",
+                "FirstCheck: storage still full ({:?}); setting halted=true (action={:?})",
                 halt_when,
                 self.config.search.halt_attack_action
             );
@@ -1398,7 +1398,7 @@ impl Bot {
                 && !(self.should_bypass_halt_for_cg() && self.cg_active_mv_challenge)
             {
                 tracing::info!(
-                    "attack_loop: storage penuh & tidak ada MV Clan Games challenge aktif (score_halted={}); hentikan MV attack.",
+                    "attack_loop: storage full & no active MV Clan Games challenge (score_halted={}); stopping MV attack.",
                     self.cg_score_halted
                 );
                 mid_halted = true;
@@ -1406,13 +1406,13 @@ impl Bot {
             }
             if idx == 0 {
                 if let Err(e) = crate::village::super_troop::ensure_super_troop_boosted_for_bot(self).await {
-                    tracing::warn!("attack_loop: ensure_super_troop_boosted_for_bot gagal: {}", e);
+                    tracing::warn!("attack_loop: ensure_super_troop_boosted_for_bot failed: {}", e);
                 }
             }
             self.set_telemetry_step(&xbemod_common::tr_fmt("step.attack", &[("idx", &(idx + 1).to_string()), ("max", &max_attacks.to_string())]));
             let Some(summary) = crate::attack::run_attack_cycle(self).await? else {
                 tracing::info!(
-                    "attack_loop: attack {}/{} selesai tanpa battle (no troops / batal); akhiri attack loop.",
+                    "attack_loop: attack {}/{} ended without battle (no troops / aborted); ending attack loop.",
                     idx + 1,
                     max_attacks
                 );
@@ -1530,7 +1530,7 @@ impl Bot {
             if halted_now {
                 if self.should_bypass_halt_for_cg() && self.cg_active_mv_challenge {
                     tracing::info!(
-                        "attack_loop: storage penuh ({:?}) setelah attack #{}/{}, namun MV Clan Games challenge aktif -> lanjut attack.",
+                        "attack_loop: storage full ({:?}) after attack #{}/{}, but MV Clan Games challenge active -> continuing attack.",
                         halt_when,
                         idx + 1,
                         max_attacks
@@ -1538,7 +1538,7 @@ impl Bot {
                     mid_halted = true;
                 } else {
                     tracing::warn!(
-                        "attack_loop: storage penuh ({:?}) setelah attack #{}/{}; hentikan sisa attack pada cycle ini.",
+                        "attack_loop: storage full ({:?}) after attack #{}/{}; stopping remaining attacks this cycle.",
                         halt_when,
                         idx + 1,
                         max_attacks
@@ -1578,11 +1578,11 @@ impl Bot {
         match crate::village::daily_bonus::claim_daily_bonus(self).await {
             Ok(claimed) => {
                 if claimed > 0 {
-                    tracing::info!("Daily Bonus: {} reward berhasil diklaim.", claimed);
+                    tracing::info!("Daily Bonus: {} reward(s) claimed.", claimed);
                 }
             }
             Err(e) => {
-                tracing::warn!("Daily Bonus gagal: {e:#}");
+                tracing::warn!("Daily Bonus failed: {e:#}");
             }
         }
         self.last_daily_bonus_check = Some(Instant::now());
@@ -1601,11 +1601,11 @@ impl Bot {
         match crate::village::free_magic_items::collect_free_magic_items(self).await {
             Ok(used) => {
                 if used > 0 {
-                    tracing::info!("Free Magic Items: {} item berhasil dipakai.", used);
+                    tracing::info!("Free Magic Items: {} item(s) used.", used);
                 }
             }
             Err(e) => {
-                tracing::warn!("Free Magic Items gagal: {e:#}");
+                tracing::warn!("Free Magic Items failed: {e:#}");
             }
         }
         self.last_free_magic_check = Some(Instant::now());
@@ -1623,7 +1623,7 @@ impl Bot {
                     .collect_interval
                     .saturating_sub(now.saturating_duration_since(last))
                     .as_secs();
-                tracing::debug!("Achievements: cooldown aktif (sisa ~{}s), skip", rem);
+                tracing::debug!("Achievements: cooldown active (~{}s left), skipping", rem);
             }
             return Ok(());
         }
@@ -1645,11 +1645,11 @@ impl Bot {
             self.set_telemetry_step(xbemod_common::tr("step.cc_forge_gold"));
             match crate::village::clan_capital::collect_clan_capital_gold(self).await {
                 Ok(true) => {
-                    tracing::info!("Clan Capital Gold: berhasil diklaim.");
+                    tracing::info!("Clan Capital Gold: claimed.");
                 }
                 Ok(false) => {}
                 Err(e) => {
-                    tracing::warn!("Clan Capital Gold gagal: {e:#}");
+                    tracing::warn!("Clan Capital Gold failed: {e:#}");
                 }
             }
         }
@@ -1665,10 +1665,10 @@ impl Bot {
         self.set_telemetry_step(xbemod_common::tr("step.trader"));
         match crate::village::trader::run_trader_routine(self).await {
             Ok(msg) => {
-                tracing::info!("Trader selesai: {}", msg);
+                tracing::info!("Trader done: {}", msg);
             }
             Err(e) => {
-                tracing::warn!("Trader gagal: {e:#}");
+                tracing::warn!("Trader failed: {e:#}");
             }
         }
         Ok(())
@@ -1690,13 +1690,13 @@ impl Bot {
             }
             None => {
                 tracing::info!(
-                    "Capital Contribute: skip (last_cc_gold=None; menunggu pembacaan Forge/Raid)"
+                    "Capital Contribute: skipped (last_cc_gold=None; waiting for Forge/Raid reading)"
                 );
                 return Ok(());
             }
             Some(g) => {
                 tracing::info!(
-                    "Capital Contribute: last_cc_gold={} >= min={} -> masuk Capital Map",
+                    "Capital Contribute: last_cc_gold={} >= min={} -> entering Capital Map",
                     g,
                     min_gold
                 );
@@ -1715,7 +1715,7 @@ impl Bot {
                 );
             }
             Err(e) => {
-                tracing::warn!("Capital Contribute gagal: {e:#}");
+                tracing::warn!("Capital Contribute failed: {e:#}");
             }
         }
         Ok(())
@@ -1734,11 +1734,11 @@ impl Bot {
         match crate::village::obstacles::clear_obstacles(self).await {
             Ok(n) => {
                 if n > 0 {
-                    tracing::info!("Clear Obstacles: {} obstacle berhasil dihapus.", n);
+                    tracing::info!("Clear Obstacles: {} obstacle(s) removed.", n);
                 }
             }
             Err(e) => {
-                tracing::warn!("Clear Obstacles gagal: {e:#}");
+                tracing::warn!("Clear Obstacles failed: {e:#}");
             }
         }
         self.last_clear_obstacles_check = Some(Instant::now());
@@ -1752,11 +1752,11 @@ impl Bot {
         self.set_telemetry_step(xbemod_common::tr("step.clear_tombstones"));
         match crate::village::tombstones::clear_tombstones(self).await {
             Ok(true) => {
-                tracing::info!("Clear Tombstones: tombstone berhasil dibersihkan.");
+                tracing::info!("Clear Tombstones: tombstones cleared.");
             }
             Ok(false) => {}
             Err(e) => {
-                tracing::warn!("Clear Tombstones gagal: {e:#}");
+                tracing::warn!("Clear Tombstones failed: {e:#}");
             }
         }
         self.last_tombstones_check = Some(Instant::now());
@@ -1770,11 +1770,11 @@ impl Bot {
         self.set_telemetry_step(xbemod_common::tr("step.collect_loot_cart"));
         match crate::village::loot_cart::collect_loot_cart(self).await {
             Ok(true) => {
-                tracing::info!("Collect Loot Cart: berhasil diklaim.");
+                tracing::info!("Collect Loot Cart: claimed.");
             }
             Ok(false) => {}
             Err(e) => {
-                tracing::warn!("Collect Loot Cart gagal: {e:#}");
+                tracing::warn!("Collect Loot Cart failed: {e:#}");
             }
         }
         self.last_loot_cart_check = Some(Instant::now());
@@ -1980,12 +1980,12 @@ impl Bot {
                     if self.switch_accounts.len() <= 1 {
                         if self.should_bypass_halt_for_cg() {
                             tracing::info!(
-                                "Halt Attack ({:?}): StopBot ditahan sementara karena Clan Games aktif & belum mencapai limit.",
+                                "Halt Attack ({:?}): StopBot held temporarily while Clan Games active & below limit.",
                                 halt_when
                             );
                         } else {
                             tracing::warn!(
-                                "Halt Attack ({:?}): storage penuh pada mode single-account; menghentikan bot di akhir loop.",
+                                "Halt Attack ({:?}): storage full in single-account mode; stopping bot at end of loop.",
                                 halt_when
                             );
                             self.stop_reason = Some(format!("Storage penuh (Halt Attack: {:?})", halt_when));
@@ -1997,7 +1997,7 @@ impl Bot {
                         }
                     }
                     tracing::warn!(
-                        "Halt Attack ({:?}): multi-account aktif, StopBot dialihkan ke rotasi normal.",
+                        "Halt Attack ({:?}): multi-account active, switching StopBot to normal rotation.",
                         halt_when
                     );
                 }
@@ -2021,7 +2021,7 @@ impl Bot {
                         });
                         self.send_exclude_discord_alert(removed, halt_when, remaining);
                         tracing::warn!(
-                            "Halt Attack ({:?}): slot #{} dikeluarkan dari rotasi switch (sisa {} akun).",
+                            "Halt Attack ({:?}): slot #{} removed from switch rotation ({} account(s) left).",
                             halt_when,
                             removed,
                             remaining
@@ -2036,7 +2036,7 @@ impl Bot {
                         });
                         self.send_exclude_discord_alert(removed, halt_when, 0);
                         tracing::warn!(
-                            "Halt Attack ({:?}): slot #{} (akun terakhir) storage penuh; menghentikan bot.",
+                            "Halt Attack ({:?}): slot #{} (last account) storage full; stopping bot.",
                             halt_when,
                             removed
                         );
@@ -2059,7 +2059,7 @@ impl Bot {
             let next_account = self.switch_accounts[next_cursor];
             let prev = excluded_account_id.unwrap_or(next_account);
             tracing::info!(
-                "Rotasi akun (slot #{} dikeluarkan) -> slot #{} ({}/{})",
+                "Account rotation (slot #{} removed) -> slot #{} ({}/{})",
                 prev,
                 next_account,
                 next_cursor + 1,
@@ -2072,7 +2072,7 @@ impl Bot {
             let next_cursor = (self.account_cursor + 1) % self.switch_accounts.len();
             let next_account = self.switch_accounts[next_cursor];
             tracing::info!(
-                "Rotasi akun: slot #{} ({}/{}) -> slot #{} ({}/{})",
+                "Account rotation: slot #{} ({}/{}) -> slot #{} ({}/{})",
                 current_account,
                 self.account_cursor + 1,
                 self.switch_accounts.len(),
@@ -2318,7 +2318,7 @@ impl Bot {
                             // Sudah kembali ke akun pertama: tunggu sampai task berikutnya jatuh tempo
                             let wait = self.cycle_interval.max(self.time_until_next_task());
                             tracing::info!(
-                                "Putaran semua akun selesai (tidur {}s sebelum putaran berikutnya)",
+                                "All accounts cycle finished (sleeping {}s before next cycle)",
                                 wait.as_secs()
                             );
                             self.sleep_responsive(wait).await;
@@ -2487,7 +2487,7 @@ impl Bot {
         // 2.2. Jika switch akun di akhir putaran sebelumnya sempat gagal, selesaikan dulu (jangan attack ulang akun lama)
         if let Some((target_acc, target_cursor)) = self.pending_switch_target {
             tracing::warn!(
-                "Melanjutkan switch akun tertunda ke slot #{} sebelum memulai routine baru...",
+                "Resuming pending account switch to slot #{} before starting new routine...",
                 target_acc
             );
             if let Some(cont) = self.apply_switch_to_account(target_acc, target_cursor, None).await? {
@@ -2502,7 +2502,7 @@ impl Bot {
         // 2.5. Opsional: pindah ke akun awal pilihan user (`start_account`) saat bot baru start
         if let Some(start_account) = self.pending_start_account {
             tracing::info!(
-                "Initial account sync: switching ke akun awal #{} sebelum routine",
+                "Initial account sync: switching to start account #{} before routine",
                 start_account
             );
             crate::village::switch_account(self, start_account).await?;
@@ -2547,7 +2547,7 @@ impl Bot {
         if !self.switch_accounts.is_empty() {
             let active_slot = self.switch_accounts[self.account_cursor];
             tracing::info!(
-                "=== Menjalankan akun slot #{} ({}/{}) ===",
+                "=== Running account slot #{} ({}/{}) ===",
                 active_slot,
                 self.account_cursor + 1,
                 self.switch_accounts.len()
@@ -2580,7 +2580,7 @@ impl Bot {
         if !halted || cg_bypass_halt {
             if cg_bypass_halt {
                 tracing::info!(
-                    "FirstCheck: halted=true ({:?}), namun Clan Games aktif & belum mencapai limit -> lanjut attack_loop untuk cek/kerjakan MV challenge.",
+                    "FirstCheck: halted=true ({:?}), but Clan Games active & below limit -> continuing attack_loop for MV challenge.",
                     self.config.search.halt_attack_when
                 );
             }
@@ -2603,7 +2603,7 @@ impl Bot {
         } else {
             self.visit_attacks_done = 0;
             tracing::info!(
-                "FirstCheck: halted=true (action={:?}); skip attack pada cycle ini.",
+                "FirstCheck: halted=true (action={:?}); skipping attack this cycle.",
                 self.config.search.halt_attack_action
             );
         }
@@ -2611,7 +2611,7 @@ impl Bot {
         // 6. Collect resources & Gembox (skip jika halted & skip_collect_when_full aktif)
         let skip_collect_full = halted && self.config.search.skip_collect_when_full;
         if skip_collect_full {
-            tracing::info!("Skip Collect Resources: storage penuh (skip_collect_when_full=true).");
+            tracing::info!("Skip Collect Resources: storage full (skip_collect_when_full=true).");
         }
         let should_collect = self.config.village.collect_enabled
             && !skip_collect_full
@@ -2706,7 +2706,7 @@ impl Bot {
             let _ = self.recover_main_screen(Duration::from_secs(60)).await;
             let (still_halted, _) = self.check_storage_halted().await?;
             if !still_halted {
-                tracing::info!("Post-upgrade: resource berkurang; reset halted=false sebelum switch/halt.");
+                tracing::info!("Post-upgrade: resources decreased; resetting halted=false before switch/halt.");
             }
             halted = still_halted;
         }
@@ -2754,7 +2754,7 @@ impl Bot {
                 .map(|t| self.upgrade_interval.saturating_sub(t.elapsed()).as_secs())
                 .unwrap_or(0);
             tracing::info!(
-                "Iterasi selesai (tidur {}s; collect berikutnya ~{}s, cek upgrade berikutnya ~{}s)",
+                "Iteration done (sleeping {}s; next collect ~{}s, next upgrade check ~{}s)",
                 self.cycle_interval.as_secs(),
                 collect_rem,
                 upgrade_rem

@@ -43,7 +43,7 @@ impl AttackBarAssets {
         let mut out = Self::default();
         if !xbemod_vision::assets::is_dir(dir) {
             tracing::warn!(
-                "attack_bar: folder template {} belum ada (buat & isi PNG unit untuk scan bar)",
+                "attack_bar: template folder {} does not exist (create & populate unit PNGs to scan bar)",
                 dir.display()
             );
             return out;
@@ -52,7 +52,7 @@ impl AttackBarAssets {
         let entries = match xbemod_vision::assets::list_files_recursive(dir) {
             Ok(e) => e,
             Err(e) => {
-                tracing::warn!("attack_bar: gagal baca {}: {}", dir.display(), e);
+                tracing::warn!("attack_bar: failed to read {}: {}", dir.display(), e);
                 return out;
             }
         };
@@ -82,13 +82,13 @@ impl AttackBarAssets {
                     }
                 }
                 Err(e) => {
-                    tracing::warn!("attack_bar: gagal muat {}: {}", path.display(), e);
+                    tracing::warn!("attack_bar: failed to load {}: {}", path.display(), e);
                 }
             }
         }
 
         tracing::info!(
-            "attack_bar: loaded {} unit templates, {} AmountX templates dari {}",
+            "attack_bar: loaded {} unit templates, {} AmountX templates from {}",
             out.units.len(),
             out.amount_x.len(),
             dir.display()
@@ -299,7 +299,7 @@ fn ocr_slot_amount_opt(
     let active_font = if ocr.fonts.contains_key(font) {
         font
     } else {
-        tracing::warn!("attack_bar: font '{}' belum ada, fallback ke 'coc-ms'", font);
+        tracing::warn!("attack_bar: font '{}' missing, falling back to 'coc-ms'", font);
         "coc-ms"
     };
     match ocr.recognize(&crop, active_font) {
@@ -353,7 +353,7 @@ pub fn scan_attack_bar(
 ) -> AttackBar {
     if assets.units.is_empty() {
         tracing::warn!(
-            "scan_attack_bar: tidak ada template unit di {:?}",
+            "scan_attack_bar: no unit templates in {:?}",
             roi.attack_bar_templates_dir
         );
         return AttackBar::default();
@@ -367,7 +367,7 @@ pub fn scan_attack_bar(
 
     // 1. Precompute integral image 1x saja untuk bar_region, lalu match semua template unit.
     let Some(bar_cache) = TemplateMatcher::prepare_region_cache(screen, roi.bar_region) else {
-        tracing::warn!("scan_attack_bar: bar_region {:?} tidak valid", roi.bar_region);
+        tracing::warn!("scan_attack_bar: invalid bar_region {:?}", roi.bar_region);
         return AttackBar::default();
     };
 
@@ -427,7 +427,7 @@ pub fn scan_attack_bar(
             let cyan_hits = clancastle_bg_cyan_hits(screen, cx, cy);
             if cyan_hits < CLANCASTLE_BG_MIN_HITS {
                 tracing::debug!(
-                    "attack_bar: abaikan kandidat ClanCastle di ({},{}) conf={:.2} karena background #31BED3±30 tidak cocok (hits={}/{})",
+                    "attack_bar: ignoring ClanCastle candidate at ({},{}) conf={:.2}, background #31BED3±30 mismatch (hits={}/{})",
                     cx,
                     cy,
                     conf,
@@ -437,7 +437,7 @@ pub fn scan_attack_bar(
                 continue;
             }
             tracing::debug!(
-                "attack_bar: validasi ClanCastle di ({},{}) conf={:.2} OK (#31BED3±30 hits={}/{})",
+                "attack_bar: validated ClanCastle at ({},{}) conf={:.2} OK (#31BED3±30 hits={}/{})",
                 cx,
                 cy,
                 conf,
@@ -451,7 +451,7 @@ pub fn scan_attack_bar(
         }
         if !active {
             tracing::debug!(
-                "attack_bar: abaikan kandidat abu-abu {} di ({},{}) conf={:.2}",
+                "attack_bar: ignoring grayed-out candidate {} at ({},{}) conf={:.2}",
                 name,
                 cx,
                 cy,
@@ -477,7 +477,7 @@ pub fn scan_attack_bar(
         }
         if found_x.is_none() && !assets.amount_x.is_empty() {
             tracing::debug!(
-                "attack_bar: abaikan kandidat {} di ({},{}) conf={:.2} karena AmountX tidak ada",
+                "attack_bar: ignoring candidate {} at ({},{}) conf={:.2}, missing AmountX",
                 name,
                 cx,
                 cy,
@@ -557,7 +557,7 @@ pub fn scan_attack_bar(
                 None => 0,
             };
             if qty == 0 {
-                tracing::debug!("attack_bar: skip {} di ({},{}) karena qty=0", name, cx, cy);
+                tracing::debug!("attack_bar: skipping {} at ({},{}) due to qty=0", name, cx, cy);
                 continue;
             }
             if let Some(ov) = overlay.as_mut() {
@@ -827,7 +827,7 @@ fn merge_scanned_slots(bar: &mut AttackBar, scanned_slots: Vec<AttackSlot>) -> V
         let new_idx = bar.slots.len();
         cand.slot_index = new_idx;
         tracing::info!(
-            "AttackBar (post-event): slot baru {} ({:?}) x{} di ({},{})",
+            "AttackBar (post-event): new slot {} ({:?}) x{} at ({},{})",
             cand.name,
             cand.kind,
             cand.amount,

@@ -70,7 +70,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
         && !config.heroes.warden
         && !config.heroes.champion
     {
-        tracing::info!("Semua toggle hero (K/Q/W/C) nonaktif; hero akan di-skip saat scan");
+        tracing::info!("All hero toggles (K/Q/W/C) disabled; heroes will be skipped during scan");
     }
 
     // Reset session
@@ -84,7 +84,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
     {
         let screen = bot.capture.capture(None).await?;
         if is_goblin_builder(&screen, &bot.auto_upgrade_roi).await {
-            tracing::info!("Goblin Builder badge terdeteksi, handle apprentice");
+            tracing::info!("Goblin Builder badge detected, handling apprentice");
             if open_main_builder(
                 &*bot.emulator,
                 &mut *bot.capture,
@@ -155,7 +155,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
     )
     .await?
     {
-        tracing::warn!("Gagal membuka builder menu, abort auto-upgrade");
+        tracing::warn!("Failed to open builder menu, aborting auto-upgrade");
         return Ok(());
     }
 
@@ -198,7 +198,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
     )
     .await?
     {
-        tracing::warn!("BuilderMenu tertutup setelah check_builder_apprentice dan gagal dibuka ulang, abort");
+        tracing::warn!("BuilderMenu closed after check_builder_apprentice and failed to reopen, aborting");
         return Ok(());
     }
 
@@ -206,7 +206,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
     if free_builders == 1 {
         let screen = bot.capture.capture(None).await?;
         if is_second_goblin_hat(&screen, &bot.auto_upgrade_roi).await {
-            tracing::info!("2nd Goblin Builder hat terdeteksi");
+            tracing::info!("2nd Goblin Builder hat detected");
         }
     }
 
@@ -350,7 +350,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
                     crate::control::check_control_or(&bot.control).await?;
 
                     if candidate.name == "Wall" {
-                        tracing::debug!("Skip Wall di regular auto_upgrade (ditangani oleh run_wall_upgrade)");
+                        tracing::debug!("Skipping Wall in regular auto_upgrade (handled by run_wall_upgrade)");
                         continue;
                     }
 
@@ -387,7 +387,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
 
                     if !check_resource_for_upgrade(&candidate, gold, elixir, dark, &config) {
                         tracing::info!(
-                            "Resource tidak cukup untuk {} (cost={}, G={} E={} D={})",
+                            "Insufficient resources for {} (cost={}, G={} E={} D={})",
                             candidate.name,
                             candidate.cost,
                             gold,
@@ -440,7 +440,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
                             &mut free_builders,
                         );
                         tracing::info!(
-                            "Sisa resource estimasi: G{} E{} D{}, free_builders={}",
+                            "Estimated remaining resources: G{} E{} D{}, free_builders={}",
                             gold,
                             elixir,
                             dark,
@@ -448,7 +448,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
                         );
 
                         if !can_use_builder(free_builders as i32, &config) {
-                            tracing::info!("Builder habis setelah upgrade, berhenti [Buildings]");
+                            tracing::info!("No builders left after upgrade, stopping [Buildings]");
                             break 'scroll;
                         }
 
@@ -462,7 +462,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
                         )
                         .await?
                         {
-                            tracing::warn!("Gagal buka ulang builder menu setelah upgrade, break");
+                            tracing::warn!("Failed to reopen builder menu after upgrade, breaking");
                             break 'scroll;
                         }
                         same_cost = 0;
@@ -472,7 +472,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
 
                     if config.test_mode {
                         tracing::info!(
-                            "[TEST MODE] Pilih kandidat [Buildings] selesai, berhenti sebelum upgrade."
+                            "[TEST MODE] [Buildings] candidate selection done, stopping before upgrade."
                         );
                         break 'scroll;
                     }
@@ -487,7 +487,7 @@ pub async fn run_auto_upgrade(bot: &mut Bot) -> Result<()> {
         }
     } else {
         tracing::info!(
-            "Skip Tab [Buildings]: free_builders={} tidak cukup dengan aturan reserve",
+            "Skip Tab [Buildings]: free_builders={} insufficient under reserve rule",
             free_builders
         );
     }
@@ -748,11 +748,11 @@ async fn scroll_drawer_to_top(bot: &mut Bot, tab: UpgradeTab, scrolls_down: usiz
             )
             .await?;
             if back_to_tab {
-                tracing::debug!("[{:?}] Reset scroll ke atas via tab Buildings -> {:?}", tab, tab);
+                tracing::debug!("[{:?}] Resetting scroll to top via Buildings -> {:?}", tab, tab);
                 return Ok(());
             }
         }
-        tracing::debug!("[{:?}] Tab-switch reset gagal, fallback ke swipe up", tab);
+        tracing::debug!("[{:?}] Tab-switch reset failed, falling back to swipe up", tab);
     }
     let (sx, sy_start, sy_end) = bot.auto_upgrade_roi.list_swipe;
     for _ in 0..(scrolls_down + 1) {
@@ -827,7 +827,7 @@ async fn run_drawer_single_tab(
                 .await?;
             }
             tracing::info!(
-                "[{:?}] Progress bar aktif terdeteksi di baris atas (anti-Goblin guard), skip",
+                "[{:?}] Active progress bar detected on top row (anti-Goblin guard), skip",
                 tab
             );
             return Ok(());
@@ -835,7 +835,7 @@ async fn run_drawer_single_tab(
     }
 
     if tab == UpgradeTab::Laboratory && !config.lab.enabled {
-        tracing::info!("[Laboratory] Skip scan upgrade: lab.enabled=false (hanya cek Lab Potion)");
+        tracing::info!("[Laboratory] Skipping upgrade scan: lab.enabled=false (checking Lab Potion only)");
         return Ok(());
     }
 
@@ -889,7 +889,7 @@ async fn run_drawer_single_tab(
             )
         };
         if anchors.is_empty() {
-            tracing::info!("[{:?}] Scroll #{}: tidak ada kartu di layar (list kosong), stop scan", tab, scroll_idx);
+            tracing::info!("[{:?}] Scroll #{}: no cards on screen (empty list), stopping scan", tab, scroll_idx);
             break;
         }
         let sig = tab_scroll_signature(&rows, &anchors);
@@ -897,7 +897,7 @@ async fn run_drawer_single_tab(
             if s == prev {
                 same_sig += 1;
                 if same_sig >= 2 {
-                    tracing::info!("[{:?}] Scroll #{}: mentok di akhir daftar, stop scan", tab, scroll_idx);
+                    tracing::info!("[{:?}] Scroll #{}: reached end of list, stopping scan", tab, scroll_idx);
                     break;
                 }
             } else {
@@ -908,7 +908,7 @@ async fn run_drawer_single_tab(
 
         score_single_tab_candidates(tab, &mut rows, config);
         let summary = summarize_single_tab_rows(&rows, *elixir, *dark, config);
-        tracing::info!("[{:?}] Scroll #{}: terbaca {} kartu -> [{}]", tab, scroll_idx, rows.len(), summary);
+        tracing::info!("[{:?}] Scroll #{}: read {} card(s) -> [{}]", tab, scroll_idx, rows.len(), summary);
 
         rows.retain(|c| c.score != UpgradeScore::Disabled);
         rows.retain(|c| check_lab_or_pet_resource(c, *elixir, *dark, config));
@@ -920,7 +920,7 @@ async fn run_drawer_single_tab(
                 .map_or(true, |(cur, _)| top.score > cur.score);
             if is_better {
                 tracing::info!(
-                    "[{:?}] Kandidat terbaik ditemukan: '{}' di ({}, {}) [scroll={}, {:?}, {:?}={}, {:?}]",
+                    "[{:?}] Best candidate found: '{}' at ({}, {}) [scroll={}, {:?}, {:?}={}, {:?}]",
                     tab,
                     top.name,
                     top.click_x,
@@ -936,7 +936,7 @@ async fn run_drawer_single_tab(
             // Early stop jika prioritas #1 (score 10_000) langsung ketemu di layar
             if top.score == UpgradeScore::Value(10_000) {
                 tracing::info!(
-                    "[{:?}] Target prioritas '{}' ketemu di ({}, {}) [scroll={}] -> attempt to upgrade",
+                    "[{:?}] Priority target '{}' found at ({}, {}) [scroll={}] -> attempting upgrade",
                     tab,
                     top.name,
                     top.click_x,
@@ -956,14 +956,14 @@ async fn run_drawer_single_tab(
     }
 
     let Some((chosen, target_scroll)) = best_overall else {
-        tracing::info!("[{:?}] Tidak ada kandidat upgrade yang cocok / resource cukup", tab);
+        tracing::info!("[{:?}] No matching / affordable upgrade candidate", tab);
         return Ok(());
     };
 
     // Jika kandidat terbaik ada di posisi scroll sebelumnya, reset ke atas via Buildings -> tab & cari ulang
     let target = if target_scroll != current_scroll {
         tracing::info!(
-            "[{:?}] Kandidat terbaik '{}' ada di scroll={} (posisi saat ini scroll={}), reset ke atas via tab Buildings -> {:?}",
+            "[{:?}] Best candidate '{}' is at scroll={} (current scroll={}), resetting to top via Buildings -> {:?}",
             tab,
             chosen.name,
             target_scroll,
@@ -1006,7 +1006,7 @@ async fn run_drawer_single_tab(
         match refound {
             Some(c) => c,
             None => {
-                tracing::warn!("[{:?}] Kandidat '{}' tidak ditemukan ulang setelah scroll", tab, chosen.name);
+                tracing::warn!("[{:?}] Candidate '{}' not found again after scrolling", tab, chosen.name);
                 return Ok(());
             }
         }
@@ -1026,7 +1026,7 @@ async fn run_drawer_single_tab(
     refresh_drawer_resources_inplace(bot, has_dark_hint, gold, elixir, dark).await;
     if !check_lab_or_pet_resource(&target, *elixir, *dark, config) {
         tracing::info!(
-            "[{:?}] Precheck batal '{}': resource berubah (cost={}, E={}, D={})",
+            "[{:?}] Precheck aborted '{}': resources changed (cost={}, E={}, D={})",
             tab,
             target.name,
             target.cost,
@@ -1122,7 +1122,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
                 read_drawer_ores(&screen, &ocr, &bot.auto_upgrade_roi)
             } {
                 tracing::info!(
-                    "[Blacksmith] Cek cepat layar saat ini (run {}/{}, scroll={}) | saldo_ore=(S:{}, G:{}, St:{})",
+                    "[Blacksmith] Quick check current screen (run {}/{}, scroll={}) | ore_balance=(S:{}, G:{}, St:{})",
                     run_idx + 1,
                     MAX_EQUIPMENT_UPGRADES_PER_RUN,
                     prev_scroll,
@@ -1143,7 +1143,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
                 };
                 score_blacksmith_candidates(&mut rows, &config.blacksmith);
                 let summary = summarize_blacksmith_rows(&rows, &ores, &config.blacksmith);
-                tracing::info!("[Blacksmith] Layar saat ini: {} kartu -> [{}]", rows.len(), summary);
+                tracing::info!("[Blacksmith] Current screen: {} card(s) -> [{}]", rows.len(), summary);
                 rows.retain(|c| c.score != UpgradeScore::Disabled);
                 rows.retain(|c| {
                     c.ore_cost
@@ -1155,7 +1155,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
                 if let Some(top) = rows.into_iter().next() {
                     if top.score >= prev_score {
                         tracing::info!(
-                            "[Blacksmith] Kandidat '{}' masih tersedia di layar ini ({}, {}) [score={:?}] -> langsung upgrade",
+                            "[Blacksmith] Candidate '{}' still available on this screen ({}, {}) [score={:?}] -> upgrading directly",
                             top.name,
                             top.click_x,
                             top.click_y,
@@ -1167,7 +1167,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
                 }
             }
             if best_overall.is_none() && prev_scroll > 0 {
-                tracing::info!("[Blacksmith] Kandidat sebelumnya tidak lagi cukup Ore di layar ini, reset ke atas via Buildings -> Blacksmith");
+                tracing::info!("[Blacksmith] Previous candidate no longer has enough Ore on this screen, resetting to top via Buildings -> Blacksmith");
                 scroll_drawer_to_top(bot, UpgradeTab::Blacksmith, prev_scroll).await?;
             }
         }
@@ -1180,7 +1180,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
                 let ocr = bot.auto_upgrade_ocr.borrow();
                 read_drawer_ores(&screen, &ocr, &bot.auto_upgrade_roi)
             }) else {
-                tracing::warn!("[Blacksmith] Gagal membaca HUD Ore di kiri layar, skip");
+                tracing::warn!("[Blacksmith] Failed to read left Ore HUD, skipping");
                 return Ok(());
             };
 
@@ -1204,7 +1204,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
                     && ores.starry <= config.blacksmith.min_starry_ore
                 {
                     tracing::info!(
-                        "[Blacksmith] Saldo Ore di bawah/sama dengan cadangan (S:{}/{} G:{}/{} St:{}/{}) -> skip scan kartu",
+                        "[Blacksmith] Ore balance at/below reserve (S:{}/{} G:{}/{} St:{}/{}) -> skipping card scan",
                         ores.shiny,
                         config.blacksmith.min_shiny_ore,
                         ores.glowy,
@@ -1228,7 +1228,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
                 )
             };
             if anchors.is_empty() {
-                tracing::info!("[Blacksmith] Scroll #{}: tidak ada kartu di layar (list kosong), stop scan", scroll_idx);
+                tracing::info!("[Blacksmith] Scroll #{}: no cards on screen (empty list), stopping scan", scroll_idx);
                 break;
             }
             let sig = tab_scroll_signature(&rows, &anchors);
@@ -1236,7 +1236,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
                 if s == prev {
                     same_sig += 1;
                     if same_sig >= 2 {
-                        tracing::info!("[Blacksmith] Scroll #{}: mentok di akhir daftar, stop scan", scroll_idx);
+                        tracing::info!("[Blacksmith] Scroll #{}: reached end of list, stopping scan", scroll_idx);
                         break;
                     }
                 } else {
@@ -1247,7 +1247,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
 
             score_blacksmith_candidates(&mut rows, &config.blacksmith);
             let summary = summarize_blacksmith_rows(&rows, &ores, &config.blacksmith);
-            tracing::info!("[Blacksmith] Scroll #{}: terbaca {} kartu -> [{}]", scroll_idx, rows.len(), summary);
+            tracing::info!("[Blacksmith] Scroll #{}: read {} card(s) -> [{}]", scroll_idx, rows.len(), summary);
 
             rows.retain(|c| c.score != UpgradeScore::Disabled);
             rows.retain(|c| {
@@ -1265,7 +1265,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
                 if is_better {
                     let ore_str = top.ore_cost.as_ref().map(fmt_ore_short).unwrap_or_else(|| "none".to_string());
                     tracing::info!(
-                        "[Blacksmith] Kandidat terbaik ditemukan: '{}' di ({}, {}) [scroll={}, {:?}, {}, {:?}]",
+                        "[Blacksmith] Best candidate found: '{}' at ({}, {}) [scroll={}, {:?}, {}, {:?}]",
                         top.name,
                         top.click_x,
                         top.click_y,
@@ -1278,7 +1278,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
                 }
                 if top.score == UpgradeScore::Value(10_000) {
                     tracing::info!(
-                        "[Blacksmith] Target prioritas '{}' ketemu di ({}, {}) [scroll={}] -> attempt to upgrade",
+                        "[Blacksmith] Priority target '{}' found at ({}, {}) [scroll={}] -> attempting upgrade",
                         top.name,
                         top.click_x,
                         top.click_y,
@@ -1298,13 +1298,13 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
         }
 
         let Some((chosen, target_scroll)) = best_overall else {
-            tracing::info!("[Blacksmith] Run {}/{}: tidak ada equipment yang memenuhi prioritas & batas simpan Ore", run_idx + 1, MAX_EQUIPMENT_UPGRADES_PER_RUN);
+            tracing::info!("[Blacksmith] Run {}/{}: no equipment matches priority & Ore reserve", run_idx + 1, MAX_EQUIPMENT_UPGRADES_PER_RUN);
             return Ok(());
         };
 
         let target = if target_scroll != current_scroll {
             tracing::info!(
-                "[Blacksmith] Kandidat terbaik '{}' ada di scroll={} (posisi saat ini scroll={}), reset ke atas via tab Buildings -> Blacksmith",
+                "[Blacksmith] Best candidate '{}' is at scroll={} (current scroll={}), resetting to top via Buildings -> Blacksmith",
                 chosen.name,
                 target_scroll,
                 current_scroll
@@ -1344,7 +1344,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
             match refound {
                 Some(c) => c,
                 None => {
-                    tracing::warn!("[Blacksmith] Kandidat '{}' tidak ditemukan ulang setelah scroll", chosen.name);
+                    tracing::warn!("[Blacksmith] Candidate '{}' not found again after scrolling", chosen.name);
                     return Ok(());
                 }
             }
@@ -1374,7 +1374,7 @@ async fn run_drawer_blacksmith_tab(bot: &mut Bot, config: &AutoUpgradeConfig) ->
             .unwrap_or(false);
         if !still_ok {
             tracing::info!(
-                "[Blacksmith] Precheck batal '{}': Ore tidak cukup terhadap batas simpan",
+                "[Blacksmith] Precheck aborted '{}': insufficient Ore above reserve",
                 target.name
             );
             return Ok(());

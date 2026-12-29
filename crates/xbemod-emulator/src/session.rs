@@ -260,11 +260,11 @@ async fn connect_bluestacks_session_with_progress(
                     inst.key, target_name
                 ));
                 if let Err(e) = set_bluestacks_display_name(&bs_paths, &inst.key, &target_name) {
-                    tracing::warn!("Gagal auto-rename BlueStacks5 '{}': {}", inst.key, e);
+                    tracing::warn!("Failed to auto-rename BlueStacks5 '{}': {}", inst.key, e);
                 }
             } else {
                 tracing::debug!(
-                    "BlueStacks5 '{}' sedang running; lewati auto-rename '{}' -> '{}' (aktif saat start berikutnya)",
+                    "BlueStacks5 '{}' is running; skipping auto-rename '{}' -> '{}' (applies on next start)",
                     inst.key,
                     inst.display_name,
                     target_name
@@ -289,7 +289,7 @@ async fn connect_bluestacks_session_with_progress(
                     inst.key, last_err, attempt, MAX_ADB_RESTART_RETRIES
                 ));
                 if let Err(e) = stop_bluestacks_instance(&inst.key).await {
-                    tracing::warn!("Gagal stop BlueStacks5 '{}' (attempt {}): {}", inst.key, attempt, e);
+                    tracing::warn!("Failed to stop BlueStacks5 '{}' (attempt {}): {}", inst.key, attempt, e);
                 }
                 let _ = wait_for_bluestacks_stopped(&bs_paths, &inst.key, Duration::from_secs(45)).await;
                 tokio::time::sleep(Duration::from_millis(1200)).await;
@@ -434,7 +434,7 @@ pub async fn connect_mumu_session_with_progress(
                 index, target_name
             ));
             if let Err(e) = crate::settings::rename_instance(&paths, index, &target_name).await {
-                tracing::warn!("Gagal auto-rename MuMu instance {}: {}", index, e);
+                tracing::warn!("Failed to auto-rename MuMu instance {}: {}", index, e);
             }
         }
     }
@@ -455,7 +455,7 @@ pub async fn connect_mumu_session_with_progress(
                     index, last_err, attempt, MAX_ADB_RESTART_RETRIES
                 ));
                 if let Err(e) = stop_instance(&paths, index).await {
-                    tracing::warn!("Gagal stop MuMu instance {} (attempt {}): {}", index, attempt, e);
+                    tracing::warn!("Failed to stop MuMu instance {} (attempt {}): {}", index, attempt, e);
                 }
                 let _ = wait_for_stopped(&paths, index, Duration::from_secs(45)).await;
                 tokio::time::sleep(Duration::from_millis(1200)).await;
@@ -488,7 +488,7 @@ pub async fn connect_mumu_session_with_progress(
     if cfg.headless {
         report("Headless mode: menyembunyikan window MuMu...");
         if let Err(e) = crate::window::hide_window(&paths, index).await {
-            tracing::warn!("Headless mode: gagal hide_window instance {}: {}", index, e);
+            tracing::warn!("Headless mode: failed hide_window for instance {}: {}", index, e);
         }
     }
 

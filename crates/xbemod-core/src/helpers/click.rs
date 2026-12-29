@@ -120,7 +120,7 @@ pub async fn click_drag(
     stop_delay_ms: u32,
 ) {
     if let Err(e) = bot.emulator.swipe(sx, sy, ex, ey, stop_delay_ms).await {
-        tracing::warn!("click_drag: gagal: {}", e);
+        tracing::warn!("click_drag: failed: {}", e);
     }
 }
 
@@ -146,9 +146,9 @@ pub async fn random_center_drag(
     match emulator.swipe(sx, sy, sx + dx, sy + dy, 1000).await {
         Ok(()) => {
             if xbemod_common::debug_flags().is_click() {
-                tracing::info!("[CLICK] random_center_drag selesai (start={},{})", sx, sy);
+                tracing::info!("[CLICK] random_center_drag finished (start={},{})", sx, sy);
             }
         }
-        Err(e) => tracing::warn!("run_drag: gagal: {}", e),
+        Err(e) => tracing::warn!("run_drag: failed: {}", e),
     }
 }

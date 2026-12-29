@@ -347,7 +347,7 @@ pub fn log_and_persist_attack_report(
 
     let logs_dir = xbemod_common::logs_dir();
     if let Err(e) = std::fs::create_dir_all(&logs_dir) {
-        tracing::warn!("Gagal buat folder Logs: {}", e);
+        tracing::warn!("Failed to create Logs directory: {}", e);
         return;
     }
 

@@ -14,7 +14,7 @@ use std::path::Path;
 /// Execute a full search + attack cycle (SmartFarm or CSV) when `search.enabled` is true.
 pub async fn run_attack_cycle(bot: &mut Bot) -> Result<Option<AttackSummary>> {
     if !bot.config.search.enabled {
-        tracing::info!("Attack cycle dilewati: search.enabled = false");
+        tracing::info!("Attack cycle skipped: search.enabled = false");
         return Ok(None);
     }
 
@@ -22,7 +22,7 @@ pub async fn run_attack_cycle(bot: &mut Bot) -> Result<Option<AttackSummary>> {
         SearchOutcome::AbortedDisabled => Ok(None),
         SearchOutcome::AbortedMaxSearches { searches, last_loot } => {
             tracing::info!(
-                "Attack cycle selesai tanpa serangan (searches={}, last_loot={}/{}/{})",
+                "Attack cycle finished without attacking (searches={}, last_loot={}/{}/{})",
                 searches,
                 last_loot.gold,
                 last_loot.elixir,
@@ -48,7 +48,7 @@ pub async fn run_attack_cycle(bot: &mut Bot) -> Result<Option<AttackSummary>> {
 
             if !bar.has_any_unit() {
                 tracing::warn!(
-                    "AttackBar kosong / belum ada template unit di {:?}; akhiri battle & kembali ke desa",
+                    "AttackBar empty / no unit templates in {:?}; ending battle & returning to village",
                     bot.attack_roi.attack_bar_templates_dir
                 );
                 end_battle_and_return_home(bot).await?;
@@ -79,7 +79,7 @@ pub async fn run_attack_cycle(bot: &mut Bot) -> Result<Option<AttackSummary>> {
                         Ok(csv) => run_csv_attack(bot, &csv, &mut bar, &loot).await?,
                         Err(e) => {
                             tracing::warn!(
-                                "Gagal muat CSV '{}' ({}); fallback ke SmartFarm",
+                                "Failed to load CSV '{}' ({}); falling back to SmartFarm",
                                 csv_path.display(),
                                 e
                             );
@@ -87,13 +87,13 @@ pub async fn run_attack_cycle(bot: &mut Bot) -> Result<Option<AttackSummary>> {
                         }
                     }
                 } else {
-                    tracing::warn!("Strategy=CSV tetapi csv_file kosong; fallback ke SmartFarm");
+                    tracing::warn!("Strategy=CSV but csv_file is empty; falling back to SmartFarm");
                     run_smart_farm(bot, &mut bar, &loot).await?
                 }
             } else {
                 if !strategy.eq_ignore_ascii_case("SmartFarm") {
                     tracing::info!(
-                        "Mode '{}' diarahkan ke SmartFarm (hanya SmartFarm & CSV yang aktif)",
+                        "Mode '{}' routed to SmartFarm (only SmartFarm & CSV are active)",
                         strategy
                     );
                 }
@@ -102,7 +102,7 @@ pub async fn run_attack_cycle(bot: &mut Bot) -> Result<Option<AttackSummary>> {
 
             summary.searches = searches;
             tracing::info!(
-                "Attack selesai dalam {}s (searches={}, deployed={}, sisa loot={}/{}/{})",
+                "Attack finished in {}s (searches={}, deployed={}, remaining loot={}/{}/{})",
                 summary.duration_secs,
                 summary.searches,
                 summary.units_deployed,

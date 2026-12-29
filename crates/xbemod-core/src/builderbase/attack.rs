@@ -465,7 +465,7 @@ fn scan_bb_attack_bar(
         .into_iter()
         .map(|(name, cx, w, h, conf)| {
             tracing::info!(
-                "BB AttackBar: {} di ({},{}) conf={:.2}",
+                "BB AttackBar: {} at ({},{}) conf={:.2}",
                 name,
                 cx,
                 roi.bb_slot_tap_y,
@@ -489,7 +489,7 @@ fn scan_bb_attack_bar(
     let has_slot0 = slots.iter().any(|s| s.tap_x < 130);
     if !has_slot0 && bb_patch_is_colorful(screen, 81, 690, 56, 56) {
         tracing::info!(
-            "BB AttackBar: slot #0 (81,690) terdeteksi kartu berwarna tanpa template -> fallback BuilderHero"
+            "BB AttackBar: slot #0 (81,690) colored card without template -> fallback BuilderHero"
         );
         slots.insert(
             0,
@@ -577,7 +577,7 @@ async fn resolve_bb_enemy_diamond(bot: &mut Bot) -> Result<(i32, i32, i32, i32)>
         check_control().await?;
         tracing::info!("BB Attack: zoom_out enemy base ({}/2)...", z_attempt);
         if let Err(e) = bot.emulator.zoom_out(false).await {
-            tracing::warn!("BB Attack: zoom_out gagal: {}", e);
+            tracing::warn!("BB Attack: zoom_out failed: {}", e);
         }
         sleep_control(Duration::from_millis(650)).await?;
 
@@ -618,7 +618,7 @@ async fn resolve_bb_enemy_diamond(bot: &mut Bot) -> Result<(i32, i32, i32, i32)>
         .map(|r| resolve_ref_1080(r).1)
         .unwrap_or((154, 917, 69, 638));
     tracing::warn!(
-        "BB Attack: gagal ukur scenery setelah zoom_out -> fallback BL diamond {:?}",
+        "BB Attack: failed to measure scenery after zoom_out -> fallback BL diamond {:?}",
         fallback
     );
     Ok(fallback)
@@ -634,12 +634,12 @@ async fn surrender_and_return_home_bb(bot: &mut Bot, roi: &BuilderBaseRoiConfig)
         let img = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
 
         if let Some(kind) = check_main_screen(&analyzer, &img, &bot.screen_cfg) {
-            tracing::info!("BB Attack: kembali ke MainScreen({:?})", kind);
+            tracing::info!("BB Attack: returned to MainScreen({:?})", kind);
             return Ok(());
         }
 
         if crate::screen::is_return_home_bb(&analyzer, &img, &bot.screen_cfg) {
-            tracing::info!("BB Attack: BB ReturnHome terdeteksi -> tap Return Home");
+            tracing::info!("BB Attack: BB ReturnHome detected -> tapping Return Home");
             tap_rect_random(&*bot.emulator, roi.bb_return_home_btn).await?;
             sleep_control(Duration::from_millis(1500)).await?;
             continue;
@@ -658,7 +658,7 @@ async fn surrender_and_return_home_bb(bot: &mut Bot, roi: &BuilderBaseRoiConfig)
                 continue;
             }
             ScreenStep::ConfirmSurrenderWindow | ScreenStep::OkCancelPage => {
-                tracing::info!("BB Attack: Confirm Surrender terdeteksi -> tap Okay");
+                tracing::info!("BB Attack: Confirm Surrender detected -> tapping Okay");
                 tap_rect_random(&*bot.emulator, roi.bb_surrender_ok_btn).await?;
                 sleep_control(Duration::from_millis(900)).await?;
                 continue;
@@ -693,7 +693,7 @@ async fn surrender_and_return_home_bb(bot: &mut Bot, roi: &BuilderBaseRoiConfig)
         }
 
         if tokio::time::Instant::now() >= deadline {
-            tracing::warn!("BB Attack: timeout menunggu Return Home -> fallback wait_main_screen_kind");
+            tracing::warn!("BB Attack: timeout waiting for Return Home -> fallback wait_main_screen_kind");
             let _ = wait_main_screen_kind(
                 &*bot.emulator,
                 &mut *bot.capture,
@@ -719,7 +719,7 @@ pub async fn run_builder_base_attack(
     let mut main_img = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
     if check_main_screen(&analyzer, &main_img, &cfg) != Some(MainKind::Builder) {
         if is_bb_end_battle_visible(&main_img, roi) || crate::screen::is_return_home_bb(&analyzer, &main_img, &cfg) {
-            tracing::warn!("BB Attack: masih tertinggal di layar battle/result BB (Stage 2?) -> surrender_and_return_home_bb dulu");
+            tracing::warn!("BB Attack: still on BB battle/result screen (Stage 2?) -> surrender_and_return_home_bb first");
             surrender_and_return_home_bb(bot, roi).await?;
             main_img = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
         }
@@ -727,7 +727,7 @@ pub async fn run_builder_base_attack(
     if check_main_screen(&analyzer, &main_img, &cfg) != Some(MainKind::Builder) {
         let cur_step = detect_screen(&analyzer, &main_img, &cfg);
         tracing::info!(
-            "BB Attack: layar belum di MainScreen(Builder) (current={:?}) -> tunggu/dismiss ke MainScreen dulu...",
+            "BB Attack: not on MainScreen(Builder) yet (current={:?}) -> waiting/dismissing to MainScreen...",
             cur_step
         );
         let kind = wait_main_screen_kind(
@@ -763,7 +763,7 @@ pub async fn run_builder_base_attack(
             star_avail = has_bb_star_bonus_available(&retry_img, &ocr, roi);
         }
         if !star_avail {
-            tracing::info!("BB Attack: Star Bonus sudah habis -> skip attack");
+            tracing::info!("BB Attack: Star Bonus already depleted -> skipping attack");
             return Ok(BbAttackOutcome {
                 executed: false,
                 skipped_reason: "no_star_bonus".to_string(),
@@ -775,7 +775,7 @@ pub async fn run_builder_base_attack(
     let assets = AttackBarAssets::load(Path::new(asset_paths::ATTACK_BAR_BB_DIR));
     if assets.units.is_empty() {
         tracing::warn!(
-            "BB Attack: tidak ada template di {} -> skip",
+            "BB Attack: no templates in {} -> skip",
             asset_paths::ATTACK_BAR_BB_DIR
         );
         return Ok(BbAttackOutcome {
@@ -786,7 +786,7 @@ pub async fn run_builder_base_attack(
     }
 
     // 1. Open StartAttackWindow
-    tracing::info!("BB Attack: tap tombol Battle {:?}", roi.bb_attack_btn);
+    tracing::info!("BB Attack: tapping Battle button {:?}", roi.bb_attack_btn);
     tap_rect_random(&*bot.emulator, roi.bb_attack_btn).await?;
 
     let mut opened = false;
@@ -800,7 +800,7 @@ pub async fn run_builder_base_attack(
         }
     }
     if !opened {
-        tracing::warn!("BB Attack: StartAttackWindow tidak muncul, batal attack");
+        tracing::warn!("BB Attack: StartAttackWindow did not appear, aborting attack");
         let _ = wait_main_screen_kind(
             &*bot.emulator,
             &mut *bot.capture,
@@ -867,7 +867,7 @@ pub async fn run_builder_base_attack(
                     sleep_control(Duration::from_millis(1200)).await?;
                 } else {
                     tracing::warn!(
-                        "BB Attack: timeout {}s menunggu lawan (attempt {}/{})",
+                        "BB Attack: timeout {}s waiting for opponent (attempt {}/{})",
                         SEARCH_ATTEMPT_SECS,
                         search_try,
                         MAX_SEARCH_ATTEMPTS
@@ -900,7 +900,7 @@ pub async fn run_builder_base_attack(
                 break;
             }
             if check_main_screen(&analyzer, &s, &cfg) == Some(MainKind::Builder) {
-                tracing::info!("BB Attack: kembali di MainScreen(Builder) setelah Cancel -> buka Attack lagi");
+                tracing::info!("BB Attack: back on MainScreen(Builder) after Cancel -> reopening Attack");
                 tap_rect_random(&*bot.emulator, roi.bb_attack_btn).await?;
                 sleep_control(Duration::from_millis(700)).await?;
                 continue;
@@ -919,7 +919,7 @@ pub async fn run_builder_base_attack(
     }
 
     if !found_opponent {
-        tracing::warn!("BB Attack: gagal menemukan lawan setelah {} percobaan -> keluar ke MainScreen", MAX_SEARCH_ATTEMPTS);
+        tracing::warn!("BB Attack: failed to find opponent after {} attempts -> returning to MainScreen", MAX_SEARCH_ATTEMPTS);
         let _ = wait_main_screen_kind(
             &*bot.emulator,
             &mut *bot.capture,
@@ -945,7 +945,7 @@ pub async fn run_builder_base_attack(
     let bar_img = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
     let mut slots = scan_bb_attack_bar(&bar_img, roi, &assets);
     if slots.is_empty() {
-        tracing::warn!("BB Attack: tidak ada slot troop/hero aktif terbaca -> pulang");
+        tracing::warn!("BB Attack: no active troop/hero slots detected -> returning home");
         surrender_and_return_home_bb(bot, roi).await?;
         return Ok(BbAttackOutcome {
             executed: false,
@@ -1046,7 +1046,7 @@ pub async fn run_builder_base_attack(
         let img = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
 
         if check_main_screen(&analyzer, &img, &cfg).is_some() {
-            tracing::info!("BB Attack: sudah kembali di MainScreen");
+            tracing::info!("BB Attack: already back on MainScreen");
             break;
         }
         if crate::screen::is_return_home_bb(&analyzer, &img, &cfg)
@@ -1055,7 +1055,7 @@ pub async fn run_builder_base_attack(
                 ScreenStep::ReturnHome | ScreenStep::ReturnHomeLose | ScreenStep::ReturnHomeBb
             )
         {
-            tracing::info!("BB Attack: battle selesai (ReturnHome)");
+            tracing::info!("BB Attack: battle finished (ReturnHome)");
             surrender_and_return_home_bb(bot, roi).await?;
             break;
         }
@@ -1077,7 +1077,7 @@ pub async fn run_builder_base_attack(
         max_stars = max_stars.max(stars);
         if !bot.cg_active_bb_challenge && max_stars >= 2 {
             tracing::info!(
-                "BB Attack: {} Stars tercapai (>= 2) dalam {}s -> Surrender!",
+                "BB Attack: {} Stars reached (>= 2) in {}s -> Surrender!",
                 max_stars,
                 started.elapsed().as_secs()
             );
@@ -1086,7 +1086,7 @@ pub async fn run_builder_base_attack(
         }
         if bot.cg_active_bb_challenge && max_stars >= 3 {
             tracing::info!(
-                "BB Attack [CG]: 3 Stars (Stage 1 100%) dalam {}s -> tunggu animasi Stage 2 (~15s), deploy 1 troop/hero, lalu Surrender!",
+                "BB Attack [CG]: 3 Stars (Stage 1 100%) in {}s -> waiting for Stage 2 (~15s), deploying 1 troop/hero, then Surrender!",
                 started.elapsed().as_secs()
             );
             sleep_control(Duration::from_secs(15)).await?;
@@ -1121,7 +1121,7 @@ pub async fn run_builder_base_attack(
                         let p1 = safe_bb_point(top_apex, roi.bb_deploy_bounds);
                         let p2 = safe_bb_point(drop_pts.first().copied().unwrap_or(top_apex), roi.bb_deploy_bounds);
                         tracing::info!(
-                            "BB Attack [CG Stage 2]: deploy 1 {} ({},{}) -> ({},{}) / ({},{}) sebelum Surrender",
+                            "BB Attack [CG Stage 2]: deploying 1 {} ({},{}) -> ({},{}) / ({},{}) before Surrender",
                             sl.name,
                             sl.tap_x,
                             sl.tap_y,
@@ -1165,7 +1165,7 @@ pub async fn run_builder_base_attack(
             all_dead_streak = all_dead_streak.saturating_add(1);
             if all_dead_streak >= 5 {
                 tracing::info!(
-                    "BB Attack: semua kartu sudah abu-abu ~7s (stars={}) -> Surrender!",
+                    "BB Attack: all cards grayed out ~7s (stars={}) -> Surrender!",
                     max_stars
                 );
                 surrender_and_return_home_bb(bot, roi).await?;
@@ -1206,7 +1206,7 @@ pub async fn run_builder_base_attack(
             }
             if active_taps > 0 {
                 tracing::debug!(
-                    "BB Attack: tap {} ability slot aktif (stars={})",
+                    "BB Attack: tapping {} active ability slot (stars={})",
                     active_taps,
                     max_stars
                 );
@@ -1262,7 +1262,7 @@ pub async fn run_builder_base_attack_loop(
 
         if !executed {
             if skip == "no_star_bonus" {
-                tracing::info!("BB Attack loop selesai: Star Bonus sudah habis.");
+                tracing::info!("BB Attack loop finished: Star Bonus depleted.");
             }
             break;
         }
@@ -1288,7 +1288,7 @@ pub async fn run_builder_base_attack_loop(
             .await?;
             if cg_was_bb_active && !bot.cg_active_bb_challenge {
                 tracing::info!(
-                    "BB Attack loop selesai: BB Clan Games challenge selesai & tidak ada BB challenge baru."
+                    "BB Attack loop finished: BB Clan Games challenge done & no new BB challenge."
                 );
                 break;
             }

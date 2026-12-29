@@ -91,7 +91,7 @@ pub fn load_townhall_templates(dir: &Path) -> Vec<(u8, String, Template)> {
             .to_string();
         match Template::load(&p) {
             Ok(t) => out.push((level, file_name, t.with_scales(vec![1.0]))),
-            Err(e) => tracing::warn!("townhall: gagal load {}: {}", p.display(), e),
+            Err(e) => tracing::warn!("townhall: failed to load {}: {}", p.display(), e),
         }
     }
     out
@@ -290,7 +290,7 @@ pub fn detect_th_with_probe_in_dir(
     let templates = load_townhall_templates(templates_dir);
     if templates.is_empty() {
         tracing::warn!(
-            "detect_th: tidak ada template TH_*.png di {}",
+            "detect_th: no TH_*.png templates in {}",
             templates_dir.display()
         );
         return ThProbeOutcome::default();
@@ -398,9 +398,9 @@ fn persist_detected_th(bot: &mut Bot, th: u8) {
     }
     if changed {
         if let Err(e) = bot.profile.save() {
-            tracing::warn!("townhall: gagal menyimpan TH{} ke profile: {}", th, e);
+            tracing::warn!("townhall: failed to save TH{} to profile: {}", th, e);
         } else {
-            tracing::debug!("townhall: TH{} tersimpan ke {}", th, bot.profile.config_path.display());
+            tracing::debug!("townhall: TH{} saved to {}", th, bot.profile.config_path.display());
         }
     }
 }
@@ -445,7 +445,7 @@ pub async fn detect_own_th_level_with_probe(
         }
         persist_detected_th(bot, h.level);
         tracing::info!(
-            "Own Town Hall terdeteksi: TH{} (conf={:.2}, tmpl={}, pos=({},{}), max_wall={})",
+            "Own Town Hall detected: TH{} (conf={:.2}, tmpl={}, pos=({},{}), max_wall={})",
             h.level,
             h.confidence,
             h.template_name,
@@ -455,7 +455,7 @@ pub async fn detect_own_th_level_with_probe(
         );
     } else if let Some(ref nm) = outcome.near_miss {
         tracing::info!(
-            "Own Town Hall tidak cocok (near-miss: {} conf={:.2}@({},{}); tetap pakai TH={})",
+            "Own Town Hall mismatch (near-miss: {} conf={:.2}@({},{}); keeping TH={})",
             nm.template_name,
             nm.confidence,
             nm.center.0,
@@ -464,7 +464,7 @@ pub async fn detect_own_th_level_with_probe(
         );
     } else {
         tracing::info!(
-            "Own Town Hall tidak cocok dengan {} template (tetap pakai TH={})",
+            "Own Town Hall did not match {} templates (keeping TH={})",
             outcome.template_count,
             bot.auto_upgrade_config.town_hall_level
         );

@@ -155,7 +155,7 @@ impl EmulatorControl for MuMuAdbControl {
             Err(e) if self.bs_target.is_some() => {
                 if !self.minitouch_fallback_legacy.swap(true, Ordering::Relaxed) {
                     tracing::warn!(
-                        "BlueStacks5 minitouch tidak tersedia ({}); otomatis fallback ke LegacyAdb",
+                        "BlueStacks5 minitouch unavailable ({}); falling back to LegacyAdb",
                         e
                     );
                 }
@@ -192,7 +192,7 @@ impl EmulatorControl for MuMuAdbControl {
             Err(e) if self.bs_target.is_some() => {
                 if !self.minitouch_fallback_legacy.swap(true, Ordering::Relaxed) {
                     tracing::warn!(
-                        "BlueStacks5 minitouch tidak tersedia ({}); otomatis fallback ke LegacyAdb",
+                        "BlueStacks5 minitouch unavailable ({}); falling back to LegacyAdb",
                         e
                     );
                 }
@@ -228,7 +228,7 @@ impl EmulatorControl for MuMuAdbControl {
             Ok(s) => s,
             Err(e) => {
                 tracing::debug!(
-                    "zoom_out: preset {} tidak terbaca ({}), pakai preset embedded",
+                    "zoom_out: preset {} unreadable ({}), using embedded preset",
                     preset_path.display(),
                     e
                 );
@@ -390,7 +390,7 @@ impl EmulatorControl for MuMuAdbControl {
             );
             if currently_running {
                 tracing::warn!(
-                    "BlueStacks5 '{}' masih running saat relaunch; shutting down dulu...",
+                    "BlueStacks5 '{}' still running during relaunch; shutting down first...",
                     key
                 );
                 let _ = stop_bluestacks_instance(&key).await;
@@ -418,11 +418,11 @@ impl EmulatorControl for MuMuAdbControl {
             );
             if currently_running {
                 tracing::warn!(
-                    "Emulator instance {} masih running saat relaunch (freeze?); shutting down dulu...",
+                    "Emulator instance {} still running during relaunch (freeze?); shutting down first...",
                     index
                 );
                 if let Err(e) = crate::stop_instance(&paths, index).await {
-                    tracing::warn!("stop_instance({}) gagal: {}", index, e);
+                    tracing::warn!("stop_instance({}) failed: {}", index, e);
                 } else if let Err(e) =
                     crate::wait_for_stopped(&paths, index, std::time::Duration::from_secs(30)).await
                 {
@@ -430,7 +430,7 @@ impl EmulatorControl for MuMuAdbControl {
                 }
             } else {
                 tracing::warn!(
-                    "Emulator instance {} tidak aktif; mencoba launch ulang...",
+                    "Emulator instance {} inactive; attempting relaunch...",
                     index
                 );
             }
@@ -520,7 +520,7 @@ impl EmulatorControl for MuMuAdbControl {
             .map_err(|e| anyhow::anyhow!("failed to create screenshot file: {}", e))?;
         file.write_all(&output.stdout)
             .map_err(|e| anyhow::anyhow!("failed to write screenshot: {}", e))?;
-        tracing::info!("Screenshot disimpan ke: {}", save_path.display());
+        tracing::info!("Screenshot saved to: {}", save_path.display());
 
         Ok(save_path.to_path_buf())
     }

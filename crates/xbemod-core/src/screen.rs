@@ -826,7 +826,7 @@ fn match_template_in_rect(
     let (tw, th) = tmpl.image.dimensions();
     if (x1 - x0) < tw as i32 || (y1 - y0) < th as i32 {
         tracing::warn!(
-            "screen template '{}': ROI {}x{} lebih kecil dari template {}x{}",
+            "screen template '{}': ROI {}x{} smaller than template {}x{}",
             stage_key,
             x1 - x0,
             y1 - y0,
@@ -857,7 +857,7 @@ pub(crate) fn verify_template_in_rect(
     let (tw, th) = tmpl.image.dimensions();
     if x1 > x0 && y1 > y0 && ((x1 - x0) < tw as i32 || (y1 - y0) < th as i32) {
         tracing::warn!(
-            "screen template '{}': ROI {}x{} lebih kecil dari template {}x{} -> lewati verifikasi template",
+            "screen template '{}': ROI {}x{} smaller than template {}x{} -> skipping template check",
             stage_key,
             x1 - x0,
             y1 - y0,
@@ -1345,7 +1345,7 @@ pub fn classify_problem_kind_in_dir(
         let (tw, th) = tmpl.image.dimensions();
         if tw > crop.width() || th > crop.height() {
             tracing::debug!(
-                "problem template {} ({}x{}) lebih besar dari crop ({}x{}), dilewati",
+                "problem template {} ({}x{}) larger than crop ({}x{}), skipped",
                 path.display(),
                 tw,
                 th,
@@ -1430,7 +1430,7 @@ async fn handle_problem_popup(
     match cls.kind {
         ProblemKind::Update => {
             tracing::error!(
-                "Problem popup: Update required (tmpl={:?}, conf={:.2}); menghentikan bot agar tidak klik Update ke Play Store!",
+                "Problem popup: Update required (tmpl={:?}, conf={:.2}); stopping bot to avoid clicking Update to Play Store!",
                 cls.matched_template,
                 cls.confidence
             );
@@ -1440,7 +1440,7 @@ async fn handle_problem_popup(
         ProblemKind::AnotherDevice => {
             let wait_secs = cfg.problem_another_device_wait_secs;
             tracing::warn!(
-                "Problem popup: AnotherDevice (tmpl={:?}, conf={:.2}); menunggu {}s sebelum klik reconnect...",
+                "Problem popup: AnotherDevice (tmpl={:?}, conf={:.2}); waiting {}s before clicking reconnect...",
                 cls.matched_template,
                 cls.confidence,
                 wait_secs
@@ -2248,7 +2248,7 @@ pub fn save_screen_debug_overlay_as(
 
     let out_path = dbg_dir.join(filename);
     if let Err(e) = overlay.save(&out_path) {
-        tracing::warn!("[IMAGE] gagal simpan {}: {}", out_path.display(), e);
+        tracing::warn!("[IMAGE] failed to save {}: {}", out_path.display(), e);
     } else {
         tracing::info!("[IMAGE] saved {}", out_path.display());
     }
@@ -2965,7 +2965,7 @@ async fn tap_if_calibrated(
     rect: Rect,
 ) -> Result<bool> {
     if rect == (0, 0, 0, 0) {
-        tracing::warn!("{}: dismiss rect (0,0,0,0) belum dikalibrasi", label);
+        tracing::warn!("{}: dismiss rect (0,0,0,0) not calibrated yet", label);
         return Ok(false);
     }
     tracing::info!("{} detected; tapping rect {:?}.", label, rect);
@@ -2984,7 +2984,7 @@ async fn tap_multi_and_wait(
     post_wait: Duration,
 ) -> Result<bool> {
     if rect == (0, 0, 0, 0) {
-        tracing::warn!("{}: dismiss rect (0,0,0,0) belum dikalibrasi", label);
+        tracing::warn!("{}: dismiss rect (0,0,0,0) not calibrated yet", label);
         return Ok(false);
     }
     tracing::info!(
@@ -3057,7 +3057,7 @@ pub async fn dismiss_screen_step_with_image(
         }
         ScreenStep::Problem => {
             let Some(frame) = img else {
-                tracing::warn!("Problem popup detected tanpa frame screenshot; bot diam (tidak tap).");
+                tracing::warn!("Problem popup detected without screenshot frame; bot idle (no tap).");
                 return Ok(false);
             };
             match handle_problem_popup(emulator, frame, cfg, true).await? {
@@ -3202,7 +3202,7 @@ pub async fn dismiss_screen_step_with_image(
                 .filter(|&(_, r)| r != (0, 0, 0, 0))
                 .collect();
             if all_valid.is_empty() {
-                tracing::warn!("BattleCardChoice: belum ada battle_card_rects yang dikalibrasi");
+                tracing::warn!("BattleCardChoice: no battle_card_rects calibrated yet");
                 Ok(false)
             } else if let Some(frame) = img {
                 let analyzer = ColorAnalyzer::new();
@@ -3226,7 +3226,7 @@ pub async fn dismiss_screen_step_with_image(
                 }
                 if open_cards.is_empty() {
                     tracing::warn!(
-                        "BattleCardChoice: semua kartu ({}) bertanda Full!; menunggu auto-timeout popup...",
+                        "BattleCardChoice: all cards ({}) marked Full!; waiting for popup auto-timeout...",
                         all_valid.len()
                     );
                     Ok(false)
@@ -3278,7 +3278,7 @@ pub async fn dismiss_screen_step_with_image(
             tap_if_calibrated(emulator, "Clan Capital Return Map button", RETURN_MAP_CAPITAL_ROI).await
         }
         ScreenStep::AttackPageCapital => {
-            tracing::info!("AttackPageCapital aktif — tidak auto-dismiss saat battle.");
+            tracing::info!("AttackPageCapital active — skipping auto-dismiss during battle.");
             Ok(false)
         }
         ScreenStep::PostDefense => {
@@ -3324,7 +3324,7 @@ pub async fn dismiss_screen_step_with_image(
                 if let Some(m) = detect_middle_builder_tunnel(frame, cfg) {
                     let rect = (m.x, m.y, m.w, m.h);
                     tracing::info!(
-                        "MiddleBuilderTunnel terdeteksi conf={:.2} -> tap di {:?}",
+                        "MiddleBuilderTunnel detected conf={:.2} -> tapping {:?}",
                         m.confidence,
                         rect
                     );
@@ -3340,7 +3340,7 @@ pub async fn dismiss_screen_step_with_image(
             Ok(true)
         }
         ScreenStep::LiveReplay => {
-            tracing::info!("Live Replay: base sedang diserang, menunggu defense selesai...");
+            tracing::info!("Live Replay: base under attack, waiting for defense to finish...");
             Ok(false)
         }
         ScreenStep::StarBonusPage => {
@@ -3735,7 +3735,7 @@ pub async fn wait_main_screen_kind(
                     }
                     ScreenCheck::Obstacle(confirm_step) => {
                         tracing::info!(
-                            "MainScreen sempat tampil lalu ketimpa {:?}; dismiss dulu...",
+                            "MainScreen appeared briefly then covered by {:?}; dismissing first...",
                             confirm_step
                         );
                         if matches!(
@@ -3807,7 +3807,7 @@ pub async fn wait_main_screen_kind(
                         || (live_replay_waited.as_secs() % 15 == 0)
                     {
                         tracing::info!(
-                            "Live Replay terdeteksi: base sedang diserang, menunggu selesai ({}s/{}s)...",
+                            "Live Replay detected: base under attack, waiting to finish ({}s/{}s)...",
                             live_replay_waited.as_secs(),
                             MAX_LIVE_REPLAY_WAIT.as_secs()
                         );
@@ -3820,7 +3820,7 @@ pub async fn wait_main_screen_kind(
                         continue;
                     }
                     tracing::warn!(
-                        "Live Replay melebihi batas tunggu {}s; lanjut cek timeout normal",
+                        "Live Replay exceeded wait limit {}s; continuing normal timeout check",
                         MAX_LIVE_REPLAY_WAIT.as_secs()
                     );
                 } else if matches!(step, ScreenStep::Logo | ScreenStep::Loading) {
@@ -3859,7 +3859,7 @@ pub async fn wait_main_screen_kind(
                 }
                 if unknown_streak <= 2 {
                     tracing::info!(
-                        "Unknown screen (streak={}, attempt={}/{}); tunggu transisi/animasi 1.5s...",
+                        "Unknown screen (streak={}, attempt={}/{}); waiting 1.5s for transition/animation...",
                         unknown_streak, obstacle_attempts, MAX_OBSTACLE_ATTEMPTS
                     );
                     deadline += crate::control::check_control().await?;

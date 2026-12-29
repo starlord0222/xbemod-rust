@@ -1392,7 +1392,7 @@ impl HeroAbilityScheduler {
             if !h.activated && now >= h.activate_at {
                 let elapsed_ms = now.saturating_duration_since(h.dropped_at).as_millis();
                 tracing::info!(
-                    "CSV {}: aktivasi ability Hero {} ({:.1}s sejak turun)",
+                    "CSV {}: activating Hero {} ability ({:.1}s since deploy)",
                     phase,
                     h.name,
                     elapsed_ms as f32 / 1000.0

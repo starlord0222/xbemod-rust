@@ -83,7 +83,7 @@ fn pick_bb_add_wall_1_btn(
     let hits_1 = match_all_in_rect(screen, add_1_tpl, bounds, min_conf);
     if hits_1.is_empty() {
         tracing::info!(
-            "BB Wall add_wall_1 [{}/{}]: tidak ditemukan di {:?} (min_conf={:.2})",
+            "BB Wall add_wall_1 [{}/{}]: not found in {:?} (min_conf={:.2})",
             step_idx,
             total_steps,
             action_bar_roi,
@@ -118,7 +118,7 @@ fn pick_bb_add_wall_1_btn(
 
     if valid.is_empty() {
         tracing::info!(
-            "BB Wall add_wall_1 [{}/{}]: semua kandidat tersaring +10 {:?}, skip aman",
+            "BB Wall add_wall_1 [{}/{}]: all candidates filtered by +10 {:?}, safe skip",
             step_idx,
             total_steps,
             excluded
@@ -298,7 +298,7 @@ async fn refresh_bb_drawer_resources(
                     *gold = g;
                 } else {
                     tracing::info!(
-                        "BB Wall drawer res: abaikan drop OCR BG {} -> {} (pakai estimasi eksak)",
+                        "BB Wall drawer res: ignoring OCR drop BG {} -> {} (using exact estimate)",
                         *gold, g
                     );
                 }
@@ -306,7 +306,7 @@ async fn refresh_bb_drawer_resources(
                     *elixir = e;
                 } else {
                     tracing::info!(
-                        "BB Wall drawer res: abaikan drop OCR BE {} -> {} (pakai estimasi eksak)",
+                        "BB Wall drawer res: ignoring OCR drop BE {} -> {} (using exact estimate)",
                         *elixir, e
                     );
                 }
@@ -354,7 +354,7 @@ async fn find_bb_wall_row_in_scroll(
         let wall_costs_this_page: Vec<u32> = rows.iter().map(|w| w.cost).collect();
         if let Some(hit) = rows.iter().find(|r| r.cost == target_cost).cloned() {
             tracing::info!(
-                "BB Wall Pass 2 [scroll {}/{}]: target_cost={} KETEMU di y={} | walls_on_page={:?}",
+                "BB Wall Pass 2 [scroll {}/{}]: target_cost={} FOUND at y={} | walls_on_page={:?}",
                 scroll_idx,
                 MAX_BB_WALL_SCROLLS,
                 target_cost,
@@ -431,7 +431,7 @@ pub async fn run_bb_wall_upgrade(
 
     if !allow_gold && !allow_elix {
         tracing::warn!(
-            "BB Wall Upgrade: template walls/*.png belum lengkap (gold_ready={}, elix_ready={}), skip",
+            "BB Wall Upgrade: walls/*.png templates incomplete (gold_ready={}, elix_ready={}), skipping",
             has_gold_tpls,
             has_elix_tpls
         );
@@ -489,7 +489,7 @@ pub async fn run_bb_wall_upgrade(
         if let Some(cache) = bot.bb_wall_cache.as_ref() {
             if !bb_cache_allows_upgrade(cache, gold, elixir, &wall_cfg, allow_gold, allow_elix) {
                 tracing::info!(
-                    "BB Wall Upgrade skip (cached): resource belum cukup / tidak ada Wall (cached_costs={:?}, BG={} minG={}, BE={} minE={}, minElixCost={})",
+                    "BB Wall Upgrade skip (cached): insufficient resources / no Wall (cached_costs={:?}, BG={} minG={}, BE={} minE={}, minElixCost={})",
                     cache.costs,
                     gold,
                     wall_cfg.min_gold,
@@ -517,7 +517,7 @@ pub async fn run_bb_wall_upgrade(
     if !open_bb_builder_menu(bot, bb_roi).await?
         || !switch_bb_tab(bot, &assets, &roi, UpgradeTab::Buildings).await?
     {
-        tracing::warn!("BB Wall Upgrade: gagal membuka Builder Menu tab Buildings");
+        tracing::warn!("BB Wall Upgrade: failed to open Builder Menu Buildings tab");
         let _ = close_builder_menu(
             &*bot.emulator,
             &mut *bot.capture,
@@ -566,7 +566,7 @@ pub async fn run_bb_wall_upgrade(
                     );
                     if same_cost > 1 {
                         tracing::info!(
-                            "BB Wall Pass 1: SameCost > 1 di scroll {}, selesai scan",
+                            "BB Wall Pass 1: SameCost > 1 at scroll {}, scan finished",
                             scroll_idx
                         );
                         break;
@@ -612,7 +612,7 @@ pub async fn run_bb_wall_upgrade(
     }
 
     if discovered_costs.is_empty() {
-        tracing::info!("BB Wall Upgrade: tidak ada baris Wall di Builder Menu");
+        tracing::info!("BB Wall Upgrade: no Wall row in Builder Menu");
         bot.bb_wall_cache = Some(WallCostCache::default());
         let _ = close_builder_menu(
             &*bot.emulator,
@@ -659,7 +659,7 @@ pub async fn run_bb_wall_upgrade(
         allow_elix,
     ) {
         tracing::info!(
-            "BB Wall Upgrade early exit: resource tidak cukup untuk tier Wall manapun (costs={:?}, BG={} minG={}, BE={} minE={}, minElixCost={})",
+            "BB Wall Upgrade early exit: insufficient resources for any Wall tier (costs={:?}, BG={} minG={}, BE={} minE={}, minElixCost={})",
             discovered_costs,
             gold,
             wall_cfg.min_gold,
@@ -682,12 +682,12 @@ pub async fn run_bb_wall_upgrade(
         && discovered_costs.iter().all(|c| last_page_costs.contains(c));
     if all_on_last_page {
         tracing::info!(
-            "BB Wall Pass 1: semua kandidat Wall {:?} sudah ada di halaman terakhir {:?} -> skip reset Lab->Buildings",
+            "BB Wall Pass 1: all Wall candidates {:?} already on last page {:?} -> skipping Lab->Buildings reset",
             discovered_costs,
             last_page_costs
         );
     } else if !reset_bb_buildings_scroll_to_top(bot, &assets, &roi).await? {
-        tracing::warn!("BB Wall Upgrade: gagal reset scroll via Lab -> Buildings");
+        tracing::warn!("BB Wall Upgrade: failed to reset scroll via Lab -> Buildings");
         let _ = close_builder_menu(
             &*bot.emulator,
             &mut *bot.capture,
@@ -746,7 +746,7 @@ pub async fn run_bb_wall_upgrade(
 
         let row = if let Some((_, pr)) = pending_row.take().filter(|(pc, _)| *pc == target_cost) {
             tracing::info!(
-                "BB Wall Pass 2: langsung tap target_cost={} dari halaman terakhir (y={}) tanpa scroll ulang",
+                "BB Wall Pass 2: tapping target_cost={} directly from last page (y={}) without re-scrolling",
                 target_cost,
                 pr.click_y
             );
@@ -756,7 +756,7 @@ pub async fn run_bb_wall_upgrade(
                 BbWallScrollSearch::Found(r) => r,
                 BbWallScrollSearch::NotFound { last_page_rows } => {
                     tracing::info!(
-                        "BB Wall Pass 2: baris Wall cost={} tidak ditemukan lagi, lanjut tier berikutnya",
+                        "BB Wall Pass 2: Wall row cost={} no longer found, moving to next tier",
                         target_cost
                     );
                     if let Some(ref mut c) = bot.bb_wall_cache {
@@ -787,7 +787,7 @@ pub async fn run_bb_wall_upgrade(
                             last_page_rows.into_iter().find(|r| r.cost == next_cost)
                         {
                             tracing::info!(
-                                "BB Wall Pass 2: tier berikutnya cost={} sudah terlihat di halaman terakhir (y={}) -> skip reset tab Lab->Buildings",
+                                "BB Wall Pass 2: next tier cost={} already visible on last page (y={}) -> skipping Lab->Buildings reset",
                                 next_cost,
                                 next_row.click_y
                             );
@@ -827,7 +827,7 @@ pub async fn run_bb_wall_upgrade(
                     c.elix_unsupported_costs.insert(target_cost);
                 }
                 tracing::info!(
-                    "BB Wall cost={}: tombol Elixir tidak tersedia (kemungkinan low-level Wall Gold-only); tandai skip Elixir",
+                    "BB Wall cost={}: Elixir button unavailable (likely low-level Gold-only Wall); marking skip Elixir",
                     target_cost
                 );
                 // Fallback ke Gold bila Gold diizinkan & cukup
@@ -845,7 +845,7 @@ pub async fn run_bb_wall_upgrade(
                             .is_some()
                         {
                             tracing::info!(
-                                "BB Wall cost={}: fallback ke Gold (count={})",
+                                "BB Wall cost={}: falling back to Gold (count={})",
                                 target_cost,
                                 gold_plan.max_count
                             );
@@ -859,7 +859,7 @@ pub async fn run_bb_wall_upgrade(
 
         if pick_action_bar_btn(&map_screen, &wall_assets, &roi, chosen_res).is_none() {
             tracing::warn!(
-                "BB Wall Upgrade: tombol {:?} tidak ditemukan untuk cost={} di {:?}, early exit",
+                "BB Wall Upgrade: button {:?} not found for cost={} in {:?}, early exit",
                 chosen_res,
                 target_cost,
                 roi.wall_action_bar_roi
@@ -885,7 +885,7 @@ pub async fn run_bb_wall_upgrade(
                     WALL_BTN_MIN_CONF,
                 ) {
                     tracing::info!(
-                        "BB Wall upgrade_more ditemukan di ({},{},{}x{}) conf={:.2}; target={}x",
+                        "BB Wall upgrade_more found at ({},{},{}x{}) conf={:.2}; target={}x",
                         m.x, m.y, m.w, m.h, m.confidence, desired_count
                     );
                     tap_rect_random(&*bot.emulator, (m.x, m.y, m.w, m.h)).await?;
@@ -916,7 +916,7 @@ pub async fn run_bb_wall_upgrade(
                                 wait_ms(280).await;
                             } else {
                                 tracing::info!(
-                                    "BB Wall add_wall berhenti di langkah {} (actual_count={})",
+                                    "BB Wall add_wall stopped at step {} (actual_count={})",
                                     step_idx,
                                     actual_count
                                 );
@@ -926,7 +926,7 @@ pub async fn run_bb_wall_upgrade(
                     }
                 } else {
                     tracing::info!(
-                        "BB Wall upgrade_more tidak ditemukan di {:?} (lanjut single wall)",
+                        "BB Wall upgrade_more not found in {:?} (continuing single wall)",
                         roi.wall_action_bar_roi
                     );
                 }
@@ -940,7 +940,7 @@ pub async fn run_bb_wall_upgrade(
         let Some(up_btn) = pick_action_bar_btn(&pre_up_screen, &wall_assets, &roi, chosen_res)
         else {
             tracing::warn!(
-                "BB Wall Upgrade: tombol {:?} hilang sebelum klik upgrade (roi={:?})",
+                "BB Wall Upgrade: button {:?} disappeared before clicking upgrade (roi={:?})",
                 chosen_res,
                 up_roi
             );
@@ -990,12 +990,12 @@ pub async fn run_bb_wall_upgrade(
                     WALL_BTN_MIN_CONF,
                 ) {
                     tracing::info!(
-                        "BB Wall OK dialog ditemukan di ({},{},{}x{}) conf={:.2}",
+                        "BB Wall OK dialog found at ({},{},{}x{}) conf={:.2}",
                         om.x, om.y, om.w, om.h, om.confidence
                     );
                     if is_test {
                         tracing::info!(
-                            "[BB TEST MODE] Wall OK dialog cocok untuk {}x Wall (cost={}, {:?}), skip klik",
+                            "[BB TEST MODE] Wall OK dialog matched for {}x Wall (cost={}, {:?}), skipping click",
                             actual_count,
                             target_cost,
                             chosen_res
@@ -1008,12 +1008,12 @@ pub async fn run_bb_wall_upgrade(
                     okay_clicked = true;
                 } else {
                     tracing::info!(
-                        "BB Wall OK dialog tidak ditemukan di {:?}",
+                        "BB Wall OK dialog not found in {:?}",
                         roi.wall_okay_roi
                     );
                 }
             } else {
-                tracing::warn!("BB Wall OK dialog template (wall_okay) belum ter-load");
+                tracing::warn!("BB Wall OK dialog template (wall_okay) not loaded");
             }
         }
 
@@ -1028,7 +1028,7 @@ pub async fn run_bb_wall_upgrade(
                 menu_open = false;
             } else {
                 tracing::warn!(
-                    "BB Wall Upgrade: setelah klik OK dialog layar menjadi {:?} (bukan BuilderMenu/MainScreen), batal & tutup popup",
+                    "BB Wall Upgrade: screen became {:?} after clicking OK dialog (not BuilderMenu/MainScreen), aborting & closing popup",
                     post_step
                 );
                 let _ = click_away(&*bot.emulator).await;
@@ -1063,7 +1063,7 @@ pub async fn run_bb_wall_upgrade(
                 if let (Some(cm), Some(cr)) = (matched_btn, click_rect) {
                     if is_test {
                         tracing::info!(
-                            "[BB TEST MODE] Wall confirm UpgradeWindow cocok untuk {}x Wall (cost={}, {:?}, btn=({},{}) conf={:.2} rect={:?}), dismiss",
+                            "[BB TEST MODE] Wall confirm UpgradeWindow matched for {}x Wall (cost={}, {:?}, btn=({},{}) conf={:.2} rect={:?}), dismissing",
                             actual_count,
                             target_cost,
                             chosen_res,
@@ -1087,7 +1087,7 @@ pub async fn run_bb_wall_upgrade(
                         break;
                     }
                     tracing::info!(
-                        "BB Wall confirm button ditemukan di ({},{},{}x{}) conf={:.2} -> tap safe rect {:?}",
+                        "BB Wall confirm button found at ({},{},{}x{}) conf={:.2} -> tapping safe rect {:?}",
                         cm.x,
                         cm.y,
                         cm.w,
@@ -1103,7 +1103,7 @@ pub async fn run_bb_wall_upgrade(
                     }
                 } else {
                     tracing::warn!(
-                        "BB Wall Upgrade: UpgradeWindow terbuka tapi upgrade_button {:?} tidak ditemukan di {:?}, dismiss",
+                        "BB Wall Upgrade: UpgradeWindow opened but upgrade_button {:?} not found in {:?}, dismissing",
                         chosen_res,
                         bb_roi.upgrade_button_search_rect
                     );
@@ -1123,7 +1123,7 @@ pub async fn run_bb_wall_upgrade(
                 }
             } else {
                 tracing::warn!(
-                    "BB Wall Upgrade: UpgradeWindow tidak muncul untuk {:?} (last_step={:?}), batal",
+                    "BB Wall Upgrade: UpgradeWindow did not appear for {:?} (last_step={:?}), aborting",
                     chosen_res,
                     wait_last_step
                 );
@@ -1151,7 +1151,7 @@ pub async fn run_bb_wall_upgrade(
         bot.notifier
             .notify_upgrade_started("BB Wall", &format!("{}x BB Wall", actual_count), &cost_txt);
         tracing::info!(
-            "UPGRADE [BB Wall]: {}x Wall (unit_cost={}, total={}, sisa estimasi BG={} BE={})",
+            "UPGRADE [BB Wall]: {}x Wall (unit_cost={}, total={}, est. left BG={} BE={})",
             actual_count,
             target_cost,
             cost_txt,
@@ -1180,7 +1180,7 @@ pub async fn run_bb_wall_upgrade(
         let was_menu_open = menu_open;
         if !menu_open {
             if !open_bb_builder_menu(bot, bb_roi).await? {
-                tracing::warn!("BB Wall Upgrade: gagal buka ulang Builder Menu untuk batch berikutnya");
+                tracing::warn!("BB Wall Upgrade: failed to reopen Builder Menu for next batch");
                 break;
             }
             menu_open = true;
@@ -1210,7 +1210,7 @@ pub async fn run_bb_wall_upgrade(
                     };
                     if let Some(hit) = rows.into_iter().find(|r| r.cost == next_cost) {
                         tracing::info!(
-                            "BB Wall Pass 2: target_cost={} masih terlihat di layar saat ini (y={}) -> skip reset tab Lab->Buildings",
+                            "BB Wall Pass 2: target_cost={} still visible on current screen (y={}) -> skipping Lab->Buildings reset",
                             next_cost,
                             hit.click_y
                         );
@@ -1221,7 +1221,7 @@ pub async fn run_bb_wall_upgrade(
             }
         }
         if !reset_bb_buildings_scroll_to_top(bot, &assets, &roi).await? {
-            tracing::warn!("BB Wall Upgrade: gagal reset scroll Builder Menu untuk batch berikutnya");
+            tracing::warn!("BB Wall Upgrade: failed to reset Builder Menu scroll for next batch");
             break;
         }
         refresh_bb_drawer_resources(bot, &roi, &mut gold, &mut elixir, false).await;

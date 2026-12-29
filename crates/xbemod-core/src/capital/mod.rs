@@ -262,7 +262,7 @@ pub async fn enter_raid_map(bot: &mut Bot, timeout: Duration) -> Result<EnterRai
         {
             dismissed_next_raid += 1;
             tracing::info!(
-                "Capital: NextRaidCapital menutupi Capital Map ({}/{}) -> tap dismiss {:?} & re-scan tombol Raid",
+                "Capital: NextRaidCapital covering Capital Map ({}/{}) -> tapping dismiss {:?} & rescanning Raid button",
                 dismissed_next_raid,
                 MAX_NEXT_RAID_DISMISS,
                 NEXT_RAID_CAPITAL_BTN_RECT
@@ -285,7 +285,7 @@ pub async fn enter_raid_map(bot: &mut Bot, timeout: Duration) -> Result<EnterRai
             continue;
         }
 
-        tracing::warn!("Capital: enter_raid_map dipanggil di luar ClanCapital");
+        tracing::warn!("Capital: enter_raid_map called outside ClanCapital");
         return Ok(EnterRaidOutcome::NotReady);
     };
 
@@ -293,28 +293,28 @@ pub async fn enter_raid_map(bot: &mut Bot, timeout: Duration) -> Result<EnterRai
     match state {
         CapitalRaidState::NeedsStart => {
             tracing::info!(
-                "Capital: start_raid.png terdeteksi (conf={:.2}) — Raid Weekend belum di-start Leader/Co-leader; skip tanpa klik",
+                "Capital: start_raid.png detected (conf={:.2}) — Raid Weekend not started by Leader/Co-leader; skipping without click",
                 start_det.confidence
             );
             Ok(EnterRaidOutcome::NeedsStart)
         }
         CapitalRaidState::Unknown => {
-            tracing::warn!("Capital: tombol Raid Map / Start Raid tidak terdeteksi di {:?}", roi.start_raid_rect);
+            tracing::warn!("Capital: Raid Map / Start Raid button not detected in {:?}", roi.start_raid_rect);
             Ok(EnterRaidOutcome::NotReady)
         }
         CapitalRaidState::Ready => {
             tracing::info!(
-                "Capital: raid_map.png terdeteksi (conf={:.2}) -> tap random {:?} masuk CapitalRaidMap",
+                "Capital: raid_map.png detected (conf={:.2}) -> tapping random {:?} to enter CapitalRaidMap",
                 raid_det.confidence,
                 roi.start_raid_rect
             );
             tap_raid_button(bot, &roi).await?;
             crate::control::sleep_control(Duration::from_millis(1200)).await?;
             if wait_for_capital_raid_map(bot, timeout).await?.is_some() {
-                tracing::info!("Capital: berhasil masuk ScreenStep::CapitalRaidMap");
+                tracing::info!("Capital: entered ScreenStep::CapitalRaidMap");
                 Ok(EnterRaidOutcome::Entered)
             } else {
-                tracing::warn!("Capital: timeout menunggu ScreenStep::CapitalRaidMap");
+                tracing::warn!("Capital: timeout waiting for ScreenStep::CapitalRaidMap");
                 Ok(EnterRaidOutcome::NotReady)
             }
         }
@@ -341,7 +341,7 @@ pub async fn return_from_raid_map_to_capital(bot: &mut Bot, timeout: Duration) -
         if let Some(m) = detect_return_to_capital(&screen, &roi) {
             let (cx, cy) = m.center();
             tracing::info!(
-                "Capital: return_to_capital.png ditemukan di ({},{}) conf={:.2} -> tap",
+                "Capital: return_to_capital.png found at ({},{}) conf={:.2} -> tapping",
                 cx,
                 cy,
                 m.confidence
@@ -349,13 +349,13 @@ pub async fn return_from_raid_map_to_capital(bot: &mut Bot, timeout: Duration) -
             tap_rect_random(&*bot.emulator, (m.x, m.y, m.w, m.h)).await?;
         } else if on_raid_map {
             tracing::info!(
-                "Capital: return_to_capital.png miss di CapitalRaidMap, gunakan fallback rect {:?}",
+                "Capital: return_to_capital.png missed on CapitalRaidMap, using fallback rect {:?}",
                 roi.return_home_fallback_rect
             );
             tap_rect_random(&*bot.emulator, roi.return_home_fallback_rect).await?;
         } else {
             tracing::warn!(
-                "Capital: RaidMap->Capital attempt {}/{} bukan CapitalRaidMap",
+                "Capital: RaidMap->Capital attempt {}/{} not on CapitalRaidMap",
                 attempt,
                 MAX_RETURN_ATTEMPTS
             );
@@ -367,7 +367,7 @@ pub async fn return_from_raid_map_to_capital(bot: &mut Bot, timeout: Duration) -
             .is_some()
         {
             tracing::info!(
-                "Capital: berhasil kembali ke ClanCapital (attempt {}/{})",
+                "Capital: returned to ClanCapital (attempt {}/{})",
                 attempt,
                 MAX_RETURN_ATTEMPTS
             );
@@ -404,7 +404,7 @@ pub async fn pan_camera_for_airship(
 ) -> Result<()> {
     crate::control::check_control().await?;
     tracing::info!(
-        "Capital: pan kamera ke kiri-bawah (swipe tengah->atas dx={}, dy={})",
+        "Capital: panning camera bottom-left (swipe mid->top dx={}, dy={})",
         roi.camera_pan_dx,
         roi.camera_pan_dy
     );
@@ -436,7 +436,7 @@ pub async fn wait_for_clan_capital(bot: &mut Bot, timeout: Duration) -> Result<O
         {
             dismissed_next_raid += 1;
             tracing::info!(
-                "Capital: NextRaidCapital terdeteksi saat menunggu ClanCapital ({}/{}) -> tap dismiss {:?}",
+                "Capital: NextRaidCapital detected while waiting for ClanCapital ({}/{}) -> tapping dismiss {:?}",
                 dismissed_next_raid,
                 MAX_NEXT_RAID_DISMISS,
                 NEXT_RAID_CAPITAL_BTN_RECT
@@ -478,7 +478,7 @@ async fn wait_for_capital_entry(bot: &mut Bot, timeout: Duration) -> Result<Opti
             {
                 dismissed_next_raid += 1;
                 tracing::info!(
-                    "Capital: NextRaidCapital terdeteksi saat masuk Capital ({}/{}) -> tap dismiss {:?}",
+                    "Capital: NextRaidCapital detected while entering Capital ({}/{}) -> tapping dismiss {:?}",
                     dismissed_next_raid,
                     MAX_NEXT_RAID_DISMISS,
                     NEXT_RAID_CAPITAL_BTN_RECT
@@ -532,13 +532,13 @@ pub async fn switch_to_capital_map(bot: &mut Bot, timeout: Duration) -> Result<b
 
     if kind != MainKind::Normal {
         tracing::warn!(
-            "switch_to_capital_map: diharapkan MainKind::Normal, terbaca {:?}; batal switch",
+            "switch_to_capital_map: expected MainKind::Normal, read {:?}; aborting switch",
             kind
         );
         return Ok(false);
     }
 
-    tracing::info!("Capital: converge_view sebelum pan kamera ke Airship...");
+    tracing::info!("Capital: converge_view before panning camera to Airship...");
     let _ = converge_view(bot, 6, 30, 0.9, 1.2, false).await?;
     bot.needs_converge = false;
 
@@ -562,7 +562,7 @@ pub async fn switch_to_capital_map(bot: &mut Bot, timeout: Duration) -> Result<b
 
         let Some(m) = det.template_match else {
             tracing::warn!(
-                "Capital: airship.png tidak ditemukan di {:?} (attempt {}/{}, tmpl_exists={})",
+                "Capital: airship.png not found in {:?} (attempt {}/{}, tmpl_exists={})",
                 roi.airship_search_rect,
                 attempt,
                 MAX_AIRSHIP_ATTEMPTS,
@@ -573,7 +573,7 @@ pub async fn switch_to_capital_map(bot: &mut Bot, timeout: Duration) -> Result<b
 
         let (cx, cy) = m.center();
         tracing::info!(
-            "Capital: Airship ditemukan di ({},{}) conf={:.2} -> tap & tunggu ClanCapital",
+            "Capital: Airship found at ({},{}) conf={:.2} -> tapping & waiting for ClanCapital",
             cx,
             cy,
             m.confidence
@@ -585,7 +585,7 @@ pub async fn switch_to_capital_map(bot: &mut Bot, timeout: Duration) -> Result<b
             wait_for_capital_entry(bot, Duration::from_millis(roi.airship_poll_timeout_ms)).await?
         {
             tracing::info!(
-                "Capital: berhasil masuk {} (attempt {}/{})",
+                "Capital: entered {} (attempt {}/{})",
                 if is_raid_map { "CapitalRaidMap" } else { "Clan Capital Map" },
                 attempt,
                 MAX_AIRSHIP_ATTEMPTS
@@ -599,7 +599,7 @@ pub async fn switch_to_capital_map(bot: &mut Bot, timeout: Duration) -> Result<b
         let step = detect_screen(&analyzer, &after, &bot.screen_cfg);
         if step == ScreenStep::CapitalRaidMap || step == ScreenStep::ClanCapital {
             tracing::info!(
-                "Capital: berhasil masuk {:?} setelah tap Airship (attempt {}/{})",
+                "Capital: entered {:?} after Airship tap (attempt {}/{})",
                 step,
                 attempt,
                 MAX_AIRSHIP_ATTEMPTS
@@ -609,7 +609,7 @@ pub async fn switch_to_capital_map(bot: &mut Bot, timeout: Duration) -> Result<b
             return Ok(true);
         }
         tracing::warn!(
-            "Capital: belum masuk ClanCapital setelah tap Airship (attempt {}/{}, step={:?})",
+            "Capital: not in ClanCapital yet after Airship tap (attempt {}/{}, step={:?})",
             attempt,
             MAX_AIRSHIP_ATTEMPTS,
             step
@@ -627,7 +627,7 @@ pub async fn switch_to_capital_map(bot: &mut Bot, timeout: Duration) -> Result<b
     }
 
     tracing::warn!(
-        "Capital: gagal masuk Clan Capital Map setelah {} percobaan",
+        "Capital: failed to enter Clan Capital Map after {} attempts",
         MAX_AIRSHIP_ATTEMPTS
     );
     Ok(false)
@@ -651,7 +651,7 @@ pub async fn switch_to_normal_village(bot: &mut Bot, timeout: Duration) -> Resul
         if let Some(m) = detect_capital_return_home(&screen, &roi) {
             let (cx, cy) = m.center();
             tracing::info!(
-                "Capital: return_home.png ditemukan di ({},{}) conf={:.2} -> tap",
+                "Capital: return_home.png found at ({},{}) conf={:.2} -> tapping",
                 cx,
                 cy,
                 m.confidence
@@ -659,14 +659,14 @@ pub async fn switch_to_normal_village(bot: &mut Bot, timeout: Duration) -> Resul
             tap_rect_random(&*bot.emulator, (m.x, m.y, m.w, m.h)).await?;
         } else if on_capital {
             tracing::info!(
-                "Capital: return_home.png belum match, gunakan fallback rect {:?}",
+                "Capital: return_home.png did not match, using fallback rect {:?}",
                 roi.return_home_fallback_rect
             );
             tap_rect_random(&*bot.emulator, roi.return_home_fallback_rect).await?;
         } else {
             let step = detect_screen(&analyzer, &screen, &bot.screen_cfg);
             tracing::warn!(
-                "Capital->Normal attempt {}/{}: layar bukan ClanCapital (step={:?})",
+                "Capital->Normal attempt {}/{}: screen is not ClanCapital (step={:?})",
                 attempt,
                 MAX_RETURN_ATTEMPTS,
                 step
@@ -686,7 +686,7 @@ pub async fn switch_to_normal_village(bot: &mut Bot, timeout: Duration) -> Resul
 
         if outcome.matched_image.is_some() {
             tracing::info!(
-                "Capital: berhasil pulang ke MainKind::Normal (attempt {}/{})",
+                "Capital: returned to MainKind::Normal (attempt {}/{})",
                 attempt,
                 MAX_RETURN_ATTEMPTS
             );
@@ -698,7 +698,7 @@ bot.force_zoomout_on_converge = true;
     }
 
     tracing::warn!(
-        "Capital: gagal pulang ke MainKind::Normal setelah {} percobaan",
+        "Capital: failed to return to MainKind::Normal after {} attempts",
         MAX_RETURN_ATTEMPTS
     );
     Ok(false)
@@ -930,7 +930,7 @@ pub fn ensure_capital_ocr_fonts(bot: &Bot) {
             let dir = Path::new("assets").join("ocr_symbols").join(font_name);
             if xbemod_vision::assets::is_dir(&dir) {
                 if let Err(e) = ocr.load_font(font_name, &dir) {
-                    tracing::warn!("Capital: gagal load OCR font {}: {}", font_name, e);
+                    tracing::warn!("Capital: failed to load OCR font {}: {}", font_name, e);
                 }
             }
         }
@@ -1242,7 +1242,7 @@ pub async fn return_from_district_to_capital(bot: &mut Bot, timeout: Duration) -
         if let Some(m) = detect_return_to_capital(&screen, &roi) {
             let (cx, cy) = m.center();
             tracing::info!(
-                "Capital Contribute: return_to_capital.png ditemukan di ({},{}) conf={:.2} -> tap",
+                "Capital Contribute: return_to_capital.png found at ({},{}) conf={:.2} -> tapping",
                 cx,
                 cy,
                 m.confidence
@@ -1264,7 +1264,7 @@ pub async fn return_from_district_to_capital(bot: &mut Bot, timeout: Duration) -
             .is_some()
         {
             tracing::info!(
-                "Capital Contribute: berhasil kembali ke ClanCapital (attempt {}/{})",
+                "Capital Contribute: returned to ClanCapital (attempt {}/{})",
                 attempt,
                 MAX_RETURN_ATTEMPTS
             );
@@ -1288,7 +1288,7 @@ pub async fn run_capital_auto_upgrade(
 
     if !switch_to_capital_map(bot, Duration::from_secs(20)).await? {
         out.reason = "switch_to_capital_failed".to_string();
-        tracing::warn!("Capital Contribute: gagal masuk ke ClanCapital Map");
+        tracing::warn!("Capital Contribute: failed to enter ClanCapital Map");
         return Ok(out);
     }
 
@@ -1310,7 +1310,7 @@ pub async fn run_capital_auto_upgrade(
 
         let Some(gold) = report.cc_gold.value else {
             tracing::warn!(
-                "Capital Contribute (iter {}): gagal baca cc_gold OCR [w={:?} r={:?} oc={:.2}] -> stop",
+                "Capital Contribute (iter {}): failed to read cc_gold OCR [w={:?} r={:?} oc={:.2}] -> stop",
                 iter,
                 report.cc_gold.white_text,
                 report.cc_gold.raw_text,
@@ -1322,7 +1322,7 @@ pub async fn run_capital_auto_upgrade(
 
         if gold == 0 || gold < min_cc_gold {
             tracing::info!(
-                "Capital Contribute (iter {}): cc_gold={} < min={} (atau 0) -> selesai",
+                "Capital Contribute (iter {}): cc_gold={} < min={} (or 0) -> done",
                 iter,
                 gold,
                 min_cc_gold
@@ -1338,7 +1338,7 @@ pub async fn run_capital_auto_upgrade(
         let (b_hit, b_near) = detect_capital_builder_btn(&screen, &roi);
         let Some(b_m) = b_hit else {
             tracing::warn!(
-                "Capital Contribute (iter {}): builder.png tidak ditemukan di {:?} (near={:?})",
+                "Capital Contribute (iter {}): builder.png not found in {:?} (near={:?})",
                 iter,
                 roi.builder_btn_rect,
                 b_near.map(|n| (n.x, n.y, n.confidence))
@@ -1362,7 +1362,7 @@ pub async fn run_capital_auto_upgrade(
         };
         if !menu_open {
             tracing::warn!(
-                "Capital Contribute (iter {}): Capital Builder Menu gagal terbuka [{}]",
+                "Capital Contribute (iter {}): Capital Builder Menu failed to open [{}]",
                 iter,
                 probe_capital_builder_menu_pixels(&menu_screen)
             );
@@ -1373,7 +1373,7 @@ pub async fn run_capital_auto_upgrade(
         let rows = detect_capital_builder_menu_gold_rows(&menu_screen, &roi);
         let Some(top) = rows.first() else {
             tracing::info!(
-                "Capital Contribute (iter {}): tidak ada baris cc_gold_menu.png di {:?} -> tap builder.png untuk tutup menu",
+                "Capital Contribute (iter {}): no cc_gold_menu.png row in {:?} -> tapping builder.png to close menu",
                 iter,
                 roi.builder_menu_gold_rect
             );
@@ -1384,7 +1384,7 @@ pub async fn run_capital_auto_upgrade(
         };
         let top_click = ((top.x - 60).max(0), (top.y - 4).max(0), 70u32, 18u32);
         tracing::info!(
-            "Capital Contribute (iter {}): cc_gold={} rows={} -> tap baris #1 rect {:?}",
+            "Capital Contribute (iter {}): cc_gold={} rows={} -> tapping row #1 rect {:?}",
             iter,
             gold,
             rows.len(),
@@ -1421,7 +1421,7 @@ pub async fn run_capital_auto_upgrade(
 
         let Some(u_m) = upg_hit else {
             tracing::warn!(
-                "Capital Contribute (iter {}): upgrade_button.png miss di {:?} (near={:?})",
+                "Capital Contribute (iter {}): upgrade_button.png missed in {:?} (near={:?})",
                 iter,
                 roi.upgrade_btn_rect,
                 upg_near.map(|n| (n.x, n.y, n.confidence))
@@ -1503,7 +1503,7 @@ pub async fn run_capital_auto_upgrade(
     }
     out.returned_home = switch_to_normal_village(bot, Duration::from_secs(20)).await?;
     tracing::info!(
-        "Capital Contribute selesai: count={} gold={:?}->{:?} returned_home={} reason={}",
+        "Capital Contribute done: count={} gold={:?}->{:?} returned_home={} reason={}",
         out.contributions,
         out.start_gold,
         out.end_gold,
@@ -1668,7 +1668,7 @@ pub async fn prepare_capital_attack_to_attack_now(
     }
 
     tracing::info!(
-        "Capital: attack_1.png ditemukan (conf={:.2}) -> tap random {:?}",
+        "Capital: attack_1.png found (conf={:.2}) -> tapping random {:?}",
         atk1_hit.as_ref().map(|m| m.confidence).unwrap_or(0.0),
         roi.attack_1_rect
     );
@@ -1702,7 +1702,7 @@ pub async fn prepare_capital_attack_to_attack_now(
                 None
             };
             tracing::warn!(
-                "Capital: OkCancelPage (Capital Gold almost full) terdeteksi | saved={:?} -> tap Cancel {:?}",
+                "Capital: OkCancelPage (Capital Gold almost full) detected | saved={:?} -> tapping Cancel {:?}",
                 saved_path,
                 bot.screen_cfg.ok_cancel_close
             );
@@ -1780,7 +1780,7 @@ pub async fn prepare_capital_attack_to_attack_now(
     res.attack_2_near = atk2_near;
 
     if !res.has_super_miner {
-        tracing::warn!("Capital: super_miner.png TIDAK ditemukan di {:?} -> cancel attack via close_attacknow", roi.super_miner_rect);
+        tracing::warn!("Capital: super_miner.png NOT found in {:?} -> cancelling attack via close_attacknow", roi.super_miner_rect);
         let close_rect = close_hit
             .map(|m| (m.x, m.y, m.w, m.h))
             .unwrap_or(roi.close_attacknow_rect);
@@ -1986,7 +1986,7 @@ pub async fn run_capital_routine(bot: &mut Bot) -> Result<CapitalRoutineOutcome>
 
     let entered_map = switch_to_capital_map(bot, Duration::from_secs(30)).await?;
     if !entered_map {
-        tracing::warn!("Capital routine: gagal masuk ke Clan Capital Map.");
+        tracing::warn!("Capital routine: failed to enter Clan Capital Map.");
         return Ok(CapitalRoutineOutcome::SwitchFailed);
     }
 
@@ -1998,12 +1998,12 @@ pub async fn run_capital_routine(bot: &mut Bot) -> Result<CapitalRoutineOutcome>
             {
                 Some(try_read_capital_report_and_cache(bot, &screen, &roi))
             } else {
-                tracing::info!("Capital routine: langsung di luar ClanCapital (mis. CapitalRaidMap) -> skip HUD awal");
+                tracing::info!("Capital routine: already outside ClanCapital (e.g. CapitalRaidMap) -> skipping initial HUD");
                 None
             }
         }
         Err(e) => {
-            tracing::warn!("Capital routine: gagal capture HUD awal: {}", e);
+            tracing::warn!("Capital routine: failed to capture initial HUD: {}", e);
             None
         }
     };
@@ -2011,7 +2011,7 @@ pub async fn run_capital_routine(bot: &mut Bot) -> Result<CapitalRoutineOutcome>
     if let Some(ref r) = report_before {
         bot.record_capital_hud(r);
         tracing::info!(
-            "Capital routine HUD (awal): gold={:?} medal={:?} trophy={:?}",
+            "Capital routine HUD (initial): gold={:?} medal={:?} trophy={:?}",
             r.cc_gold.value,
             r.cc_medal.value,
             r.cc_trophy.value
@@ -2020,14 +2020,14 @@ pub async fn run_capital_routine(bot: &mut Bot) -> Result<CapitalRoutineOutcome>
 
     match enter_raid_map(bot, Duration::from_secs(12)).await? {
         EnterRaidOutcome::NeedsStart => {
-            tracing::info!("Capital routine: start_raid.png terdeteksi (belum dimulai Leader/Co-leader) -> batal klik & pulang.");
+            tracing::info!("Capital routine: start_raid.png detected (not started by Leader/Co-leader) -> aborting click & returning.");
             let _ = switch_to_normal_village(bot, Duration::from_secs(30)).await;
             return Ok(CapitalRoutineOutcome::RaidNeedsStart {
                 report: report_before,
             });
         }
         EnterRaidOutcome::NotReady => {
-            tracing::info!("Capital routine: raid_map.png tidak siap (di luar Raid Weekend?) -> pulang.");
+            tracing::info!("Capital routine: raid_map.png not ready (outside Raid Weekend?) -> returning.");
             let _ = switch_to_normal_village(bot, Duration::from_secs(30)).await;
             return Ok(CapitalRoutineOutcome::NotReady {
                 report: report_before,
@@ -2057,7 +2057,7 @@ pub async fn run_capital_routine(bot: &mut Bot) -> Result<CapitalRoutineOutcome>
                 crate::control::sleep_control(Duration::from_millis(1200)).await?;
                 let battle = attack::run_capital_single_battle(bot, &roi, &assets, None).await?;
                 tracing::info!(
-                    "Capital routine: battle #{} selesai | executed={} miners={} frosts={} returned={} ({:.1}s) note={}",
+                    "Capital routine: battle #{} finished | executed={} miners={} frosts={} returned={} ({:.1}s) note={}",
                     idx,
                     battle.executed,
                     battle.super_miners_deployed,
@@ -2078,7 +2078,7 @@ pub async fn run_capital_routine(bot: &mut Bot) -> Result<CapitalRoutineOutcome>
                     );
                 }
                 if battle.note == "storage_almost_full" {
-                    tracing::warn!("Capital routine: Capital Gold hampir penuh (OkCancelPage setelah attack_2) -> Cancel & pulang.");
+                    tracing::warn!("Capital routine: Capital Gold almost full (OkCancelPage after attack_2) -> Cancel & returning.");
                     storage_almost_full = true;
                     let shot = xbemod_common::logs_path("capital_crops").join("capital_gold_almost_full.png");
                     if shot.exists() {
@@ -2087,36 +2087,36 @@ pub async fn run_capital_routine(bot: &mut Bot) -> Result<CapitalRoutineOutcome>
                     break;
                 }
                 if !battle.returned_to_raid_map {
-                    tracing::warn!("Capital routine: tidak kembali ke CapitalRaidMap setelah battle -> stop loop.");
+                    tracing::warn!("Capital routine: did not return to CapitalRaidMap after battle -> stopping loop.");
                     break;
                 }
                 if last_remain == Some(0) {
-                    tracing::info!("Capital routine: sisa serangan sudah 0 -> selesai.");
+                    tracing::info!("Capital routine: remaining attacks = 0 -> done.");
                     break;
                 }
             }
             "no_super_miner" => {
-                tracing::warn!("Capital routine: super_miner.png tidak tersedia -> tandai NoSuperMiner & keluar.");
+                tracing::warn!("Capital routine: super_miner.png unavailable -> marking NoSuperMiner & exiting.");
                 no_super_miner = true;
                 break;
             }
             "storage_almost_full" => {
-                tracing::warn!("Capital routine: Capital Gold hampir penuh (OkCancelPage) -> Cancel & pulang.");
+                tracing::warn!("Capital routine: Capital Gold almost full (OkCancelPage) -> Cancel & returning.");
                 storage_almost_full = true;
                 storage_full_screenshot = entry.confirm_popup_path;
                 break;
             }
             "no_attacks_left" => {
-                tracing::info!("Capital routine: RemainAtk=0 (tidak ada serangan tersisa).");
+                tracing::info!("Capital routine: RemainAtk=0 (no attacks remaining).");
                 last_remain = Some(0);
                 break;
             }
             "no_attackable_district" => {
-                tracing::info!("Capital routine: tidak ada district attackable (<100%).");
+                tracing::info!("Capital routine: no attackable districts (<100%).");
                 break;
             }
             other => {
-                tracing::warn!("Capital routine: berhenti pada pre-attack stage={}", other);
+                tracing::warn!("Capital routine: stopped at pre-attack stage={}", other);
                 break;
             }
         }

@@ -187,7 +187,7 @@ pub async fn center_capital_camera(
 
     for iter in 1..=max_iters {
         let Some((dx, dy)) = res.delta else {
-            tracing::warn!("Capital Scenery: pillar belum ketemu (iter {}/{}), pakai diamond default", iter, max_iters);
+            tracing::warn!("Capital Scenery: pillar not found (iter {}/{}), using default diamond", iter, max_iters);
             break;
         };
         let (pinfo, pconf) = res

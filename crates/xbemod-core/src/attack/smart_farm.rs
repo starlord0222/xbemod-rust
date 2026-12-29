@@ -504,7 +504,7 @@ fn plan_smart_farm_sides(screen: &Image, roi: &AttackRoiConfig) -> SmartFarmPlan
         .unwrap_or_else(|| "none".to_string());
 
     tracing::info!(
-        "SmartFarm: scenery={} diamond={:?} enemy={} scores(TL={} TR={} BL={} BR={}) In={}/Out={} -> pilih sisi {:?}",
+        "SmartFarm: scenery={} diamond={:?} enemy={} scores(TL={} TR={} BL={} BR={}) In={}/Out={} -> picked side {:?}",
         vs.scenery,
         diamond,
         th_desc,
@@ -791,7 +791,7 @@ async fn wait_battle_card_auto_timeout(bot: &mut Bot, max_wait: Duration) -> Res
     let analyzer = ColorAnalyzer::new();
     let start = Instant::now();
     tracing::info!(
-        "BattleCardChoice: menunggu auto-timeout CoC (maks {}s)...",
+        "BattleCardChoice: waiting for CoC auto-timeout (max {}s)...",
         max_wait.as_secs()
     );
     while start.elapsed() < max_wait {
@@ -802,14 +802,14 @@ async fn wait_battle_card_auto_timeout(bot: &mut Bot, max_wait: Duration) -> Res
             != ScreenStep::BattleCardChoice
         {
             tracing::info!(
-                "BattleCardChoice selesai setelah menunggu {:.1}s",
+                "BattleCardChoice finished after waiting {:.1}s",
                 start.elapsed().as_secs_f32()
             );
             return Ok(true);
         }
     }
     tracing::warn!(
-        "BattleCardChoice masih tampil setelah timeout {}s; lanjut monitor",
+        "BattleCardChoice still visible after timeout {}s; continuing monitor",
         max_wait.as_secs()
     );
     Ok(false)
@@ -827,7 +827,7 @@ async fn dismiss_battle_card_from_image(bot: &mut Bot, img: &Image) -> Result<bo
     }
 
     tracing::info!(
-        "SmartFarm: BattleCardChoice popup terdeteksi, tunggu animasi masuk 2.4s lalu pilih kartu..."
+        "SmartFarm: BattleCardChoice popup detected, waiting 2.4s for entry animation then picking card..."
     );
     sleep_control(Duration::from_millis(2400)).await?;
 
@@ -869,7 +869,7 @@ async fn dismiss_battle_card_from_image(bot: &mut Bot, img: &Image) -> Result<bo
             return Ok(true);
         }
         tracing::info!(
-            "SmartFarm: BattleCardChoice masih tampil setelah tap (#{}), ulangi dalam 900ms...",
+            "SmartFarm: BattleCardChoice still visible after tap (#{}), retrying in 900ms...",
             attempt
         );
         sleep_control(Duration::from_millis(900)).await?;
@@ -1029,7 +1029,7 @@ async fn scan_and_deploy_event_grants(
             .map(|s| format!("{}x{}", s.name, s.amount))
             .collect();
         tracing::info!(
-            "SmartFarm (post-event): tidak ada troop/spell baru/bertambah di attack bar (sisa={:?})",
+            "SmartFarm (post-event): no new/increased troop/spell in attack bar (left={:?})",
             active_summary
         );
         return Ok(0);
@@ -1072,7 +1072,7 @@ async fn scan_and_deploy_event_grants(
         match kind {
             UnitKind::Spell => {
                 tracing::info!(
-                    "SmartFarm (post-event): spell baru {} x{} ditambahkan ke bar (siap dipakai step_mid_battle_spells)",
+                    "SmartFarm (post-event): new spell {} x{} added to bar (ready for step_mid_battle_spells)",
                     name,
                     qty
                 );
@@ -1091,12 +1091,12 @@ async fn scan_and_deploy_event_grants(
                 fallback_pick = fallback_pick.wrapping_add(1);
                 let pt = pts[0];
                 tracing::info!(
-                    "SmartFarm (post-event): deploy Hero baru {} di sisi luar {} ({},{}) [{}]",
+                    "SmartFarm (post-event): deploying new Hero {} on outer side {} ({},{}) [{}]",
                     name,
                     flank_side.as_str(),
                     pt.0,
                     pt.1,
-                    if matched_hits { "ikut troop hidup" } else { "tengah sisi" }
+                    if matched_hits { "following live troops" } else { "side center" }
                 );
                 let n = deploy_slot_at_points(
                     bot,
@@ -1132,13 +1132,13 @@ async fn scan_and_deploy_event_grants(
                 );
                 fallback_pick = fallback_pick.wrapping_add(1);
                 tracing::info!(
-                    "SmartFarm (post-event): deploy {} ({:?}) x{} di sisi luar {} ({} titik) [{}]",
+                    "SmartFarm (post-event): deploying {} ({:?}) x{} on outer side {} ({} points) [{}]",
                     name,
                     kind,
                     qty,
                     flank_side.as_str(),
                     pts.len(),
-                    if matched_hits { "ikut troop hidup" } else { "tengah sisi" }
+                    if matched_hits { "following live troops" } else { "side center" }
                 );
                 let n = deploy_slot_at_points(
                     bot,
@@ -1430,7 +1430,7 @@ pub(crate) async fn sweep_leftover_troops(
                     let s = &bar.slots[idx];
                     ((s.tap_x, s.tap_y), s.amount, s.name.clone())
                 };
-                tracing::info!("SmartFarm: leftover pass #1 {} x{} di sisi {}", name, qty, primary_side.as_str());
+                tracing::info!("SmartFarm: leftover pass #1 {} x{} on side {}", name, qty, primary_side.as_str());
                 let n = deploy_slot_along_diamond(
                     bot,
                     &name,
@@ -1463,7 +1463,7 @@ pub(crate) async fn sweep_leftover_troops(
                     ((s.tap_x, s.tap_y), s.amount, s.name.clone())
                 };
                 tracing::info!(
-                    "SmartFarm: leftover pass #2 {} x{} ke pojok aman {} ({:?}, {:?})",
+                    "SmartFarm: leftover pass #2 {} x{} to safe corner {} ({:?}, {:?})",
                     name,
                     qty,
                     primary_side.as_str(),
@@ -1539,7 +1539,7 @@ fn read_damage_pct_raw(
     if !ocr.fonts.contains_key(&roi.damage_pct_font) {
         if save_crop {
             tracing::warn!(
-                "damage_pct: font '{}' belum terisi di assets/ocr_symbols/{}; nyalakan toggle OCR untuk dump glyph ke Logs/ocr_debug/",
+                "damage_pct: font '{}' not populated in assets/ocr_symbols/{}; enable OCR toggle to dump glyphs to Logs/ocr_debug/",
                 roi.damage_pct_font,
                 roi.damage_pct_font
             );
@@ -1827,7 +1827,7 @@ pub(crate) async fn monitor_battle_with_spells(
             .map(|ts| ts + Duration::from_millis(7500));
     if event_rescan_at.is_some() {
         tracing::info!(
-            "Battle monitor: BattleCardChoice ditutup saat deploy, jadwal scan event troop dalam 7.5s..."
+            "Battle monitor: BattleCardChoice closed during deploy, scheduling event troop scan in 7.5s..."
         );
     }
     let mut hero_sync_at: Option<Instant> =
@@ -1842,7 +1842,7 @@ pub(crate) async fn monitor_battle_with_spells(
 
         match step {
             ScreenStep::ReturnHome | ScreenStep::ReturnHomeLose => {
-                tracing::info!("Battle selesai ({:?} terdeteksi)", step);
+                tracing::info!("Battle finished ({:?} detected)", step);
                 let is_victory_screen = step == ScreenStep::ReturnHome;
                 let any_rh_roi = bot.attack_roi.gain_gold.2 > 0
                     || bot.attack_roi.gain_elixir.2 > 0
@@ -1850,7 +1850,7 @@ pub(crate) async fn monitor_battle_with_spells(
                     || bot.attack_roi.win_bonus_elixir.2 > 0;
                 let mut rh_opt: Option<ReturnHomeReportLoot> = None;
                 if any_rh_roi || is_victory_screen {
-                    tracing::info!("ReturnHome terdeteksi ({:?}), tunggu 6s untuk baca loot...", step);
+                    tracing::info!("ReturnHome detected ({:?}), waiting 6s to read loot...", step);
                     sleep_control(Duration::from_secs(6)).await?;
                     let settled = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await.unwrap_or(img);
                     let dbg = xbemod_common::save_debug_images(bot.config.advanced.debug_images);
@@ -1876,7 +1876,7 @@ pub(crate) async fn monitor_battle_with_spells(
                 break;
             }
             ScreenStep::MainScreen => {
-                tracing::info!("Sudah kembali di MainScreen");
+                tracing::info!("Returned to MainScreen");
                 won = if last_stars >= 1 || last_pct.is_some_and(|p| p >= 50) {
                     reconcile_battle_outcome(&mut last_stars, last_pct, None, Some(true))
                 } else {
@@ -1893,13 +1893,13 @@ pub(crate) async fn monitor_battle_with_spells(
                     if is_victory_card {
                         event_rescan_at = None;
                         tracing::info!(
-                            "Battle monitor: BattleCardChoice (victory) selesai, tunggu battle berakhir..."
+                            "Battle monitor: BattleCardChoice (victory) done, waiting for battle end..."
                         );
                     } else {
                         event_rescan_at = Some(Instant::now() + Duration::from_millis(7500));
                         hero_sync_at = Some(Instant::now() + Duration::from_millis(1200));
                         tracing::info!(
-                            "Battle monitor: BattleCardChoice ditutup, jadwal scan event troop dalam 7.5s (non-blocking)..."
+                            "Battle monitor: BattleCardChoice closed, scheduling event troop scan in 7.5s (non-blocking)..."
                         );
                     }
                     last_loot_change = Instant::now();
@@ -1943,7 +1943,7 @@ pub(crate) async fn monitor_battle_with_spells(
                 if let Some(due) = event_rescan_at {
                     if Instant::now() >= due {
                         event_rescan_at = None;
-                        tracing::info!("Battle monitor: 7.5s berlalu, scan ulang attack bar untuk event grant...");
+                        tracing::info!("Battle monitor: 7.5s elapsed, rescanning attack bar for event grant...");
                         let deployed_evt = scan_and_deploy_event_grants(
                             bot,
                             bar,
@@ -2071,7 +2071,7 @@ pub(crate) async fn monitor_battle_with_spells(
                 }
 
                 if ebo.stop_when_loot_zero && zero_loot_ticks >= 2 {
-                    tracing::info!("Battle EBO: sisa loot musuh 0/0/0 -> End Battle");
+                    tracing::info!("Battle EBO: remaining enemy loot 0/0/0 -> End Battle");
                     end_reason = "Loot0".to_string();
                     let rh = end_battle_and_return_home_with_report(bot).await?;
                     gain_loot = rh.gain;
@@ -2080,7 +2080,7 @@ pub(crate) async fn monitor_battle_with_spells(
                     break;
                 }
                 if ebo.stop_on_one_star && stars >= 1 {
-                    tracing::info!("Battle EBO: 1 Star tercapai -> End Battle");
+                    tracing::info!("Battle EBO: 1 Star reached -> End Battle");
                     end_reason = "1Star".to_string();
                     let rh = end_battle_and_return_home_with_report(bot).await?;
                     gain_loot = rh.gain;
@@ -2089,7 +2089,7 @@ pub(crate) async fn monitor_battle_with_spells(
                     break;
                 }
                 if ebo.stop_on_two_stars && stars >= 2 {
-                    tracing::info!("Battle EBO: 2 Stars tercapai -> End Battle");
+                    tracing::info!("Battle EBO: 2 Stars reached -> End Battle");
                     end_reason = "2Stars".to_string();
                     let rh = end_battle_and_return_home_with_report(bot).await?;
                     gain_loot = rh.gain;
@@ -2116,7 +2116,7 @@ pub(crate) async fn monitor_battle_with_spells(
                         && last_pct_change.elapsed() >= Duration::from_secs(ebo.pct_no_change_secs.max(3))
                     {
                         tracing::info!(
-                            "Battle EBO: destruction {}% tidak berubah {}s -> End Battle",
+                            "Battle EBO: destruction {}% unchanged for {}s -> End Battle",
                             p,
                             ebo.pct_no_change_secs
                         );
@@ -2136,7 +2136,7 @@ pub(crate) async fn monitor_battle_with_spells(
                         used_has_dark,
                         bot.has_dark_storage,
                     );
-                    tracing::info!("Battle EBO: storage penuh -> End Battle ({})", dbg);
+                    tracing::info!("Battle EBO: storage full -> End Battle ({})", dbg);
                     end_reason = "Full".to_string();
                     let rh = end_battle_and_return_home_with_report(bot).await?;
                     gain_loot = rh.gain;
@@ -2163,7 +2163,7 @@ pub(crate) async fn monitor_battle_with_spells(
                     && last_loot_change.elapsed() >= Duration::from_secs(ebo.no_loot_change_secs.max(3))
                 {
                     tracing::info!(
-                        "Battle EBO: loot tidak berubah selama {}s (sisa {}/{}/{}) -> End Battle",
+                        "Battle EBO: loot unchanged for {}s (left {}/{}/{}) -> End Battle",
                         ebo.no_loot_change_secs,
                         cur_loot.gold,
                         cur_loot.elixir,
@@ -2183,7 +2183,7 @@ pub(crate) async fn monitor_battle_with_spells(
         }
 
         if elapsed >= max_battle {
-            tracing::warn!("Battle timeout {}s; keluar ke desa", max_battle.as_secs());
+            tracing::warn!("Battle timeout {}s; returning to village", max_battle.as_secs());
             end_reason = "Timeout".to_string();
             let rh = end_battle_and_return_home_with_report(bot).await?;
             gain_loot = rh.gain;
@@ -2250,7 +2250,7 @@ async fn activate_due_hero_abilities(bot: &Bot, dropped_heroes: &mut [DroppedHer
             bot.config.attack.hero_delays.delay_for(&hero.name, bot.config.attack.hero_ability_delay_secs),
         );
         if !hero.activated && hero.dropped_at.elapsed() >= hero_delay {
-            tracing::info!("{}: aktivasi ability Hero {} ({}s sejak turun)", phase, hero.name, hero.dropped_at.elapsed().as_secs());
+            tracing::info!("{}: activating Hero {} ability ({}s since deploy)", phase, hero.name, hero.dropped_at.elapsed().as_secs());
             let _ = tap(&*bot.emulator, hero.tap_x, hero.tap_y).await;
             hero.activated = true;
             any = true;
@@ -2408,7 +2408,7 @@ pub async fn run_smart_farm(
             )
         };
         tracing::info!(
-            "SmartFarm Funnel: deploy Hero {} di pojok {} ({},{})",
+            "SmartFarm Funnel: deploying Hero {} at corner {} ({},{})",
             name,
             primary_side.as_str(),
             pt.0,
@@ -2448,7 +2448,7 @@ pub async fn run_smart_farm(
                 ((s.tap_x, s.tap_y), s.name.clone())
             };
             tracing::info!(
-                "SmartFarm Funnel: deploy Siege darat {} ikut King/Queen di ({},{})",
+                "SmartFarm Funnel: deploying ground Siege {} following King/Queen at ({},{})",
                 name,
                 funnel_pt.0,
                 funnel_pt.1
@@ -2478,7 +2478,7 @@ pub async fn run_smart_farm(
         });
         let funnel_wait_secs: u64 = if has_core_push { 10 } else { 5 };
         tracing::info!(
-            "SmartFarm Funnel: tunggu {}s agar King/Queen bersihkan pojok {} sebelum main troop...",
+            "SmartFarm Funnel: waiting {}s for King/Queen to clear corner {} before main troops...",
             funnel_wait_secs,
             primary_side.as_str()
         );
@@ -2507,12 +2507,12 @@ pub async fn run_smart_farm(
         };
         let pts_per_edge = if tier <= 2 { 3 } else if tier == 4 { 2 } else { 10 };
         tracing::info!(
-            "SmartFarm: deploy {} x{} (tier {}) di {} sisi{}",
+            "SmartFarm: deploying {} x{} (tier {}) on {} side{}",
             name,
             qty,
             tier,
             sides.len(),
-            if funnel_avoid.is_some() { " (skip pojok funnel)" } else { "" }
+            if funnel_avoid.is_some() { " (skipping funnel corner)" } else { "" }
         );
         let n = deploy_slot_along_diamond(
             bot,
@@ -2557,7 +2557,7 @@ pub async fn run_smart_farm(
             && !is_air_siege(&name)
             && !siege_with_funnel_done
         {
-            tracing::info!("SmartFarm: deploy Siege darat {} di pojok {}", name, primary_side.as_str());
+            tracing::info!("SmartFarm: deploying ground Siege {} at corner {}", name, primary_side.as_str());
             let n = deploy_slot_at_points(bot, &name, tap_pos, &[funnel_pt], 1, &mut last_card_check).await?;
             if n > 0 {
                 let now = Instant::now();
@@ -2570,7 +2570,7 @@ pub async fn run_smart_farm(
         } else {
             primary_arr.to_vec()
         };
-        tracing::info!("SmartFarm: deploy {} bareng troop di sisi {}", name, cc_target_sides[0].as_str());
+        tracing::info!("SmartFarm: deploying {} with troops on side {}", name, cc_target_sides[0].as_str());
         let n = deploy_slot_along_diamond(
             bot,
             &name,
@@ -2601,7 +2601,7 @@ pub async fn run_smart_farm(
         .collect();
     for (k, (idx, name, tap_pos)) in support_heroes.into_iter().enumerate() {
         let hero_side = [sides[k % sides.len()]];
-        tracing::info!("SmartFarm: deploy Hero {} bareng troop di sisi {}", name, hero_side[0].as_str());
+        tracing::info!("SmartFarm: deploying Hero {} with troops on side {}", name, hero_side[0].as_str());
         let n = deploy_slot_along_diamond(
             bot,
             &name,
@@ -2634,7 +2634,7 @@ pub async fn run_smart_farm(
     // 3. Solo Flank Hero (Duke) on untouched corner
     for (idx, name, tap_pos) in hero_slots.iter().filter(|(_, n, _)| is_solo_hero(n)).cloned() {
         tracing::info!(
-            "SmartFarm Solo: deploy Hero {} di sisi {} ({},{})",
+            "SmartFarm Solo: deploying Hero {} on side {} ({},{})",
             name,
             duke_side.as_str(),
             duke_pt.0,
@@ -2724,7 +2724,7 @@ pub async fn run_smart_farm(
             }
         };
         tracing::info!(
-            "SmartFarm Cleanup: deploy Hero {} paling belakang di sisi {} ({},{})",
+            "SmartFarm Cleanup: deploying Hero {} last on side {} ({},{})",
             name,
             primary_side.as_str(),
             rc_pt.0,

@@ -45,7 +45,7 @@ async fn check_helper_assign(
         if px >= 0 && py >= 0 && (px as u32) < screen.width() && (py as u32) < screen.height() {
             let p = screen.get_pixel(px as u32, py as u32);
             tracing::info!(
-                "{} progress ({}, {}) bukan hijau #83CC38, terbaca #{:02X}{:02X}{:02X}",
+                "{} progress ({}, {}) not green #83CC38, read #{:02X}{:02X}{:02X}",
                 label, px, py, p.0[0], p.0[1], p.0[2]
             );
         }
@@ -62,7 +62,7 @@ async fn check_helper_assign(
     // 3. Cek ikon badge helper di Builder Menu
     let Some(icon_tpl) = badge_tpl else {
         tracing::warn!(
-            "{}: {}/{} belum dimuat",
+            "{}: {}/{} not loaded",
             label,
             assets.base.display(),
             badge_rel
@@ -82,7 +82,7 @@ async fn check_helper_assign(
             0.50,
         ) {
             tracing::info!(
-                "{} tidak di {:?}, tapi ditemukan di ({}, {}, w={}, h={}) conf={:.2}",
+                "{} not in {:?}, but found at ({}, {}, w={}, h={}) conf={:.2}",
                 label,
                 roi.apprentice_icon_region,
                 hint.x,
@@ -93,7 +93,7 @@ async fn check_helper_assign(
             );
         } else {
             tracing::info!(
-                "{} not Available (tidak ketemu di {:?} maupun layar penuh)",
+                "{} not Available (not found in {:?} or full screen)",
                 label,
                 roi.apprentice_icon_region
             );
@@ -117,7 +117,7 @@ async fn check_helper_assign(
                 0.70,
             ) {
                 tracing::info!(
-                    "{} icon@({},{}) tidak Available di strip baris {:?} (ada Available di baris lain @({},{}) conf={:.2}, skip)",
+                    "{} icon@({},{}) not Available in row strip {:?} (found Available on another row @({},{}) conf={:.2}, skip)",
                     label,
                     icon_match.x,
                     icon_match.y,
@@ -128,7 +128,7 @@ async fn check_helper_assign(
                 );
             } else {
                 tracing::info!(
-                    "{} not Available di strip baris {:?} (icon@({},{}))",
+                    "{} not Available in row strip {:?} (icon@({},{}))",
                     label,
                     avail_bounds,
                     icon_match.x,
@@ -173,7 +173,7 @@ async fn check_helper_assign(
         let (wx, wy) = roi.apprentice_window_pixel;
         let p = s.get_pixel(wx as u32, wy as u32);
         tracing::warn!(
-            "{} window tidak muncul di ({}, {}), terbaca #{:02X}{:02X}{:02X} (cek Logs/debug_helper_hut.png di folder profile)",
+            "{} window did not appear at ({}, {}), read #{:02X}{:02X}{:02X} (check Logs/debug_helper_hut.png in profile folder)",
             label, wx, wy, p.0[0], p.0[1], p.0[2]
         );
         return Ok(false);
@@ -189,11 +189,11 @@ async fn check_helper_assign(
         ) {
             tap_rect_random(emulator, (m.x, m.y, m.w, m.h)).await?;
         } else {
-            tracing::debug!("Tombol Assign {} tidak ditemukan di Helper Hut", label);
+            tracing::debug!("Assign button for {} not found in Helper Hut", label);
             return Ok(false);
         }
     } else {
-        tracing::warn!("dialogs/apprentice_assign.png belum dimuat, fallback tap tengah region");
+        tracing::warn!("dialogs/apprentice_assign.png not loaded, falling back to region center tap");
         tap_rect_random(emulator, roi.apprentice_assign_region).await?;
     }
     wait_ms(500).await;
@@ -211,7 +211,7 @@ async fn check_helper_assign(
     .await?
     .is_none()
     {
-        tracing::warn!("Popup konfirmasi {} tidak muncul", label);
+        tracing::warn!("Confirmation popup for {} did not appear", label);
         return Ok(false);
     }
 

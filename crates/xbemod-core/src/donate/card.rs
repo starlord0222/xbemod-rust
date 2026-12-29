@@ -799,7 +799,7 @@ pub fn inspect_donate_card(
                             }
                             if count.is_none() {
                                 tracing::warn!(
-                                    "donate: gagal baca angka qty untuk '{}' di slot {} (raw={:?}), fallback anggap 1",
+                                    "donate: failed to read qty for '{}' in slot {} (raw={:?}), falling back to 1",
                                     name,
                                     slot_idx,
                                     raw_qty_ocr

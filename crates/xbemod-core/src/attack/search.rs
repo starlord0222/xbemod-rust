@@ -206,7 +206,7 @@ fn read_loot_field(
     let active_font = if ocr.fonts.contains_key(font) {
         font
     } else {
-        tracing::warn!("loot_ocr: font '{}' belum ada, fallback ke 'coc-ms'", font);
+        tracing::warn!("loot_ocr: font '{}' missing, falling back to 'coc-ms'", font);
         "coc-ms"
     };
     match ocr.recognize(&processed, active_font) {
@@ -479,7 +479,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
     }
     if step != ScreenStep::MainScreen {
         tracing::info!(
-            "enter_search: layar saat ini {:?}, tunggu/dismiss ke MainScreen dulu...",
+            "enter_search: current screen {:?}, waiting/dismissing to MainScreen...",
             step
         );
         crate::screen::wait_main_screen(
@@ -503,7 +503,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
     let own_vs = crate::village::size::get_village_size(&img);
     if bot.needs_converge || !own_vs.is_measured() || own_vs.zoom > 1.15 {
         tracing::info!(
-            "Search: pastikan home village converged sebelum Attack (needs_converge={}, measured={}, zoom={:.3})...",
+            "Search: ensuring home village converged before Attack (needs_converge={}, measured={}, zoom={:.3})...",
             bot.needs_converge,
             own_vs.is_measured(),
             own_vs.zoom
@@ -516,7 +516,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
         step = detect_screen(&analyzer, &img, &bot.screen_cfg);
         if step != ScreenStep::MainScreen {
             tracing::info!(
-                "enter_search: layar setelah converge {:?}, tunggu/dismiss ke MainScreen dulu...",
+                "enter_search: screen after converge {:?}, waiting/dismissing to MainScreen...",
                 step
             );
             crate::screen::wait_main_screen(
@@ -545,7 +545,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
     let mut mp_img = None;
     for attempt in 1..=MAX_MP_OPEN_ATTEMPTS {
         tracing::info!(
-            "Search: membuka MultiplayerWindow... (attempt {}/{})",
+            "Search: opening MultiplayerWindow... (attempt {}/{})",
             attempt,
             MAX_MP_OPEN_ATTEMPTS
         );
@@ -581,7 +581,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
                 }
                 if cur_step != ScreenStep::MainScreen {
                     tracing::warn!(
-                        "Search: MultiplayerWindow timeout ({}) karena layar {:?} (attempt {}/{}) -> recover MainScreen lalu retry...",
+                        "Search: MultiplayerWindow timeout ({}) due to screen {:?} (attempt {}/{}) -> recovering MainScreen & retrying...",
                         e,
                         cur_step,
                         attempt,
@@ -597,7 +597,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
                     .await?;
                 } else {
                     tracing::warn!(
-                        "Search: MultiplayerWindow timeout ({}) masih di MainScreen (attempt {}/{}) -> retry tap Attack...",
+                        "Search: MultiplayerWindow timeout ({}) still on MainScreen (attempt {}/{}) -> retrying Attack tap...",
                         e,
                         attempt,
                         MAX_MP_OPEN_ATTEMPTS
@@ -618,7 +618,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
         const MAX_COOLDOWN_ROUNDS: usize = 10;
         for round in 1..=MAX_COOLDOWN_ROUNDS {
             tracing::info!(
-                "Search: tombol Find a Match cooldown (grey di {},{}), tunggu 5s ({}/{})...",
+                "Search: Find a Match button on cooldown (grey at {},{}), waiting 5s ({}/{})...",
                 cooldown_px.x,
                 cooldown_px.y,
                 round,
@@ -641,7 +641,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
             };
             if now_yellow || fallback_yellow {
                 tracing::info!(
-                    "Search: tombol Find a Match sudah aktif (kuning), lanjut klik!"
+                    "Search: Find a Match button active (yellow), clicking!"
                 );
                 break;
             }
@@ -676,11 +676,11 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
             }
             ScreenStep::ArmyOverviewWindow => {
                 if !clicked_overview {
-                    tracing::info!("Search: ArmyOverviewWindow terdeteksi, cek Request CC...");
+                    tracing::info!("Search: ArmyOverviewWindow detected, checking Request CC...");
                     let req_sent = match crate::donate::try_request_cc_in_army_overview(bot).await {
                         Ok(s) => s,
                         Err(e) => {
-                            tracing::warn!("Search: error saat cek Request CC di ArmyOverview: {}", e);
+                            tracing::warn!("Search: error checking Request CC in ArmyOverview: {}", e);
                             false
                         }
                     };
@@ -696,7 +696,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
                             sleep_control(Duration::from_millis(200)).await?;
                         }
                         if !back_on_overview {
-                            tracing::warn!("Search: belum kembali ke ArmyOverviewWindow setelah Send Request CC; re-check loop.");
+                            tracing::warn!("Search: not back on ArmyOverviewWindow after Send Request CC; re-checking loop.");
                             continue;
                         }
                     }
@@ -725,7 +725,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
                                         sleep_control(Duration::from_millis(200)).await?;
                                     }
                                     if !back_on_overview {
-                                        tracing::warn!("Search: belum kembali ke ArmyOverviewWindow setelah boost Super Troop; re-check loop.");
+                                        tracing::warn!("Search: not back on ArmyOverviewWindow after Super Troop boost; re-checking loop.");
                                         continue;
                                     }
                                 }
@@ -734,11 +734,11 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
                                 tracing::warn!("Search: ArmyOverview boost Super Troop missing template: {}", p);
                             }
                             Ok(other) => {
-                                tracing::warn!("Search: ArmyOverview boost Super Troop tidak selesai: {:?}", other);
+                                tracing::warn!("Search: ArmyOverview Super Troop boost did not finish: {:?}", other);
                                 continue;
                             }
                             Err(e) => {
-                                tracing::warn!("Search: error saat cek boost Super Troop di ArmyOverview: {}", e);
+                                tracing::warn!("Search: error checking Super Troop boost in ArmyOverview: {}", e);
                             }
                         }
                     }
@@ -750,14 +750,14 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
                 }
             }
             ScreenStep::StartAttackWindow => {
-                tracing::info!("Search: StartAttackWindow terdeteksi, tap confirm!");
+                tracing::info!("Search: StartAttackWindow detected, tapping confirm!");
                 tap_rect_random(&*bot.emulator, bot.attack_roi.army_overview_attack_btn).await?;
                 sleep_control(Duration::from_millis(600)).await?;
                 continue;
             }
             ScreenStep::OkCancelPage => {
                 if !clicked_confirm {
-                    tracing::info!("Search: OkCancelPage (Break Shield?) terdeteksi, tap OK");
+                    tracing::info!("Search: OkCancelPage (Break Shield?) detected, tapping OK");
                     tap_rect_random(&*bot.emulator, bot.attack_roi.confirm_attack_ok_btn).await?;
                     clicked_confirm = true;
                     sleep_control(Duration::from_millis(600)).await?;
@@ -767,14 +767,14 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
             ScreenStep::MultiplayerWindow => {
                 // Jika ArmyOverviewWindow belum terkalibrasi, pixel MultiplayerWindow tidak lagi aktif;
                 // jika masih di MultiplayerWindow setelah tap Find Match, coba tap ulang sekali.
-                tracing::debug!("Search: masih di MultiplayerWindow, menunggu transisi...");
+                tracing::debug!("Search: still on MultiplayerWindow, waiting for transition...");
             }
             ScreenStep::Unknown => {
                 // Ketika ArmyOverviewWindow belum dikalibrasi di screen.rs, ia terdeteksi Unknown:
                 // setelah Find a Match ditap, kirim tap ke army_overview_attack_btn sekali jika belum.
                 if !clicked_overview && !bot.screen_cfg.army_overview_window[0].is_calibrated() {
                     tracing::debug!(
-                        "Search: layar Unknown (ArmyOverview belum dikalibrasi?), tap army_overview_attack_btn placeholder"
+                        "Search: Unknown screen (ArmyOverview not calibrated?), tapping army_overview_attack_btn placeholder"
                     );
                     tap_rect_random(&*bot.emulator, bot.attack_roi.army_overview_attack_btn).await?;
                     clicked_overview = true;
@@ -783,7 +783,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
                 }
             }
             other => {
-                tracing::debug!("Search: menunggu AttackPage (current={:?})", other);
+                tracing::debug!("Search: waiting for AttackPage (current={:?})", other);
             }
         }
 
@@ -855,7 +855,7 @@ pub async fn wait_until_boost_buttons_gone(
         return Ok(());
     }
 
-    tracing::info!("Attack: tombol Boost Army/Heroes terlihat -> tunggu battle start hingga tombol hilang...");
+    tracing::info!("Attack: Boost Army/Heroes button visible -> waiting for battle start until gone...");
     let analyzer = ColorAnalyzer::new();
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(35);
 
@@ -868,11 +868,11 @@ pub async fn wait_until_boost_buttons_gone(
             return Ok(());
         }
         if !has_attack_boost_buttons(&frame) {
-            tracing::info!("Attack: tombol Boost sudah hilang (battle start) -> lanjut deploy!");
+            tracing::info!("Attack: Boost button gone (battle start) -> starting deploy!");
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            tracing::warn!("Attack: timeout 35s menunggu tombol Boost hilang; lanjut deploy");
+            tracing::warn!("Attack: timeout 35s waiting for Boost button; continuing deploy");
             return Ok(());
         }
     }
@@ -908,7 +908,7 @@ pub async fn end_battle_and_return_home_with_report(bot: &mut Bot) -> Result<Ret
             ScreenStep::ReturnHome | ScreenStep::ReturnHomeLose => {
                 let is_victory_screen = step == ScreenStep::ReturnHome;
                 if !read_done && (has_any_return_home_roi(&bot.attack_roi) || is_victory_screen) {
-                    tracing::info!("ReturnHome terdeteksi ({:?}), tunggu 6s untuk baca loot...", step);
+                    tracing::info!("ReturnHome detected ({:?}), waiting 6s to read loot...", step);
                     deadline += sleep_control(Duration::from_secs(6)).await?;
                     let settled = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await.unwrap_or(img);
                     let dbg = xbemod_common::save_debug_images(bot.config.advanced.debug_images);
@@ -952,7 +952,7 @@ pub async fn end_battle_and_return_home_with_report(bot: &mut Bot) -> Result<Ret
                             .await?;
                     let next_step = detect_screen_in_context(&analyzer, &after, &bot.screen_cfg, ScreenContext::Attack);
                     if matches!(next_step, ScreenStep::ConfirmSurrenderWindow | ScreenStep::OkCancelPage | ScreenStep::AttackPage) {
-                        tracing::info!("Attack: tap confirm Surrender OK (tunggu 6s)...");
+                        tracing::info!("Attack: tapping confirm Surrender OK (waiting 6s)...");
                         tap_rect_random(&*bot.emulator, bot.attack_roi.surrender_ok_btn).await?;
                         deadline += sleep_control(Duration::from_secs(6)).await?;
                         continue;
@@ -960,7 +960,7 @@ pub async fn end_battle_and_return_home_with_report(bot: &mut Bot) -> Result<Ret
                 }
             }
             ScreenStep::ConfirmSurrenderWindow | ScreenStep::OkCancelPage => {
-                tracing::info!("Attack: {:?} terdeteksi -> tap confirm Surrender OK (tunggu 6s)...", step);
+                tracing::info!("Attack: {:?} detected -> tapping confirm Surrender OK (waiting 6s)...", step);
                 tap_rect_random(&*bot.emulator, bot.attack_roi.surrender_ok_btn).await?;
                 deadline += sleep_control(Duration::from_secs(6)).await?;
                 continue;
@@ -1034,7 +1034,7 @@ pub async fn run_village_search(bot: &mut Bot) -> Result<SearchOutcome> {
                 unmeasured_streak += 1;
                 if unmeasured_streak >= 3 {
                     tracing::warn!(
-                        "      Target loot cocok (#{}/{}), gagal ukur {}x berturut-turut (scenery={}, tree_found={}) -> zoom_out sekali & ukur ulang...",
+                        "      Target loot matched (#{}/{}), measure failed {}x in a row (scenery={}, tree_found={}) -> zoom_out once & re-measure...",
                         attempt,
                         max_searches,
                         unmeasured_streak,
@@ -1042,7 +1042,7 @@ pub async fn run_village_search(bot: &mut Bot) -> Result<SearchOutcome> {
                         !vs.tree.template.is_empty()
                     );
                     if let Err(e) = bot.emulator.zoom_out(false).await {
-                        tracing::warn!("Search: zoom_out pada AttackPage gagal: {}", e);
+                        tracing::warn!("Search: zoom_out on AttackPage failed: {}", e);
                     } else {
                         bot.needs_converge = true;
                         sleep_control(Duration::from_millis(700)).await?;
@@ -1065,7 +1065,7 @@ pub async fn run_village_search(bot: &mut Bot) -> Result<SearchOutcome> {
 
             if !vs.is_measured() {
                 tracing::warn!(
-                    "      Target loot cocok (#{}/{}), tapi ukuran village gagal diukur (scenery={}, tree_found={}) -> skip base (Next)",
+                    "      Target loot matched (#{}/{}), but village size measurement failed (scenery={}, tree_found={}) -> skipping base (Next)",
                     attempt,
                     max_searches,
                     vs.scenery,
@@ -1091,7 +1091,7 @@ pub async fn run_village_search(bot: &mut Bot) -> Result<SearchOutcome> {
     }
 
     tracing::warn!(
-        "Search: mencapai batas {} pencarian tanpa target cocok; kembali ke desa",
+        "Search: reached {} search limit with no matching target; returning to village",
         max_searches
     );
     end_battle_and_return_home(bot).await?;

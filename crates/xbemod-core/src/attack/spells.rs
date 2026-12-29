@@ -414,7 +414,7 @@ pub async fn deploy_pre_troop_spells(
                         break;
                     }
                     tracing::info!(
-                        "SmartFarm Spell: 4x {} (#{}) di sisi {} ({},{})",
+                        "SmartFarm Spell: 4x {} (#{}) on side {} ({},{})",
                         name,
                         t_idx + 1,
                         primary_side.as_str(),
@@ -442,7 +442,7 @@ pub async fn deploy_pre_troop_spells(
             let usable_l = usable_lightning_for_ad(l_amt, bot.config.attack.smart_zap);
             let max_ads = (usable_l / 3) as usize;
             if max_ads == 0 && l_amt >= 3 && bot.config.attack.smart_zap {
-                tracing::info!("SmartFarm Spell: simpan 1 Lightning untuk SmartZap rescue (total={}), lewati pre-deploy AirDef", l_amt);
+                tracing::info!("SmartFarm Spell: reserving 1 Lightning for SmartZap rescue (total={}), skipping pre-deploy AirDef", l_amt);
             }
             if !templates.is_empty() && max_ads > 0 {
                 let matcher = TemplateMatcher { min_confidence: 0.78, scales: vec![1.0], ..Default::default() };
@@ -485,7 +485,7 @@ pub async fn deploy_pre_troop_spells(
                         }
                         let (zx, zy) = clamp_bounds((ax, ay), bounds);
                         tracing::info!(
-                            "SmartFarm Spell: 3x {} ke AirDef #{} ({},{}) conf={:.2}",
+                            "SmartFarm Spell: 3x {} on AirDef #{} ({},{}) conf={:.2}",
                             name,
                             ad_i + 1,
                             zx,
@@ -989,7 +989,7 @@ async fn cast_spell_at(
         (s.tap_x, s.tap_y, s.name.clone())
     };
     tracing::info!(
-        "SmartFarm Spell ({}s): cast {} ({:?}) ke ({},{})",
+        "SmartFarm Spell ({}s): cast {} ({:?}) at ({},{})",
         elapsed_secs,
         name,
         kind,
@@ -1274,7 +1274,7 @@ async fn try_cast_one_mid_battle_spell(
             }
             if let Some((fx, fy, _, _, label)) = candidates.into_iter().max_by(|a, b| a.2.cmp(&b.2).then_with(|| b.3.cmp(&a.3))) {
                 let target = clamp_bounds((fx, fy), bounds);
-                tracing::info!("SmartFarm Spell: Freeze {} di ({},{})", label, target.0, target.1);
+                tracing::info!("SmartFarm Spell: Freeze {} at ({},{})", label, target.0, target.1);
                 cast_spell_at(bot, bar, f_idx, SpellKind::Freeze, target, ctx, hits, elapsed.as_secs(), save_debug, img).await?;
                 ctx.freeze_history.push((target.0, target.1, Instant::now()));
                 return Ok(Some(SpellGroup::Control));
@@ -1287,7 +1287,7 @@ async fn try_cast_one_mid_battle_spell(
                 &ctx.freeze_history,
             ) {
                 let target = clamp_bounds((fx, fy), bounds);
-                tracing::info!("SmartFarm Spell: Freeze Inferno aktif (api/beam) di ({},{})", target.0, target.1);
+                tracing::info!("SmartFarm Spell: Freeze active Inferno (fire/beam) at ({},{})", target.0, target.1);
                 cast_spell_at(bot, bar, f_idx, SpellKind::Freeze, target, ctx, hits, elapsed.as_secs(), save_debug, img).await?;
                 ctx.freeze_history.push((target.0, target.1, Instant::now()));
                 return Ok(Some(SpellGroup::Control));
@@ -1303,7 +1303,7 @@ async fn try_cast_one_mid_battle_spell(
                             (ux - target.0).abs() < 75 && (uy - target.1).abs() < 75 && t.elapsed() < Duration::from_secs(7)
                         });
                         if !recently_frozen {
-                            tracing::info!("SmartFarm Spell: Freeze fallback di depan cluster terluka ({},{})", target.0, target.1);
+                            tracing::info!("SmartFarm Spell: Freeze fallback ahead of damaged cluster ({},{})", target.0, target.1);
                             cast_spell_at(bot, bar, f_idx, SpellKind::Freeze, target, ctx, hits, elapsed.as_secs(), save_debug, img).await?;
                             ctx.freeze_history.push((target.0, target.1, Instant::now()));
                             return Ok(Some(SpellGroup::Control));
@@ -1403,7 +1403,7 @@ async fn try_cast_one_mid_battle_spell(
                     } else if (bar.total_troops() == 0 && elapsed >= Duration::from_secs(14)) || elapsed >= Duration::from_secs(16) {
                         let fb = fallback_boost_target(ctx, bounds);
                         if let Some(pt) = fb {
-                            tracing::info!("SmartFarm Spell ({}s): fallback {} ke ({},{}) (HP bar hits={})", elapsed.as_secs(), bar.slots[s_idx].name, pt.0, pt.1, hits.len());
+                            tracing::info!("SmartFarm Spell ({}s): fallback {} at ({},{}) (HP bar hits={})", elapsed.as_secs(), bar.slots[s_idx].name, pt.0, pt.1, hits.len());
                         }
                         fb
                     } else { None }
@@ -1470,7 +1470,7 @@ async fn try_cast_one_mid_battle_spell(
                             clamp_bounds(lerp_point(lerp_point(es, ee, 0.5), center, 0.55), bounds)
                         };
                         tracing::info!(
-                            "SmartFarm Spell: Emergency Zap di {}% (0 star) ke ({},{})",
+                            "SmartFarm Spell: Emergency Zap at {}% (0 star) at ({},{})",
                             pct,
                             target.0,
                             target.1

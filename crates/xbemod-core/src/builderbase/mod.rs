@@ -274,7 +274,7 @@ async fn tap_boat_detection(
         let (cx, cy) = m.center();
         if !is_safe_boat_target(target_kind, cx, cy) {
             tracing::warn!(
-                "Boat [{}] di ({},{}) masuk area resource bar (x >= {}) -> tolak tap",
+                "Boat [{}] at ({},{}) inside resource bar zone (x >= {}) -> rejecting tap",
                 det.direction,
                 cx,
                 cy,
@@ -284,7 +284,7 @@ async fn tap_boat_detection(
         }
         let tap_rect = clamped_boat_tap_rect((m.x, m.y, m.w, m.h), target_kind);
         tracing::info!(
-            "Boat [{}] ditemukan via template ({}) di ({},{}) conf={:.2} -> tap {:?}",
+            "Boat [{}] found via template ({}) at ({},{}) conf={:.2} -> tapping {:?}",
             det.direction,
             det.template_path,
             cx,
@@ -299,7 +299,7 @@ async fn tap_boat_detection(
         if rect_is_calibrated(det.fallback_rect) && is_safe_boat_target(target_kind, cx, cy) {
             let tap_rect = clamped_boat_tap_rect(det.fallback_rect, target_kind);
             tracing::info!(
-                "Boat [{}] menggunakan fallback rect {:?} -> tap",
+                "Boat [{}] using fallback rect {:?} -> tap",
                 det.direction,
                 tap_rect
             );
@@ -308,7 +308,7 @@ async fn tap_boat_detection(
         }
     }
     tracing::warn!(
-        "Boat [{}] tidak ditemukan: template {} (exists={}) tidak cocok di {:?} dan fallback rect {:?} belum dikalibrasi",
+        "Boat [{}] not found: template {} (exists={}) did not match in {:?} and fallback rect {:?} not calibrated",
         det.direction,
         det.template_path,
         det.template_exists,
@@ -347,7 +347,7 @@ async fn switch_island_via_boat(
     }
     if cur != origin_kind {
         tracing::warn!(
-            "switch_island_via_boat: diharapkan {:?}, terbaca {:?}; batal switch",
+            "switch_island_via_boat: expected {:?}, read {:?}; aborting switch",
             origin_kind,
             cur
         );
@@ -372,7 +372,7 @@ async fn switch_island_via_boat(
         if !is_boat_detection_clickable(&det, target_kind) {
             if target_kind == MainKind::Normal {
                 tracing::info!(
-                    "Boat [BB->Normal] belum aman diklik (target={:?}, butuh x < {}) -> swipe kamera ke bawah-kiri",
+                    "Boat [BB->Normal] not safe to click yet (target={:?}, need x < {}) -> swiping camera bottom-left",
                     det.target,
                     BB_BOAT_SAFE_MAX_X
                 );
@@ -384,11 +384,11 @@ async fn switch_island_via_boat(
 
             if !is_boat_detection_clickable(&det, target_kind) {
                 tracing::info!(
-                    "Boat [{:?}->{:?}] masih belum siap (target={:?}) -> converge kamera{}",
+                    "Boat [{:?}->{:?}] still not ready (target={:?}) -> converging camera{}",
                     origin_kind,
                     target_kind,
                     det.target,
-                    if target_kind == MainKind::Normal { " & swipe bawah-kiri" } else { "" }
+                    if target_kind == MainKind::Normal { " & swipe bottom-left" } else { "" }
                 );
                 let _ = converge_view(bot, 6, 30, 0.9, 1.2, false).await?;
                 bot.needs_converge = false;
@@ -412,7 +412,7 @@ async fn switch_island_via_boat(
         if !tap_boat_detection(bot, &det, target_kind).await? {
             if target_kind == MainKind::Normal && attempt < MAX_BOAT_ATTEMPTS {
                 tracing::warn!(
-                    "Boat [BB->Normal] masih belum di posisi aman (attempt {}/{}) -> lanjut percobaan berikutnya",
+                    "Boat [BB->Normal] still not in safe position (attempt {}/{}) -> continuing to next attempt",
                     attempt,
                     MAX_BOAT_ATTEMPTS
                 );
@@ -433,7 +433,7 @@ async fn switch_island_via_boat(
 
         if outcome.matched_image.is_some() {
             tracing::info!(
-                "Berhasil pindah ke {:?} (attempt {}/{})",
+                "Successfully switched to {:?} (attempt {}/{})",
                 target_kind,
                 attempt,
                 MAX_BOAT_ATTEMPTS
@@ -445,7 +445,7 @@ async fn switch_island_via_boat(
 
         if outcome.last_kind == origin_kind {
             tracing::warn!(
-                "Boat timeout {}s (attempt {}/{}), masih di {:?} -> coba tap ulang perahu",
+                "Boat timeout {}s (attempt {}/{}), still on {:?} -> retrying boat tap",
                 BOAT_WAIT_TIMEOUT.as_secs(),
                 attempt,
                 MAX_BOAT_ATTEMPTS,
@@ -456,7 +456,7 @@ async fn switch_island_via_boat(
 
         // Masih transisi / loading / popup -> tunggu sebentar via wait_main_screen_kind
         tracing::info!(
-            "Boat timeout {}s dengan step={:?}, tunggu layar stabil...",
+            "Boat timeout {}s on step={:?}, waiting for screen to settle...",
             BOAT_WAIT_TIMEOUT.as_secs(),
             outcome.last_step
         );
@@ -470,7 +470,7 @@ async fn switch_island_via_boat(
         .await?;
 
         if settled == target_kind {
-            tracing::info!("Berhasil pindah ke {:?} setelah layar stabil", target_kind);
+            tracing::info!("Successfully switched to {:?} after screen settled", target_kind);
             bot.needs_converge = true;
             bot.village_diamond = None;
             return Ok(true);
@@ -478,7 +478,7 @@ async fn switch_island_via_boat(
 
         if settled == origin_kind {
             tracing::warn!(
-                "Setelah layar stabil masih di {:?} (attempt {}/{}) -> retry tap perahu",
+                "Still on {:?} after screen settled (attempt {}/{}) -> retrying boat tap",
                 origin_kind,
                 attempt,
                 MAX_BOAT_ATTEMPTS
@@ -488,7 +488,7 @@ async fn switch_island_via_boat(
     }
 
     tracing::warn!(
-        "Gagal pindah ke {:?} setelah {} percobaan boat",
+        "Failed to switch to {:?} after {} boat attempts",
         target_kind,
         MAX_BOAT_ATTEMPTS
     );
@@ -549,7 +549,7 @@ pub async fn run_builderbase_routine(bot: &mut Bot) -> Result<()> {
 
     let entered = switch_to_builder_base(bot, Duration::from_secs(30)).await?;
     if !entered {
-        tracing::warn!("Builder Base: gagal pindah ke Builder Base, skip routine");
+        tracing::warn!("Builder Base: failed to switch to Builder Base, skipping routine");
         return Ok(());
     }
 
@@ -571,7 +571,7 @@ pub async fn run_builderbase_routine(bot: &mut Bot) -> Result<()> {
                 bot.set_telemetry_step(xbemod_common::tr("step.bb_collect"));
                 let c_res = collect::collect_builder_base(bot, &roi, false).await?;
                 tracing::info!(
-                    "BB Collect selesai: hits={} cart={} clock_tower={}",
+                    "BB Collect done: hits={} cart={} clock_tower={}",
                     c_res.hits.len(),
                     c_res.elixir_cart_collected,
                     c_res.clock_tower_boosted
@@ -579,7 +579,7 @@ pub async fn run_builderbase_routine(bot: &mut Bot) -> Result<()> {
             } else if bot.config.scheduler.clock_tower {
                 bot.set_telemetry_step(xbemod_common::tr("step.bb_collect"));
                 let boosted = collect::try_clock_tower_boost(bot, &roi, false).await?;
-                tracing::info!("BB Clock Tower saja selesai: boosted={}", boosted);
+                tracing::info!("BB Clock Tower only done: boosted={}", boosted);
             }
 
             if bot.config.village.bb_clear_obstacles || bot.config.village.bb_clear_obstacles_stone {
@@ -587,11 +587,11 @@ pub async fn run_builderbase_routine(bot: &mut Bot) -> Result<()> {
                 match obstacles::clear_bb_obstacles(bot).await {
                     Ok(removed) => {
                         if removed > 0 {
-                            tracing::info!("BB Obstacles selesai: removed={}", removed);
+                            tracing::info!("BB Obstacles done: removed={}", removed);
                         }
                     }
                     Err(e) => {
-                        tracing::warn!("BB Obstacles error (lanjut routine): {}", e);
+                        tracing::warn!("BB Obstacles error (continuing routine): {}", e);
                     }
                 }
             }
@@ -602,7 +602,7 @@ pub async fn run_builderbase_routine(bot: &mut Bot) -> Result<()> {
                 bot.set_telemetry_step(xbemod_common::tr("step.bb_walls"));
                 let w_cnt = walls::run_bb_wall_upgrade(bot, &roi, false).await?;
                 if w_cnt > 0 {
-                    tracing::info!("BB Wall Upgrade selesai: total_upgraded={}", w_cnt);
+                    tracing::info!("BB Wall Upgrade done: total_upgraded={}", w_cnt);
                 }
             }
 
@@ -610,7 +610,7 @@ pub async fn run_builderbase_routine(bot: &mut Bot) -> Result<()> {
                 bot.set_telemetry_step(xbemod_common::tr("step.bb_upgrade"));
                 let u_res = upgrade::run_builder_base_upgrade(bot, &roi, false).await?;
                 tracing::info!(
-                    "BB Upgrade selesai: buildings_upgraded={} lab_upgraded={}",
+                    "BB Upgrade done: buildings_upgraded={} lab_upgraded={}",
                     u_res.buildings_upgraded,
                     u_res.lab_upgraded
                 );
@@ -637,7 +637,7 @@ pub async fn run_builderbase_routine(bot: &mut Bot) -> Result<()> {
                 let total_runs = results.iter().filter(|r| r.executed).count();
                 let total_stars: u32 = results.iter().map(|r| r.stars as u32).sum();
                 tracing::info!(
-                    "BB Attack selesai: {} battle dijalankan, total {} stars",
+                    "BB Attack done: {} battle(s) run, total {} stars",
                     total_runs,
                     total_stars
                 );
@@ -662,7 +662,7 @@ pub async fn run_builderbase_routine(bot: &mut Bot) -> Result<()> {
         bot.set_telemetry_step(xbemod_common::tr("step.bb_return"));
         let returned = switch_to_main_village(bot, Duration::from_secs(30)).await?;
         if !returned {
-            tracing::warn!("Builder Base: gagal pulang via boat, coba recover_main_screen");
+            tracing::warn!("Builder Base: failed to return via boat, trying recover_main_screen");
             let _ = wait_main_screen_kind(
                 &*bot.emulator,
                 &mut *bot.capture,
@@ -692,7 +692,7 @@ pub async fn run_builderbase_routine(bot: &mut Bot) -> Result<()> {
                 .unwrap_or(false);
             if recovered_normal {
                 tracing::warn!(
-                    "Builder Base routine sempat error ({:#}), namun layar sudah pulih di MainScreen(Normal); lanjutkan loop normal.",
+                    "Builder Base routine errored ({:#}), but screen recovered to MainScreen(Normal); continuing normal loop.",
                     e
                 );
                 return Ok(());

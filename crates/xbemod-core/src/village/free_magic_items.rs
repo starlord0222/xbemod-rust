@@ -757,7 +757,7 @@ async fn run_free_magic_once(
             // Auto-sell enabled: tap Full! card -> wait 1s -> verify red Sell -> tap -> wait 1s -> verify green Okay -> tap.
             let (fx, fy, fw, fh) = full_target.full_item_click_rect();
             tracing::info!(
-                "free_magic_box: {} Full! HIT (x desc), pilih paling kanan pos=({}, {}) conf={:.3} -> tap card rect=({}, {}, {}, {}) + delay 1s",
+                "free_magic_box: {} Full! HIT (x desc), picking rightmost pos=({}, {}) conf={:.3} -> tap card rect=({}, {}, {}, {}) + delay 1s",
                 full_hits.len(),
                 full_target.x,
                 full_target.y,
@@ -925,7 +925,7 @@ async fn run_free_magic_once(
 
     let (ix, iy, iw, ih) = target.item_click_rect();
     tracing::info!(
-        "free_magic_box: {} HIT (x desc), pilih paling kanan pos=({}, {}) conf={:.3} -> tap item rect=({}, {}, {}, {})",
+        "free_magic_box: {} HIT (x desc), picking rightmost pos=({}, {}) conf={:.3} -> tap item rect=({}, {}, {}, {})",
         use_hits.len(),
         target.x,
         target.y,

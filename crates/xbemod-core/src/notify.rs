@@ -303,7 +303,7 @@ pub fn save_temp_image_png(img: &xbemod_vision::Image) -> Option<PathBuf> {
         Ok(()) => Some(path),
         Err(e) => {
             let _ = fs::remove_file(&path);
-            tracing::warn!("Gagal menyimpan temp screenshot untuk Discord: {}", e);
+            tracing::warn!("Failed to save temp screenshot for Discord: {}", e);
             None
         }
     }
@@ -559,7 +559,7 @@ impl Notifier {
             .name("discord-notify".to_string())
             .spawn(move || {
                 if let Err(e) = send_discord_sync(&url, &payload, shot.as_deref()) {
-                    tracing::warn!("Discord notify ({}) gagal: {}", event_name, e);
+                    tracing::warn!("Discord notify ({}) failed: {}", event_name, e);
                 }
                 if let Some(p) = cleanup_path {
                     let _ = fs::remove_file(p);
@@ -569,7 +569,7 @@ impl Notifier {
             if let Some(p) = cleanup_on_err {
                 let _ = fs::remove_file(p);
             }
-            tracing::warn!("Gagal spawn thread Discord notify ({}): {}", event_name, e);
+            tracing::warn!("Failed to spawn Discord notify thread ({}): {}", event_name, e);
         }
     }
 
@@ -586,7 +586,7 @@ impl Notifier {
             return;
         };
         if let Err(e) = send_discord_sync(&url, &payload, shot.as_deref()) {
-            tracing::warn!("Discord notify ({}) gagal: {}", msg.event.as_str(), e);
+            tracing::warn!("Discord notify ({}) failed: {}", msg.event.as_str(), e);
         }
         if let Some(p) = cleanup_path {
             let _ = fs::remove_file(p);

@@ -65,7 +65,7 @@ pub async fn open_main_builder(
         if crate::screen::is_builder_menu(&analyzer, &screen, screen_cfg) {
             if step != ScreenStep::BuilderMenu {
                 tracing::warn!(
-                    "open_main_builder: is_builder_menu=true tapi detect_screen={:?} (shadowed)",
+                    "open_main_builder: is_builder_menu=true but detect_screen={:?} (shadowed)",
                     step
                 );
             }
@@ -97,7 +97,7 @@ pub async fn open_main_builder(
                 "OOB".to_string()
             };
             tracing::warn!(
-                "open_main_builder: MainScreen tidak terlihat dalam {}ms (batal klik buta) | step={:?} is_rh_bb={} btn({},{})={} | {}",
+                "open_main_builder: MainScreen not visible within {}ms (aborting blind click) | step={:?} is_rh_bb={} btn({},{})={} | {}",
                 wait_main_timeout.as_millis(),
                 step,
                 crate::screen::is_return_home_bb(&analyzer, &screen, screen_cfg),
@@ -136,7 +136,7 @@ pub async fn open_main_builder(
         if crate::screen::is_builder_menu(&analyzer, &fresh, screen_cfg) {
             if step != ScreenStep::BuilderMenu {
                 tracing::warn!(
-                    "open_main_builder: is_builder_menu=true dalam {}ms tapi detect_screen={:?} (shadowed)",
+                    "open_main_builder: is_builder_menu=true in {}ms but detect_screen={:?} (shadowed)",
                     poll_start.elapsed().as_millis(),
                     step
                 );
@@ -150,7 +150,7 @@ pub async fn open_main_builder(
 
     let fail_step = detect_screen(&analyzer, &last_img, screen_cfg);
     tracing::warn!(
-        "open_main_builder: BuilderMenu tidak muncul dalam 2500ms | step={:?} is_main={} is_rh_bb={} | {}",
+        "open_main_builder: BuilderMenu did not appear within 2500ms | step={:?} is_main={} is_rh_bb={} | {}",
         fail_step,
         crate::screen::is_main_screen(&analyzer, &last_img, screen_cfg),
         crate::screen::is_return_home_bb(&analyzer, &last_img, screen_cfg),
@@ -267,14 +267,14 @@ pub async fn is_least_upgrade_time_over_one_day(
     roi: &AutoUpgradeRoiConfig,
 ) -> bool {
     let Some(d_tpl) = &assets.least_time_d else {
-        tracing::warn!("is_least_upgrade_time_over_one_day: template menu/least_time_d.png belum dimuat");
+        tracing::warn!("is_least_upgrade_time_over_one_day: template menu/least_time_d.png not loaded");
         return false;
     };
 
     let matched = match_in_rect(screen, d_tpl, rect_bounds(roi.least_upgrade_time), 0.85);
     if let Some(m) = &matched {
         tracing::debug!(
-            "Least upgrade time > 1 hari ('d' ditemukan di ({}, {}) {}x{})",
+            "Least upgrade time > 1 day ('d' found at ({}, {}) {}x{})",
             m.x,
             m.y,
             m.w,
@@ -316,7 +316,7 @@ async fn tap_upgrade_button(
         let bar_region = (150, 350, 780, 370);
         if let Some(m) = match_in_rect(&screen, upgrade_btn, rect_bounds(bar_region), 0.82) {
             tracing::info!(
-                "upgrade_button ditemukan di ({}, {}, w={}, h={}) di luar roi.upgrade_btn {:?}",
+                "upgrade_button found at ({}, {}, w={}, h={}) outside roi.upgrade_btn {:?}",
                 m.x,
                 m.y,
                 m.w,
@@ -327,13 +327,13 @@ async fn tap_upgrade_button(
             return Ok(true);
         }
         tracing::warn!(
-            "menu/upgrade_button.png tidak ditemukan di {:?} maupun bar bawah; batal klik buta",
+            "menu/upgrade_button.png not found in {:?} or bottom bar; aborting blind click",
             roi.upgrade_btn
         );
         return Ok(false);
     }
 
-    tracing::warn!("menu/upgrade_button.png belum dimuat, fallback tap roi.upgrade_btn");
+    tracing::warn!("menu/upgrade_button.png not loaded, falling back to roi.upgrade_btn tap");
     tap_rect_random(emu, roi.upgrade_btn).await?;
     Ok(true)
 }
@@ -357,7 +357,7 @@ pub async fn do_upgrade(
     // 2. Test mode: tidak klik tombol upgrade, langsung click away & return false (seperti AutoIt)
     if config.test_mode {
         tracing::info!(
-            "[TEST MODE] Popup upgrade terbuka untuk {} di ({}, {}), cancel/click away",
+            "[TEST MODE] Upgrade popup opened for {} at ({}, {}), cancel/click away",
             candidate.name,
             candidate.click_x,
             candidate.click_y
@@ -379,7 +379,7 @@ pub async fn do_upgrade(
         if let Some(th_warn) = &assets.th_warning {
             let screen = grab_screen(emu, capture, screenshot_path).await?;
             if match_in_rect(&screen, th_warn, rect_bounds(roi.th_warning), 0.85).is_some() {
-                tracing::info!("TH warning dialog terdeteksi, klik confirm");
+                tracing::info!("TH warning dialog detected, clicking confirm");
                 tap_rect_random(emu, roi.confirm_btn).await?;
                 wait_ms(700).await;
             }
@@ -389,7 +389,7 @@ pub async fn do_upgrade(
     // 5. Cek apakah Gem window terbuka (kalau resource ternyata kurang / salah hitung)
     let screen = grab_screen(emu, capture, screenshot_path).await?;
     if is_gem_open(&screen, roi).await {
-        tracing::warn!("Gem window terbuka, batal upgrade");
+        tracing::warn!("Gem window opened, aborting upgrade");
         click_away(emu).await?;
         return Ok(false);
     }
@@ -441,7 +441,7 @@ async fn open_magic_items_from_menu(
     label: &str,
 ) -> Result<bool> {
     let Some(magic_btn_tpl) = &assets.magic_items else {
-        tracing::warn!("{}: template menu/magic_items_btn.png belum dimuat", label);
+        tracing::warn!("{}: template menu/magic_items_btn.png not loaded", label);
         return Ok(false);
     };
     let Some(magic_btn_match) = match_in_rect(
@@ -457,7 +457,7 @@ async fn open_magic_items_from_menu(
             0.60,
         ) {
             tracing::info!(
-                "Skip {}: magic_items_btn tidak di {:?}, ditemukan di ({}, {}, w={}, h={}) conf={:.2}",
+                "Skip {}: magic_items_btn not in {:?}, found at ({}, {}, w={}, h={}) conf={:.2}",
                 label,
                 roi.magic_items_btn_region,
                 hint.x,
@@ -468,7 +468,7 @@ async fn open_magic_items_from_menu(
             );
         } else {
             tracing::info!(
-                "Skip {}: magic_items_btn.png tidak ditemukan di {:?}",
+                "Skip {}: magic_items_btn.png not found in {:?}",
                 label,
                 roi.magic_items_btn_region
             );
@@ -477,7 +477,7 @@ async fn open_magic_items_from_menu(
     };
 
     tracing::info!(
-        "{}: Magic Items button ditemukan di ({}, {}) conf={:.2}, membuka window Magic Items",
+        "{}: Magic Items button found at ({}, {}) conf={:.2}, opening Magic Items window",
         label,
         magic_btn_match.x,
         magic_btn_match.y,
@@ -500,7 +500,7 @@ async fn open_magic_items_from_menu(
     .await
     .is_err()
     {
-        tracing::warn!("{}: MagicItemWindow tidak muncul dalam 2500ms", label);
+        tracing::warn!("{}: MagicItemWindow did not appear within 2500ms", label);
         return Ok(false);
     }
     wait_ms(300).await;
@@ -533,7 +533,7 @@ async fn activate_potion_in_open_magic_window(
             0.50,
         ) {
             tracing::info!(
-                "Skip {}: {} near-miss di ({}, {}, w={}, h={}) conf={:.3} (ROI={:?})",
+                "Skip {}: {} near-miss at ({}, {}, w={}, h={}) conf={:.3} (ROI={:?})",
                 label,
                 tpl_name,
                 hint.x,
@@ -545,7 +545,7 @@ async fn activate_potion_in_open_magic_window(
             );
         } else {
             tracing::info!(
-                "Skip {}: {} tidak ditemukan di {:?} (best < 0.50)",
+                "Skip {}: {} not found in {:?} (best < 0.50)",
                 label,
                 tpl_name,
                 roi.magic_items_potion_region
@@ -556,7 +556,7 @@ async fn activate_potion_in_open_magic_window(
     };
 
     tracing::info!(
-        "{} ditemukan di ({}, {}) conf={:.3}, membuka detail Sell/Use",
+        "{} found at ({}, {}) conf={:.3}, opening Sell/Use detail",
         label,
         potion_match.x,
         potion_match.y,
@@ -570,7 +570,7 @@ async fn activate_potion_in_open_magic_window(
     wait_ms(600).await;
 
     let Some(use_tpl) = &assets.magic_items_use else {
-        tracing::warn!("{}: template dialogs/magic_items_use.png belum dimuat", label);
+        tracing::warn!("{}: template dialogs/magic_items_use.png not loaded", label);
         close_magic_items_cleanly(emulator, capture, screenshot_path, screen_cfg).await?;
         return Ok(false);
     };
@@ -583,7 +583,7 @@ async fn activate_potion_in_open_magic_window(
         0.80,
     ) else {
         tracing::info!(
-            "Skip {}: tombol Use tidak ditemukan di {:?} (stok kosong / boost sudah aktif)",
+            "Skip {}: Use button not found in {:?} (out of stock / boost already active)",
             label,
             roi.magic_items_use_region
         );
@@ -592,7 +592,7 @@ async fn activate_potion_in_open_magic_window(
     };
 
     tracing::info!(
-        "Aktifkan {} (klik tombol Use di ({}, {}) conf={:.2})",
+        "Activating {} (clicking Use button at ({}, {}) conf={:.2})",
         label,
         use_match.x,
         use_match.y,
@@ -607,7 +607,7 @@ async fn activate_potion_in_open_magic_window(
 
     let Some(confirm_tpl) = &assets.magic_items_use_confirm else {
         tracing::warn!(
-            "{}: template dialogs/magic_items_use_confirm.png belum dimuat",
+            "{}: template dialogs/magic_items_use_confirm.png not loaded",
             label
         );
         close_magic_items_cleanly(emulator, capture, screenshot_path, screen_cfg).await?;
@@ -624,7 +624,7 @@ async fn activate_potion_in_open_magic_window(
         {
             if config.test_mode {
                 tracing::info!(
-                    "{} (DRY-RUN): tombol confirm ditemukan di ({}, {}) conf={:.2} (attempt {}/3) — stop sebelum klik confirm",
+                    "{} (DRY-RUN): confirm button found at ({}, {}) conf={:.2} (attempt {}/3) — stopping before confirm click",
                     label,
                     confirm_match.x,
                     confirm_match.y,
@@ -635,7 +635,7 @@ async fn activate_potion_in_open_magic_window(
                 return Ok(false);
             }
             tracing::info!(
-                "Konfirmasi penggunaan {} di ({}, {}) conf={:.2} (attempt {}/3)",
+                "Confirming {} usage at ({}, {}) conf={:.2} (attempt {}/3)",
                 label,
                 confirm_match.x,
                 confirm_match.y,
@@ -668,7 +668,7 @@ async fn activate_potion_in_open_magic_window(
             let step = detect_screen(&analyzer, s, screen_cfg);
             if matches!(step, ScreenStep::MainScreen | ScreenStep::BuilderMenu) {
                 tracing::info!(
-                    "{}: layar sudah kembali ke {:?} tanpa dialog confirm",
+                    "{}: screen already returned to {:?} without confirm dialog",
                     label,
                     step
                 );
@@ -681,7 +681,7 @@ async fn activate_potion_in_open_magic_window(
                 0.60,
             ) {
                 tracing::warn!(
-                    "{}: confirm tidak di {:?}, hint di ({}, {}, w={}, h={}) conf={:.2}",
+                    "{}: confirm not in {:?}, hint at ({}, {}, w={}, h={}) conf={:.2}",
                     label,
                     roi.magic_items_use_confirm_region,
                     hint.x,
@@ -692,7 +692,7 @@ async fn activate_potion_in_open_magic_window(
                 );
             } else {
                 tracing::warn!(
-                    "{}: magic_items_use_confirm.png tidak ditemukan di {:?} (screen={:?})",
+                    "{}: magic_items_use_confirm.png not found in {:?} (screen={:?})",
                     label,
                     roi.magic_items_use_confirm_region,
                     step
@@ -725,7 +725,7 @@ pub async fn check_builder_potion(
 
     let screen = grab_screen(emulator, capture, screenshot_path).await?;
     if !is_least_upgrade_time_over_one_day(&screen, assets, roi).await {
-        tracing::info!("Skip Builder Potion: least upgrade time <= 1 hari");
+        tracing::info!("Skip Builder Potion: least upgrade time <= 1 day");
         return Ok((false, None));
     }
 
@@ -785,7 +785,7 @@ pub async fn check_builder_potion(
                 Some(false)
             }
         } else {
-            tracing::warn!("Peek Lab Potion: template dialogs/research_potion_img.png belum dimuat");
+            tracing::warn!("Peek Lab Potion: template dialogs/research_potion_img.png not loaded");
             None
         }
     } else {
@@ -793,7 +793,7 @@ pub async fn check_builder_potion(
     };
 
     let Some(potion_tpl) = &assets.builder_potion else {
-        tracing::warn!("Builder Potion: template dialogs/builder_potion_img.png belum dimuat");
+        tracing::warn!("Builder Potion: template dialogs/builder_potion_img.png not loaded");
         close_magic_items_cleanly(emulator, capture, screenshot_path, screen_cfg).await?;
         return Ok((false, lab_potion_seen));
     };
@@ -858,7 +858,7 @@ pub async fn check_lab_potion(
         return Ok(false);
     }
     if lab_potion_seen == Some(false) {
-        tracing::info!("Skip Lab Potion: research_potion_img.png tidak ada saat intip MagicItemWindow");
+        tracing::info!("Skip Lab Potion: research_potion_img.png missing while peeking MagicItemWindow");
         return Ok(false);
     }
 
@@ -867,13 +867,13 @@ pub async fn check_lab_potion(
     if used_active {
         let (ux, uy, _, _, uconf) = used_hit.unwrap();
         tracing::info!(
-            "Skip Lab Potion: research_potion_used sudah aktif di ({},{}) conf={:.3} (ROI={:?})",
+            "Skip Lab Potion: research_potion_used already active at ({},{}) conf={:.3} (ROI={:?})",
             ux, uy, uconf, RESEARCH_POTION_USED_ROI
         );
         return Ok(false);
     }
     if !is_least_upgrade_time_over_one_day(&screen, assets, roi).await {
-        tracing::info!("Skip Lab Potion: least upgrade time <= 1 hari");
+        tracing::info!("Skip Lab Potion: least upgrade time <= 1 day");
         return Ok(false);
     }
 
@@ -893,7 +893,7 @@ pub async fn check_lab_potion(
     }
 
     let Some(potion_tpl) = &assets.research_potion else {
-        tracing::warn!("Lab Potion: template dialogs/research_potion_img.png belum dimuat");
+        tracing::warn!("Lab Potion: template dialogs/research_potion_img.png not loaded");
         close_magic_items_cleanly(emulator, capture, screenshot_path, screen_cfg).await?;
         return Ok(false);
     };
@@ -984,7 +984,7 @@ pub async fn switch_builder_tab(
     }
 
     tracing::info!(
-        "Tab {:?} tidak aktif setelah tap rect {:?} (detected={:?}); kemungkinan tab belum terbuka atau template header belum cocok di {:?}",
+        "Tab {:?} inactive after tapping rect {:?} (detected={:?}); tab may not have opened or header template did not match in {:?}",
         target,
         tab_rect,
         last_detected,
@@ -1061,17 +1061,17 @@ async fn tap_blacksmith_confirm_button(
     .await
     .is_err()
     {
-        tracing::warn!("Blacksmith popup (UpgradeWindow) tidak muncul setelah klik kartu");
+        tracing::warn!("Blacksmith popup (UpgradeWindow) did not appear after card click");
         return Ok(false);
     }
 
     let screen = grab_screen(emu, capture, screenshot_path).await?;
     let Some(rect) = find_blacksmith_confirm_rect(&screen) else {
-        tracing::warn!("Tombol hijau Confirm Blacksmith tidak ditemukan (kemungkinan max / ore kurang)");
+        tracing::warn!("Green Blacksmith Confirm button not found (likely max / insufficient ore)");
         return Ok(false);
     };
 
-    tracing::info!("Blacksmith Confirm button terdeteksi di {:?}, tap", rect);
+    tracing::info!("Blacksmith Confirm button detected at {:?}, tapping", rect);
     tap_rect_random(emu, rect).await?;
     Ok(true)
 }
@@ -1094,7 +1094,7 @@ pub async fn do_drawer_upgrade(
 
     if config.test_mode {
         tracing::info!(
-            "[TEST MODE] Popup drawer terbuka untuk '{}' di ({}, {}), cancel/dismiss",
+            "[TEST MODE] Drawer popup opened for '{}' at ({}, {}), cancel/dismiss",
             candidate.name,
             candidate.click_x,
             candidate.click_y
@@ -1131,7 +1131,7 @@ pub async fn do_drawer_upgrade(
 
     let screen = grab_screen(emu, capture, screenshot_path).await?;
     if is_gem_open(&screen, roi).await {
-        tracing::warn!("Gem window terbuka saat drawer upgrade '{}', batal", candidate.name);
+        tracing::warn!("Gem window opened during drawer upgrade '{}', aborting", candidate.name);
         click_away(emu).await?;
         wait_ms(400).await;
         return Ok(false);
@@ -1141,7 +1141,7 @@ pub async fn do_drawer_upgrade(
         // Blacksmith memutar animasi upgrade ~5 detik di atas overlay dimmed;
         // tunggu animasi selesai lalu tap area aman modal_click_away_rect untuk menutup overlay.
         tracing::info!(
-            "[Blacksmith] Menunggu animasi upgrade '{}' (5s) lalu click away {:?}",
+            "[Blacksmith] Waiting for '{}' upgrade animation (5s) then clicking away {:?}",
             candidate.name,
             roi.modal_click_away_rect
         );
@@ -1159,7 +1159,7 @@ pub async fn do_drawer_upgrade(
     }
 
     tracing::info!(
-        "Drawer upgrade '{}' berhasil (cost={}, ore={:?})",
+        "Drawer upgrade '{}' succeeded (cost={}, ore={:?})",
         candidate.name,
         candidate.cost,
         candidate.ore_cost

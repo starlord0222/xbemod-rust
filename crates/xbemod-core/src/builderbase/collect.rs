@@ -149,7 +149,7 @@ async fn handle_elixir_cart_popup(bot: &mut Bot, roi: &BuilderBaseRoiConfig) -> 
                 roi.collect_min_confidence,
             ) {
                 tracing::info!(
-                    "BB collect: tap tombol Collect Elixir Cart di ({},{}) conf={:.2}",
+                    "BB collect: tapping Collect Elixir Cart button at ({},{}) conf={:.2}",
                     m.x + m.w as i32 / 2,
                     m.y + m.h as i32 / 2,
                     m.confidence
@@ -159,14 +159,14 @@ async fn handle_elixir_cart_popup(bot: &mut Bot, roi: &BuilderBaseRoiConfig) -> 
                 wait_ms(450).await;
             } else {
                 tracing::debug!(
-                    "BB collect: {} tidak ketemu di popup Elixir Cart (mungkin kosong/cooldown)",
+                    "BB collect: {} not found in Elixir Cart popup (possibly empty/cooldown)",
                     asset_paths::ELIXIR_CART_COLLECT
                 );
             }
         }
     } else {
         tracing::info!(
-            "BB collect: template {} belum tersedia, skip tap popup Collect",
+            "BB collect: template {} unavailable, skipping popup Collect tap",
             asset_paths::ELIXIR_CART_COLLECT
         );
     }
@@ -195,7 +195,7 @@ pub async fn try_clock_tower_boost(
     let ct_path = Path::new(asset_paths::CLOCK_TOWER);
     if !xbemod_vision::assets::exists(ct_path) {
         tracing::debug!(
-            "Clock Tower: template {} belum ada (skip)",
+            "Clock Tower: template {} missing (skip)",
             asset_paths::CLOCK_TOWER
         );
         return Ok(false);
@@ -215,7 +215,7 @@ pub async fn try_clock_tower_boost(
     };
     let (cx, cy) = ct_hit.center();
     tracing::info!(
-        "Clock Tower ditemukan di ({},{}) conf={:.2}",
+        "Clock Tower found at ({},{}) conf={:.2}",
         cx,
         cy,
         ct_hit.confidence
@@ -241,7 +241,7 @@ pub async fn try_clock_tower_boost(
                 0.78,
             ) {
                 tracing::info!(
-                    "Clock Tower: tap boost_free di ({},{}) conf={:.2}",
+                    "Clock Tower: tapping boost_free at ({},{}) conf={:.2}",
                     m.x + m.w as i32 / 2,
                     m.y + m.h as i32 / 2,
                     m.confidence
@@ -251,14 +251,14 @@ pub async fn try_clock_tower_boost(
                 wait_ms(600).await;
             } else {
                 tracing::info!(
-                    "Clock Tower: clock_tower_boost_free.png tidak ketemu di {:?} (mungkin masih cooldown)",
+                    "Clock Tower: clock_tower_boost_free.png not found in {:?} (possibly on cooldown)",
                     roi.clock_tower_free_rect
                 );
             }
         }
     } else {
         tracing::warn!(
-            "Clock Tower: template {} tidak ditemukan",
+            "Clock Tower: template {} not found",
             asset_paths::CLOCK_TOWER_BOOST_FREE
         );
     }
@@ -278,7 +278,7 @@ pub async fn try_clock_tower_boost(
                     0.78,
                 ) {
                     tracing::info!(
-                        "Clock Tower: tap konfirmasi boost di ({},{}) conf={:.2}",
+                        "Clock Tower: tapping boost confirm at ({},{}) conf={:.2}",
                         m.x + m.w as i32 / 2,
                         m.y + m.h as i32 / 2,
                         m.confidence
@@ -289,14 +289,14 @@ pub async fn try_clock_tower_boost(
                     wait_ms(450).await;
                 } else {
                     tracing::warn!(
-                        "Clock Tower: clock_tower_boost.png tidak ketemu di {:?}",
+                        "Clock Tower: clock_tower_boost.png not found in {:?}",
                         roi.clock_tower_boost_rect
                     );
                 }
             }
         } else {
             tracing::warn!(
-                "Clock Tower: template {} tidak ditemukan",
+                "Clock Tower: template {} not found",
                 asset_paths::CLOCK_TOWER_BOOST
             );
         }
@@ -330,7 +330,7 @@ pub async fn collect_builder_base(
     let (hits, missing_templates) = scan_builder_base_collect_targets(&screen, diamond, roi);
     if !missing_templates.is_empty() {
         tracing::info!(
-            "BB collect: template belum tersedia (akan di-skip sampai dicrop): {:?}",
+            "BB collect: templates unavailable (skipped until cropped): {:?}",
             missing_templates
         );
     }
@@ -340,7 +340,7 @@ pub async fn collect_builder_base(
         for h in &hits {
             crate::control::check_control().await?;
             tracing::info!(
-                "BB collect: tap {} di ({},{}) conf={:.2}",
+                "BB collect: tapping {} at ({},{}) conf={:.2}",
                 h.label,
                 h.tap_x,
                 h.tap_y,

@@ -80,10 +80,10 @@ fn get_village_size_inner(
                 .unwrap_or(0);
             let path = dbg.join(format!("unknown_{}.png", ts));
             if let Err(e) = screen.save(&path) {
-                tracing::warn!("get_village_size: gagal simpan unknown scenery: {}", e);
+                tracing::warn!("get_village_size: failed to save unknown scenery: {}", e);
             } else {
                 tracing::warn!(
-                    "get_village_size: scenery tidak dikenali saat attack, disimpan ke {}",
+                    "get_village_size: unrecognized scenery during attack, saved to {}",
                     path.display()
                 );
             }
@@ -107,7 +107,7 @@ fn get_village_size_inner(
         let tree = find_tree(screen, &stone.scenery);
         if tree.template.is_empty() {
             tracing::info!(
-                "get_village_size: kandidat {} (stone conf={:.3}) pohon tidak ketemu, coba berikutnya",
+                "get_village_size: candidate {} (stone conf={:.3}) tree not found, trying next",
                 stone.scenery, stone.confidence
             );
             continue;
@@ -378,8 +378,8 @@ pub fn save_village_debug_image(screen: &Image, vs: &VillageSizeResult) {
     let _ = std::fs::create_dir_all(&dbg);
     let out_path = dbg.join("village_debug.png");
     if let Err(e) = canvas.save(&out_path) {
-        tracing::warn!("save_village_debug_image: gagal simpan {}: {}", out_path.display(), e);
+        tracing::warn!("save_village_debug_image: failed to save {}: {}", out_path.display(), e);
     } else {
-        tracing::info!("save_village_debug_image: disimpan ke {}", out_path.display());
+        tracing::info!("save_village_debug_image: saved to {}", out_path.display());
     }
 }

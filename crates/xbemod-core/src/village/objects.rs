@@ -213,7 +213,7 @@ pub fn find_stone_with_scope(screen: &Image, scope: ScanScope) -> StoneResult {
                     skipped.push((idx, m));
                 }
             }
-            None => tracing::info!("find_stone: [NONE]  {} -> ditolak pre-filter / di luar region", code),
+            None => tracing::info!("find_stone: [NONE]  {} -> rejected by pre-filter / outside region", code),
         }
     }
     if let Some(res) = best { return res; }
@@ -445,7 +445,7 @@ pub fn find_tree_with_probe(
                     skipped.push((idx, m));
                 }
             }
-            None => tracing::info!("find_tree: [NONE]  {} -> ditolak pre-filter / di luar region", code),
+            None => tracing::info!("find_tree: [NONE]  {} -> rejected by pre-filter / outside region", code),
         }
     }
     if let Some(res) = best { return (res, best_probe); }

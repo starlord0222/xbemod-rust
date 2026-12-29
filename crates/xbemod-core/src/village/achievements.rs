@@ -165,13 +165,13 @@ pub fn find_claim_achievement_matches(
 fn load_claim_template() -> Option<Template> {
     let path = Path::new(CLAIM_TEMPLATE_PATH);
     if !xbemod_vision::assets::exists(path) {
-        tracing::warn!("Achievements: template {} tidak ditemukan", CLAIM_TEMPLATE_PATH);
+        tracing::warn!("Achievements: template {} not found", CLAIM_TEMPLATE_PATH);
         return None;
     }
     match Template::load(path) {
         Ok(t) => Some(t),
         Err(e) => {
-            tracing::warn!("Achievements: gagal load {}: {}", CLAIM_TEMPLATE_PATH, e);
+            tracing::warn!("Achievements: failed to load {}: {}", CLAIM_TEMPLATE_PATH, e);
             None
         }
     }
@@ -314,7 +314,7 @@ async fn close_profile_modal(bot: &mut Bot, analyzer: &ColorAnalyzer) -> Result<
             }
             other => {
                 tracing::debug!(
-                    "Achievements: menunggu modal tertutup (attempt {}/3, screen={:?})",
+                    "Achievements: waiting for modal to close (attempt {}/3, screen={:?})",
                     attempt + 1,
                     other
                 );
@@ -350,7 +350,7 @@ async fn claim_template_matches(
         let (matches, near_misses) = find_claim_achievement_matches_with_diag(&img, template);
         if !near_misses.is_empty() {
             tracing::info!(
-                "Achievements: {} kandidat di bawah confidence {:.2}: [{}]",
+                "Achievements: {} candidates below confidence {:.2}: [{}]",
                 near_misses.len(),
                 CLAIM_MIN_CONFIDENCE,
                 format_near_misses(&near_misses)
@@ -369,7 +369,7 @@ async fn claim_template_matches(
                 stuck_streak += 1;
                 if stuck_streak >= 2 {
                     tracing::warn!(
-                        "Achievements: tombol Claim di y={} masih muncul setelah {}x klik, berhenti agar tidak spam",
+                        "Achievements: Claim button at y={} still visible after {}x clicks, stopping to avoid spam",
                         my,
                         stuck_streak
                     );
@@ -425,13 +425,13 @@ async fn run_achievements_impl(bot: &mut Bot, only_if_badge: bool) -> Result<u32
         let cur_step = detect_screen(&analyzer, &cur, &bot.screen_cfg);
         if cur_step == ScreenStep::MainScreen {
             if !has_profile_badge(&cur) {
-                tracing::debug!("Achievements: tidak ada badge merah di ikon profile MainScreen (skip)");
+                tracing::debug!("Achievements: no red badge on MainScreen profile icon (skip)");
                 return Ok(0);
             }
-            tracing::info!("Achievements: badge merah terdeteksi di ikon profile, membuka modal...");
+            tracing::info!("Achievements: red badge detected on profile icon, opening modal...");
         } else {
             tracing::info!(
-                "Achievements: modal/drawer sedang terbuka ({:?}), memeriksa tab profile...",
+                "Achievements: modal/drawer already open ({:?}), checking profile tab...",
                 cur_step
             );
         }
@@ -452,7 +452,7 @@ async fn run_achievements_impl(bot: &mut Bot, only_if_badge: bool) -> Result<u32
 
     if only_if_badge && !profile_badge {
         tracing::info!(
-            "Achievements: badge di atas tab My Profile tidak ada -> klik tab Social {:?} lalu tutup modal",
+            "Achievements: no badge on My Profile tab -> clicking Social tab {:?} then closing modal",
             SOCIAL_TAB_CLICK_RECT
         );
         tap_rect_random(&*bot.emulator, SOCIAL_TAB_CLICK_RECT).await?;
@@ -471,7 +471,7 @@ async fn run_achievements_impl(bot: &mut Bot, only_if_badge: bool) -> Result<u32
     )
     .await?;
     tracing::debug!(
-        "Achievements: menunggu {}s animasi/loading tab My Profile...",
+        "Achievements: waiting {}s for My Profile tab animation/loading...",
         PROFILE_TAB_READY_DELAY.as_secs()
     );
     sleep_control(PROFILE_TAB_READY_DELAY).await?;
@@ -483,7 +483,7 @@ async fn run_achievements_impl(bot: &mut Bot, only_if_badge: bool) -> Result<u32
     };
 
     close_profile_modal(bot, &analyzer).await?;
-    tracing::info!("Achievements: selesai, {} reward diklaim", claimed);
+    tracing::info!("Achievements: done, {} reward(s) claimed", claimed);
     Ok(claimed)
 }
 
@@ -541,7 +541,7 @@ pub async fn claim_achievements_dry_run(bot: &mut Bot) -> Result<String> {
     )
     .await?;
     tracing::debug!(
-        "Achievements (dry-run): menunggu {}s animasi/loading tab My Profile...",
+        "Achievements (dry-run): waiting {}s for My Profile tab animation/loading...",
         PROFILE_TAB_READY_DELAY.as_secs()
     );
     sleep_control(PROFILE_TAB_READY_DELAY).await?;
@@ -560,7 +560,7 @@ pub async fn claim_achievements_dry_run(bot: &mut Bot) -> Result<String> {
             let (m, nm) = find_claim_achievement_matches_with_diag(&img, &template);
             if !nm.is_empty() {
                 tracing::info!(
-                    "Achievements (dry-run): {} kandidat di bawah confidence {:.2}: [{}]",
+                    "Achievements (dry-run): {} candidates below confidence {:.2}: [{}]",
                     nm.len(),
                     CLAIM_MIN_CONFIDENCE,
                     format_near_misses(&nm)

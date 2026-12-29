@@ -86,7 +86,7 @@ pub async fn read_upgrade_menu(
     }
 
     tracing::info!(
-        "read_upgrade_menu: tab={:?} (detected={:?}) | total corner terdeteksi = {}",
+        "read_upgrade_menu: tab={:?} (detected={:?}) | total corners detected = {}",
         tab,
         detected_tab,
         corners.len()
@@ -119,7 +119,7 @@ pub async fn read_upgrade_menu(
 
         if tab != UpgradeTab::Buildings && (m.y < list_top || m.y + 54 > list_bot) {
             tracing::debug!(
-                "[baris {}] skip di luar drawer_list_bounds y={} ({}..{})",
+                "[row {}] skipped outside drawer_list_bounds y={} ({}..{})",
                 idx,
                 m.y,
                 list_top,
@@ -176,7 +176,7 @@ pub async fn read_upgrade_menu(
         let new_hit = crate::auto_upgrade::vision::detect_new_badge_at_row(&screen, m.y, &au_assets, &au_roi);
         if let Some((bi, ref bm)) = new_hit {
             tracing::info!(
-                "[baris {}] sec={:?} m=({}, {}) corner_conf={:.3} crop=({},{},{},{}) -> [NEW BADGE #{} at ({},{}) conf={:.2}] text=\"{}\" (ocr_conf={:.2})",
+                "[row {}] sec={:?} m=({}, {}) corner_conf={:.3} crop=({},{},{},{}) -> [NEW BADGE #{} at ({},{}) conf={:.2}] text=\"{}\" (ocr_conf={:.2})",
                 idx,
                 cur_section,
                 m.x,
@@ -195,7 +195,7 @@ pub async fn read_upgrade_menu(
             );
         } else {
             tracing::info!(
-                "[baris {}] sec={:?} m=({}, {}) corner_conf={:.3} crop=({},{},{},{}) -> text=\"{}\" (ocr_conf={:.2})",
+                "[row {}] sec={:?} m=({}, {}) corner_conf={:.3} crop=({},{},{},{}) -> text=\"{}\" (ocr_conf={:.2})",
                 idx,
                 cur_section,
                 m.x,
@@ -251,9 +251,9 @@ pub async fn read_upgrade_menu(
 
     let out = dbg_dir.join("rows.png");
     if let Err(e) = screen.save(&out) {
-        tracing::warn!("read_upgrade_menu: gagal simpan {}: {}", out.display(), e);
+        tracing::warn!("read_upgrade_menu: failed to save {}: {}", out.display(), e);
     } else {
-        tracing::info!("read_upgrade_menu: debug disimpan ke {}", out.display());
+        tracing::info!("read_upgrade_menu: debug saved to {}", out.display());
     }
 
     Ok(rows)
@@ -1345,7 +1345,7 @@ pub async fn inspect_upgrade_drawer_tab(bot: &mut crate::Bot) -> Result<String> 
             crate::helpers::pixels::draw_rect(&mut overlay, nbx, ay + nby_off, nbw, nbh, (255, 80, 220, 255), 1);
             if let Some((bi, bm)) = crate::auto_upgrade::vision::detect_new_badge_at_row(&screen, ay, &bot.auto_upgrade_assets, roi) {
                 crate::helpers::pixels::draw_rect(&mut overlay, bm.x, bm.y, bm.w, bm.h, (255, 40, 40, 255), 2);
-                tracing::info!("Inspect Drawer: New badge #{} di anchor y={} -> ({},{}) conf={:.2}", bi, ay, bm.x, bm.y, bm.confidence);
+                tracing::info!("Inspect Drawer: New badge #{} at anchor y={} -> ({},{}) conf={:.2}", bi, ay, bm.x, bm.y, bm.confidence);
                 new_hits_desc.push(format!("#{}@({},{})[{:.2}]", bi, bm.x, bm.y, bm.confidence));
             }
         }
@@ -1356,7 +1356,7 @@ pub async fn inspect_upgrade_drawer_tab(bot: &mut crate::Bot) -> Result<String> 
             for (bi, tpl) in bot.auto_upgrade_assets.new_badges.iter().enumerate() {
                 for bm in badge_matcher.find_all_region(&screen, tpl, (scan_x0, by0.max(0), scan_x1, by1.min(screen.height() as i32))) {
                     crate::helpers::pixels::draw_rect(&mut overlay, bm.x, bm.y, bm.w, bm.h, (255, 40, 40, 255), 2);
-                    tracing::info!("Inspect Drawer (full scan): New badge #{} di ({},{}) conf={:.2}", bi, bm.x, bm.y, bm.confidence);
+                    tracing::info!("Inspect Drawer (full scan): New badge #{} at ({},{}) conf={:.2}", bi, bm.x, bm.y, bm.confidence);
                     new_hits_desc.push(format!("full#{}@({},{})[{:.2}]", bi, bm.x, bm.y, bm.confidence));
                 }
             }
@@ -1379,7 +1379,7 @@ pub async fn test_auto_upgrade_full(bot: &mut crate::Bot, dry_run: bool) -> Resu
     bot.auto_upgrade_config.test_mode = dry_run;
     if !was_enabled {
         tracing::info!(
-            "VisionTester: Auto-Upgrade di config sedang OFF, diaktifkan khusus untuk test ini"
+            "VisionTester: Auto-Upgrade is OFF in config, temporarily enabled for this test"
         );
     }
     tracing::info!(
@@ -1435,7 +1435,7 @@ pub async fn test_wall_upgrade_full(bot: &mut crate::Bot, dry_run: bool) -> Resu
     bot.auto_upgrade_config.test_mode = dry_run;
     if !was_enabled {
         tracing::info!(
-            "VisionTester: Auto-upgrade Walls di config sedang OFF, diaktifkan khusus untuk test ini"
+            "VisionTester: Auto-upgrade Walls is OFF in config, temporarily enabled for this test"
         );
     }
     tracing::info!(
@@ -5472,7 +5472,7 @@ pub async fn test_capital_open_builder_menu(bot: &mut crate::Bot, dry_run: bool)
                     if crate::screen::is_left_chat_popup(&analyzer, &img, &bot.screen_cfg) {
                         chat_dismissed += 1;
                         tracing::info!(
-                            "VisionTester [Capital Builder Menu LIVE]: LeftChatPopup terdeteksi -> dismiss rect {:?}",
+                            "VisionTester [Capital Builder Menu LIVE]: LeftChatPopup detected -> dismissing rect {:?}",
                             bot.screen_cfg.left_chat_popup_close
                         );
                         crate::helpers::click::tap_rect_random(
@@ -5487,7 +5487,7 @@ pub async fn test_capital_open_builder_menu(bot: &mut crate::Bot, dry_run: bool)
                     if crate::screen::is_left_chat_popup_gatcha(&analyzer, &img, &bot.screen_cfg) {
                         chat_dismissed += 1;
                         tracing::info!(
-                            "VisionTester [Capital Builder Menu LIVE]: LeftChatPopupGatcha terdeteksi -> dismiss rect {:?}",
+                            "VisionTester [Capital Builder Menu LIVE]: LeftChatPopupGatcha detected -> dismissing rect {:?}",
                             bot.screen_cfg.left_chat_popup_gatcha_close
                         );
                         crate::helpers::click::tap_rect_random(

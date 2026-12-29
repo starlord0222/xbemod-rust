@@ -8965,7 +8965,7 @@ impl ConfigApp {
                             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                         } => {
                             tracing::warn!(
-                                "{} test tidak selesai dalam 2s setelah Stop; tugas dibatalkan.",
+                                "{} test did not finish within 2s after Stop; task cancelled.",
                                 test_name
                             );
                             None
@@ -9113,7 +9113,7 @@ impl ConfigApp {
                             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                         } => {
                             tracing::warn!(
-                                "Donate full loop test tidak selesai dalam 2s setelah Stop; tugas dibatalkan."
+                                "Donate full loop test did not finish within 2s after Stop; task cancelled."
                             );
                             None
                         }
@@ -9285,7 +9285,7 @@ impl ConfigApp {
                             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                         } => {
                             tracing::warn!(
-                                "Bot tidak selesai dalam 2s setelah Stop (kemungkinan menunggu ADB/emulator); tugas dibatalkan."
+                                "Bot did not finish within 2s after Stop (likely waiting on ADB/emulator); task cancelled."
                             );
                         }
                     }

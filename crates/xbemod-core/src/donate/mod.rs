@@ -52,7 +52,7 @@ fn load_button_template(name: &str) -> Option<Template> {
     match Template::load(&path) {
         Ok(t) => Some(t.with_scales(vec![1.0])),
         Err(e) => {
-            tracing::warn!("donate: gagal load template {}: {}", path.display(), e);
+            tracing::warn!("donate: failed to load template {}: {}", path.display(), e);
             None
         }
     }
@@ -87,7 +87,7 @@ fn load_all_category_templates(dirs: &[&str]) -> Vec<(String, Vec<Template>)> {
     for (stem, path) in files {
         match Template::load(&path) {
             Ok(t) => out.push((stem, vec![t.with_scales(vec![1.0])])),
-            Err(e) => tracing::warn!("donate: gagal load {}: {}", path.display(), e),
+            Err(e) => tracing::warn!("donate: failed to load {}: {}", path.display(), e),
         }
     }
     out
@@ -117,7 +117,7 @@ async fn dismiss_i_understand(bot: &mut Bot, roi: &DonateRoiConfig) -> Result<()
         let (cx, cy) = m.center();
         if m.confidence >= min_conf {
             tracing::info!(
-                "donate: klik 'I Understand' di ({}, {}) conf={:.3} (min={:.2})",
+                "donate: clicking 'I Understand' at ({}, {}) conf={:.3} (min={:.2})",
                 cx,
                 cy,
                 m.confidence,
@@ -127,7 +127,7 @@ async fn dismiss_i_understand(bot: &mut Bot, roi: &DonateRoiConfig) -> Result<()
             crate::control::sleep_control(Duration::from_millis(600)).await?;
         } else {
             tracing::info!(
-                "donate: skip 'I Understand' near-miss di ({}, {}) conf={:.3} < min={:.2}",
+                "donate: skipping 'I Understand' near-miss at ({}, {}) conf={:.3} < min={:.2}",
                 cx,
                 cy,
                 m.confidence,
@@ -153,7 +153,7 @@ pub async fn open_clan_chat(bot: &mut Bot) -> Result<bool> {
         ScreenStep::MainScreen => {}
         other => {
             tracing::warn!(
-                "donate: tidak di MainScreen/ChatDrawer ({:?}), batal buka chat",
+                "donate: not on MainScreen/ChatDrawer ({:?}), aborting open chat",
                 other
             );
             return Ok(false);
@@ -172,7 +172,7 @@ pub async fn open_clan_chat(bot: &mut Bot) -> Result<bool> {
         }
     }
 
-    tracing::warn!("donate: gagal membuka ChatDrawer setelah tap tab chat");
+    tracing::warn!("donate: failed to open ChatDrawer after tapping chat tab");
     Ok(false)
 }
 
@@ -210,7 +210,7 @@ pub async fn try_submit_cc_request_in_region(
     let roi = bot.donate_roi.clone();
     let Some(req_tmpl) = load_button_template("request_btn") else {
         tracing::warn!(
-            "request ({}): template {}/request_btn.png belum ada, lewati request",
+            "request ({}): template {}/request_btn.png missing, skipping request",
             source_label,
             BUTTONS_DIR
         );
@@ -218,7 +218,7 @@ pub async fn try_submit_cc_request_in_region(
     };
     let Some(send_tmpl) = load_button_template("send_request_btn") else {
         tracing::warn!(
-            "request ({}): template {}/send_request_btn.png belum ada, lewati request",
+            "request ({}): template {}/send_request_btn.png missing, skipping request",
             source_label,
             BUTTONS_DIR
         );
@@ -237,7 +237,7 @@ pub async fn try_submit_cc_request_in_region(
     let req_match = match (req_opt, made_opt) {
         (Some(rm), Some(mm)) if mm.confidence >= rm.confidence => {
             tracing::info!(
-                "request ({}): Request CC masih cooldown (made_conf={:.2} >= req_conf={:.2})",
+                "request ({}): Request CC still on cooldown (made_conf={:.2} >= req_conf={:.2})",
                 source_label,
                 mm.confidence,
                 rm.confidence
@@ -247,7 +247,7 @@ pub async fn try_submit_cc_request_in_region(
         (Some(rm), _) => rm,
         (None, Some(mm)) => {
             tracing::info!(
-                "request ({}): Request CC masih cooldown / sudah dibuat (made_conf={:.2})",
+                "request ({}): Request CC still on cooldown / already sent (made_conf={:.2})",
                 source_label,
                 mm.confidence
             );
@@ -265,7 +265,7 @@ pub async fn try_submit_cc_request_in_region(
                 .map(|h| format!("{:.2}@({},{})", h.confidence, h.center().0, h.center().1))
                 .unwrap_or_else(|| "none".to_string());
             tracing::info!(
-                "request ({}): tombol Request tidak tersedia (req_near={}, made_near={}, bounds={:?}, min_conf={:.2})",
+                "request ({}): Request button unavailable (req_near={}, made_near={}, bounds={:?}, min_conf={:.2})",
                 source_label,
                 req_near,
                 made_near,
@@ -278,14 +278,14 @@ pub async fn try_submit_cc_request_in_region(
     if !is_slot_active(&screen, &req_match, &req_tmpl) {
         let ((pl, pc), (tl, tc)) = slot_luma_chroma(&screen, &req_match, &req_tmpl);
         tracing::info!(
-            "request ({}): tombol Request berwarna abu-abu (CC sudah penuh), skip (luma={:.0}/{:.0}, chroma={:.1}/{:.1})",
+            "request ({}): Request button grayed out (CC full), skip (luma={:.0}/{:.0}, chroma={:.1}/{:.1})",
             source_label, pl, tl, pc, tc
         );
         return Ok(false);
     }
 
     let (rx, ry) = req_match.center();
-    tracing::info!("request ({}): klik tombol Request di ({}, {})", source_label, rx, ry);
+    tracing::info!("request ({}): clicking Request button at ({}, {})", source_label, rx, ry);
     tap(&*bot.emulator, rx, ry).await?;
 
     for _ in 0..10 {
@@ -294,7 +294,7 @@ pub async fn try_submit_cc_request_in_region(
         if let Some(send_match) = m.find_best_region(&s, &send_tmpl, roi.send_request_btn_rect) {
             let (sx, sy) = send_match.center();
             tracing::info!(
-                "request ({}): tombol Send terdeteksi di ({}, {}) conf={:.2} -> klik rect {:?}",
+                "request ({}): Send button detected at ({}, {}) conf={:.2} -> clicking rect {:?}",
                 source_label,
                 sx,
                 sy,
@@ -307,7 +307,7 @@ pub async fn try_submit_cc_request_in_region(
         }
     }
 
-    tracing::warn!("request ({}): popup Send Request tidak muncul", source_label);
+    tracing::warn!("request ({}): Send Request popup did not appear", source_label);
     Ok(false)
 }
 
@@ -505,12 +505,12 @@ async fn close_donate_window_by_retap(
     let m = matcher_with_conf(bot.config.advanced.template_confidence);
     let s_pre = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
     if m.find_best_region(&s_pre, anchor_tmpl, anchor_bounds).is_none() {
-        tracing::debug!("donate: DonateWindow sudah auto-close sebelum re-tap");
+        tracing::debug!("donate: DonateWindow already auto-closed before re-tap");
         return Ok(true);
     }
 
     tracing::debug!(
-        "donate: menutup DonateWindow dengan re-tap tombol Donate ({}, {})",
+        "donate: closing DonateWindow by re-tapping Donate button ({}, {})",
         donate_btn_pos.0,
         donate_btn_pos.1
     );
@@ -566,7 +566,7 @@ async fn donate_scan_current_view(
 
         let s = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
         if m.find_best_region(&s, anchor_tmpl, anchor_bounds).is_none() {
-            tracing::debug!("donate: anchor DonateWindow hilang (CC sudah penuh / auto-closed)");
+            tracing::debug!("donate: DonateWindow anchor gone (CC full / auto-closed)");
             return Ok(true);
         }
 
@@ -615,16 +615,16 @@ async fn donate_scan_current_view(
             if need_screen_check {
                 let s_chk = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
                 if m.find_best_region(&s_chk, anchor_tmpl, anchor_bounds).is_none() {
-                    tracing::debug!("donate: anchor DonateWindow hilang saat burst {}", name);
+                    tracing::debug!("donate: DonateWindow anchor gone during burst {}", name);
                     return Ok(true);
                 }
                 if !is_slot_active(&s_chk, &hit, tmpl) {
-                    tracing::debug!("donate: slot {} jadi abu-abu setelah {} klik", name, burst_idx);
+                    tracing::debug!("donate: slot {} grayed out after {} clicks", name, burst_idx);
                     break;
                 }
             }
             tracing::info!(
-                "donate: klik {} di ({}, {}) conf={:.2} ({}/{})",
+                "donate: clicking {} at ({}, {}) conf={:.2} ({}/{})",
                 name,
                 cx,
                 cy,
@@ -666,14 +666,14 @@ pub async fn run_donate_cc_in_open_chat(bot: &mut Bot) -> Result<usize> {
     let roi = bot.donate_roi.clone();
     let Some(donate_btn_tmpl) = load_button_template("donate_btn") else {
         tracing::warn!(
-            "donate: template {}/donate_btn.png belum ada, lewati donate",
+            "donate: template {}/donate_btn.png missing, skipping donate",
             BUTTONS_DIR
         );
         return Ok(0);
     };
     let Some(anchor_tmpl) = load_button_template("donate_window_anchor") else {
         tracing::warn!(
-            "donate: template {}/donate_window_anchor.png belum ada, lewati donate",
+            "donate: template {}/donate_window_anchor.png missing, skipping donate",
             BUTTONS_DIR
         );
         return Ok(0);
@@ -683,7 +683,7 @@ pub async fn run_donate_cc_in_open_chat(bot: &mut Bot) -> Result<usize> {
         && !rect_is_calibrated(cfg.donate_spell_offset_rect)
     {
         tracing::warn!(
-            "donate: donate_troop_offset_rect & donate_spell_offset_rect masih (0,0,0,0) di screen.rs"
+            "donate: donate_troop_offset_rect & donate_spell_offset_rect still (0,0,0,0) in screen.rs"
         );
         return Ok(0);
     }
@@ -693,7 +693,7 @@ pub async fn run_donate_cc_in_open_chat(bot: &mut Bot) -> Result<usize> {
     let spells = load_all_category_templates(&[SPELLS_DIR]);
     if troops.is_empty() && sieges.is_empty() && spells.is_empty() {
         tracing::warn!(
-            "donate: belum ada template troop/siege/spell di assets/templates/donate/"
+            "donate: no troop/siege/spell templates in assets/templates/donate/"
         );
         return Ok(0);
     }
@@ -710,7 +710,7 @@ pub async fn run_donate_cc_in_open_chat(bot: &mut Bot) -> Result<usize> {
             let s = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
             if let Some(hit) = m.find_best_region(&s, up_tmpl, roi.chat_scroll_up_rect) {
                 let (ux, uy) = hit.center();
-                tracing::info!("donate: klik scroll_up di ({}, {}) conf={:.2}", ux, uy, hit.confidence);
+                tracing::info!("donate: clicking scroll_up at ({}, {}) conf={:.2}", ux, uy, hit.confidence);
                 tap(&*bot.emulator, ux, uy).await?;
                 crate::control::sleep_control(Duration::from_millis(450)).await?;
             } else {
@@ -741,7 +741,7 @@ pub async fn run_donate_cc_in_open_chat(bot: &mut Bot) -> Result<usize> {
             if detect_screen_in_context(&analyzer, &s, &cfg, ScreenContext::ClanChat)
                 != ScreenStep::ChatDrawer
             {
-                tracing::info!("donate: ChatDrawer tertutup, hentikan scan");
+                tracing::info!("donate: ChatDrawer closed, stopping scan");
                 return Ok(requests_served);
             }
 
@@ -786,22 +786,22 @@ pub async fn run_donate_cc_in_open_chat(bot: &mut Bot) -> Result<usize> {
             );
 
             if card_info.clipped_top {
-                tracing::info!("donate: kartu di y={} terpotong header atas, lewati agar tidak salah donate", btn.center().1);
+                tracing::info!("donate: card at y={} clipped by top header, skipping to avoid wrong donate", btn.center().1);
                 continue;
             }
             if !plan.need_troops && !plan.need_spells && !plan.need_siege {
-                tracing::info!("donate: semua kapasitas kartu sudah penuh, lewati tombol ini");
+                tracing::info!("donate: all card capacities full, skipping this button");
                 continue;
             }
 
             let (bx, by) = btn.center();
-            tracing::info!("donate: klik tombol Donate di ({}, {})", bx, by);
+            tracing::info!("donate: clicking Donate button at ({}, {})", bx, by);
             tap(&*bot.emulator, bx, by).await?;
 
             let Some((anchor_hit, sw, sh)) =
                 wait_donate_window_anchor(bot, &roi, &anchor_tmpl).await?
             else {
-                tracing::warn!("donate: donate_window_anchor tidak muncul, lanjut tombol berikutnya");
+                tracing::warn!("donate: donate_window_anchor did not appear, moving to next button");
                 continue;
             };
 
@@ -810,7 +810,7 @@ pub async fn run_donate_cc_in_open_chat(bot: &mut Bot) -> Result<usize> {
             let troop_rect = resolve_relative_rect(anchor_pos, cfg.donate_troop_offset_rect, sw, sh);
             let spell_rect = resolve_relative_rect(anchor_pos, cfg.donate_spell_offset_rect, sw, sh);
             tracing::info!(
-                "donate: anchor di ({}, {}) conf={:.2} -> troop_rect={:?}, spell_rect={:?}",
+                "donate: anchor at ({}, {}) conf={:.2} -> troop_rect={:?}, spell_rect={:?}",
                 anchor_pos.0,
                 anchor_pos.1,
                 anchor_hit.confidence,
@@ -924,7 +924,7 @@ pub async fn run_donate_cc_in_open_chat(bot: &mut Bot) -> Result<usize> {
             if total_clicks > 0 {
                 requests_served += 1;
                 bot.record_donate_items(total_clicks as u64);
-                tracing::info!("donate: terkirim {} klik pada request ini", total_clicks);
+                tracing::info!("donate: sent {} clicks on this request", total_clicks);
             }
 
             if !window_closed {
@@ -950,7 +950,7 @@ pub async fn run_donate_cc_in_open_chat(bot: &mut Bot) -> Result<usize> {
             if let Some(ref down_tmpl) = scroll_down_tmpl {
                 if let Some(hit) = m.find_best_region(&s, down_tmpl, roi.chat_scroll_down_rect) {
                     let (dx, dy) = hit.center();
-                    tracing::info!("donate: klik scroll_down di ({}, {}) conf={:.2}", dx, dy, hit.confidence);
+                    tracing::info!("donate: clicking scroll_down at ({}, {}) conf={:.2}", dx, dy, hit.confidence);
                     tap(&*bot.emulator, dx, dy).await?;
                     crate::control::sleep_control(Duration::from_millis(500)).await?;
                     continue;
@@ -997,7 +997,7 @@ pub async fn run_donate_cc(bot: &mut Bot) -> Result<usize> {
         if let Some(el) = resolve_elixir_for_donate(bot, Some(&screen)) {
             if el < min_elixir {
                 tracing::info!(
-                    "donate: skip donate karena Elixir ({}) < min_elixir_to_donate ({})",
+                    "donate: skipping donate because Elixir ({}) < min_elixir_to_donate ({})",
                     el,
                     min_elixir
                 );
@@ -1040,7 +1040,7 @@ pub async fn maybe_run_chat_routine(bot: &mut Bot) -> Result<()> {
         if let Some(el) = resolve_elixir_for_donate(bot, main_screen_opt.as_ref()) {
             if el < donate_cfg.min_elixir_to_donate {
                 tracing::info!(
-                    "donate: skip donate karena Elixir ({}) < min_elixir_to_donate ({})",
+                    "donate: skipping donate because Elixir ({}) < min_elixir_to_donate ({})",
                     el,
                     donate_cfg.min_elixir_to_donate
                 );
@@ -1062,13 +1062,13 @@ pub async fn maybe_run_chat_routine(bot: &mut Bot) -> Result<()> {
         .unwrap_or(false);
     let raw_badge = badge_state == Some(true);
     if raw_badge && badge_cooldown && !request_due {
-        tracing::debug!("donate: badge merah aktif tapi cooldown empty-donate 60s belum habis, skip");
+        tracing::debug!("donate: red badge active but 60s empty-donate cooldown active, skip");
         return Ok(());
     }
     let has_badge = raw_badge && !badge_cooldown;
     if has_badge {
         tracing::info!(
-            "donate: badge merah chat baru terdeteksi di MainScreen -> prioritas donatecc dulu"
+            "donate: new chat red badge detected on MainScreen -> prioritizing donatecc"
         );
     }
 

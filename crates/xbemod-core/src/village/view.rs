@@ -20,8 +20,8 @@ pub enum ZoomPreset {
 async fn run_zoomout(bot: &crate::bot::Bot, preset: ZoomPreset) {
     let fine = matches!(preset, ZoomPreset::Fine);
     match bot.emulator.zoom_out(fine).await {
-        Ok(()) => tracing::info!("run_zoomout: {:?} selesai", preset),
-        Err(e) => tracing::warn!("run_zoomout: {:?} gagal: {}", preset, e),
+        Ok(()) => tracing::info!("run_zoomout: {:?} finished", preset),
+        Err(e) => tracing::warn!("run_zoomout: {:?} failed: {}", preset, e),
     }
 }
 
@@ -79,7 +79,7 @@ pub async fn converge_view(
             popup_retries += 1;
             if popup_retries > 8 {
                 tracing::warn!(
-                    "converge_view: terhalang {:?} terlalu lama ({}x); batalkan converge",
+                    "converge_view: blocked by {:?} too long ({}x); aborting converge",
                     step,
                     popup_retries
                 );
@@ -111,7 +111,7 @@ pub async fn converge_view(
                 let (cx, cy) = m.center();
                 if !dry_run {
                     tracing::info!(
-                        "converge_view (iter {}/{}): [BB] middle_builder_tunnel terdeteksi di ({},{}) conf={:.2} -> tap & tunggu 2s...",
+                        "converge_view (iter {}/{}): [BB] middle_builder_tunnel detected at ({},{}) conf={:.2} -> tapping & waiting 2s...",
                         i, max_iters, cx, cy, m.confidence
                     );
                     crate::helpers::click::tap_rect_random(
@@ -125,7 +125,7 @@ pub async fn converge_view(
                     continue;
                 } else {
                     tracing::info!(
-                        "converge_view (iter {}/{}): [BB] middle_builder_tunnel terdeteksi di ({},{}) conf={:.2} (dry-run)",
+                        "converge_view (iter {}/{}): [BB] middle_builder_tunnel detected at ({},{}) conf={:.2} (dry-run)",
                         i, max_iters, cx, cy, m.confidence
                     );
                 }
@@ -154,7 +154,7 @@ pub async fn converge_view(
             if !dry_run {
                 if !is_builder || stone_misses == 1 {
                     tracing::warn!(
-                        "converge_view (iter {}/{}): stone belum terdeteksi, zoom-out coarse...",
+                        "converge_view (iter {}/{}): stone not detected yet, zooming out coarse...",
                         i, max_iters
                     );
                     run_zoomout(bot, ZoomPreset::Coarse).await;
@@ -164,7 +164,7 @@ pub async fn converge_view(
                     let recovery_deltas = [(0, 200), (180, -180), (0, -220), (-180, 180)];
                     let (rx, ry) = recovery_deltas[(stone_misses - 2) % recovery_deltas.len()];
                     tracing::warn!(
-                        "converge_view (iter {}/{}): [BB] stone belum terdeteksi ({}x), recovery drag ({},{})...",
+                        "converge_view (iter {}/{}): [BB] stone not detected ({}x), recovery drag ({},{})...",
                         i, max_iters, stone_misses, rx, ry
                     );
                     random_center_drag(&*bot.emulator, rx, ry, sw, sh).await;
@@ -174,7 +174,7 @@ pub async fn converge_view(
                 }
             } else {
                 tracing::warn!(
-                    "converge_view (iter {}/{}): stone belum terdeteksi (dry-run)",
+                    "converge_view (iter {}/{}): stone not detected yet (dry-run)",
                     i, max_iters
                 );
             }
@@ -213,7 +213,7 @@ pub async fn converge_view(
         if vs.tree.template.is_empty() || vs.size <= 0.0 {
             if no_move_after_drag {
                 tracing::warn!(
-                    "converge_view (iter {}/{}): stone {} bergeser <3px setelah drag & tree belum ketemu -> fallback zoom-out coarse...",
+                    "converge_view (iter {}/{}): stone {} moved <3px after drag & tree not found -> fallback zoom-out coarse...",
                     i, max_iters, stone.scenery
                 );
                 prev_drag_from = None;
@@ -226,7 +226,7 @@ pub async fn converge_view(
             }
 
             tracing::info!(
-                "converge_view (iter {}/{}): scenery={} stone ketemu, tree belum terukur; centered={} delta=({},{})",
+                "converge_view (iter {}/{}): scenery={} stone found, tree unmeasured; centered={} delta=({},{})",
                 i, max_iters, stone.scenery, centered, dx, dy
             );
             if !dry_run {
@@ -259,13 +259,13 @@ pub async fn converge_view(
         if centered && zmin <= z && z <= zmax {
             last.success = true;
             last.reason = "ok".to_string();
-            tracing::info!("converge_view: SUKSES zoom={:.3} delta=({},{})", z, dx, dy);
+            tracing::info!("converge_view: SUCCESS zoom={:.3} delta=({},{})", z, dx, dy);
             return Ok(last);
         }
 
         if z < zmin {
             tracing::warn!(
-                "converge_view: undershoot zoom={:.3} < zmin={:.2}; tolak (tanpa zoom-in)",
+                "converge_view: undershoot zoom={:.3} < zmin={:.2}; rejected (no zoom-in)",
                 z, zmin
             );
             if !dry_run && !centered {
@@ -280,7 +280,7 @@ pub async fn converge_view(
         if no_move_after_drag && !centered {
             if z > zmax {
                 tracing::warn!(
-                    "converge_view (iter {}/{}): drag tidak menggeser stone (mentok tepi?) saat zoom={:.3} > zmax -> zoom-out fine...",
+                    "converge_view (iter {}/{}): drag did not move stone (edge limit?) at zoom={:.3} > zmax -> zoom-out fine...",
                     i, max_iters, z
                 );
                 prev_drag_from = None;
@@ -291,7 +291,7 @@ pub async fn converge_view(
                 continue;
             }
             tracing::warn!(
-                "converge_view: stone bergeser <3px setelah drag (no_move); exit iter {}",
+                "converge_view: stone moved <3px after drag (no_move); exiting iter {}",
                 i
             );
             last.iterations = i;
@@ -315,7 +315,7 @@ pub async fn converge_view(
         last.reason = "no_converge".to_string();
     }
     tracing::warn!(
-        "converge_view: max_iters tercapai (zoom={:.3} centered={})",
+        "converge_view: max_iters reached (zoom={:.3} centered={})",
         last.zoom, last.centered
     );
     Ok(last)

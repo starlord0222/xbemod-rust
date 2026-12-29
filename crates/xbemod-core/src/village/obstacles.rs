@@ -197,13 +197,13 @@ impl RemoveButtonSet {
         let load_one = |file: &str| -> Option<Template> {
             let p = dir.join(file);
             if !xbemod_vision::assets::exists(&p) {
-                tracing::debug!("obstacles: template {} tidak ditemukan", p.display());
+                tracing::debug!("obstacles: template {} not found", p.display());
                 return None;
             }
             match Template::load(&p) {
                 Ok(t) => Some(t),
                 Err(e) => {
-                    tracing::warn!("obstacles: gagal load {}: {}", p.display(), e);
+                    tracing::warn!("obstacles: failed to load {}: {}", p.display(), e);
                     None
                 }
             }
@@ -222,7 +222,7 @@ fn load_category_templates(
 ) {
     let dir = Path::new(OBSTACLES_DIR).join(cat.folder_name());
     let Ok(mut files) = xbemod_vision::assets::list_files(&dir) else {
-        tracing::debug!("obstacles: folder {} belum tersedia", dir.display());
+        tracing::debug!("obstacles: folder {} unavailable", dir.display());
         return;
     };
     files.sort();
@@ -242,7 +242,7 @@ fn load_category_templates(
             .to_string();
         match Template::load(&path) {
             Ok(t) => out.push((cat, name, t)),
-            Err(e) => tracing::warn!("obstacles: gagal load {}: {}", path.display(), e),
+            Err(e) => tracing::warn!("obstacles: failed to load {}: {}", path.display(), e),
         }
     }
 }
@@ -567,7 +567,7 @@ pub async fn clear_obstacles_with_options(
         }
     }
     if !conv.success {
-        tracing::warn!("obstacles: converge_view belum optimal ({})", conv.reason);
+        tracing::warn!("obstacles: converge_view not optimal yet ({})", conv.reason);
     }
 
     let collect_msg = collect_resources_with_mode(bot, opts.dry_run).await?;
@@ -690,7 +690,7 @@ pub async fn clear_obstacles_with_options(
             let sx = if dx > 0 { 380 } else { 700 };
             let sy = 380;
             tracing::info!(
-                "obstacles: semua kandidat dekat tepi Chat/Shop -> pan ({},{})->({},{}) & rescan",
+                "obstacles: all candidates near Chat/Shop edge -> panning ({},{})->({},{}) & rescan",
                 sx, sy, sx + dx, sy
             );
             bot.emulator.swipe(sx, sy, sx + dx, sy, 500).await?;
@@ -749,7 +749,7 @@ pub async fn clear_obstacles_with_options(
     for (idx, hit) in scan.safe_hits.iter().take(MAX_OBSTACLES_PER_RUN).enumerate() {
         check_control().await?;
         tracing::info!(
-            "obstacles: tap #{}/{} [{}]{} di ({},{}) conf={:.2}",
+            "obstacles: tapping #{}/{} [{}]{} at ({},{}) conf={:.2}",
             idx + 1,
             scan.safe_hits.len(),
             hit.category.label(),
@@ -776,7 +776,7 @@ pub async fn clear_obstacles_with_options(
             .and_then(|t| match_remove_btn(&cache, t, "stash_button", STASH_BTN_MIN_CONF));
         if let Some(ref sh) = stash_hit {
             tracing::info!(
-                "obstacles: STASH terdeteksi untuk {}@({},{}) conf={:.2} -> BATAL remove & click_away!",
+                "obstacles: STASH detected for {}@({},{}) conf={:.2} -> aborting remove & click_away!",
                 hit.template, hit.cx, hit.cy, sh.conf
             );
             if save_ov {
@@ -833,7 +833,7 @@ pub async fn clear_obstacles_with_options(
         if let Some(rh) = remove_hit {
             if res_guard.allow_button(rh.label) {
                 tracing::info!(
-                    "obstacles: tap {} di ({},{}) conf={:.2}",
+                    "obstacles: tapping {} at ({},{}) conf={:.2}",
                     rh.label, rh.cx, rh.cy, rh.conf
                 );
                 bot.emulator.tap(rh.cx, rh.cy).await?;
@@ -852,7 +852,7 @@ pub async fn clear_obstacles_with_options(
                 None => "none".to_string(),
             };
             tracing::info!(
-                "obstacles: tombol remove tidak ditemukan di {:?} untuk {}@({},{}) (near_miss={})",
+                "obstacles: remove button not found in {:?} for {}@({},{}) (near_miss={})",
                 REMOVE_BTN_ROI_XYWH, hit.template, hit.cx, hit.cy, near_txt
             );
             missed_remove += 1;

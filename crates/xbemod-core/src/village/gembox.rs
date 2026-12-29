@@ -104,7 +104,7 @@ pub fn is_gembox_template_name(file_name: &str) -> bool {
 
 fn load_gembox_templates(dir: &Path) -> Vec<(String, Template)> {
     let Ok(entries) = xbemod_vision::assets::list_files(dir) else {
-        tracing::warn!("gembox: folder template {} tidak ditemukan", dir.display());
+        tracing::warn!("gembox: template directory {} not found", dir.display());
         return Vec::new();
     };
     let mut files = Vec::new();
@@ -123,7 +123,7 @@ fn load_gembox_templates(dir: &Path) -> Vec<(String, Template)> {
     for (name, path) in files {
         match Template::load(&path) {
             Ok(tmpl) => out.push((name, tmpl)),
-            Err(e) => tracing::warn!("gembox: gagal load {}: {}", path.display(), e),
+            Err(e) => tracing::warn!("gembox: failed to load {}: {}", path.display(), e),
         }
     }
     out
@@ -279,7 +279,7 @@ fn scan_gembox_once(
             if !is_inside_diamond(cx, cy, outer_diamond) {
                 outside_rejected += 1;
                 tracing::debug!(
-                    "gembox: abaikan {}@({},{}) conf={:.2} karena di luar outer_diamond {:?}",
+                    "gembox: ignoring {}@({},{}) conf={:.2} outside outer_diamond {:?}",
                     name,
                     cx,
                     cy,
@@ -374,7 +374,7 @@ pub async fn collect_gembox_with_options(
     // 2. Converge sebelum mulai agar diamond & posisi kamera akurat.
     let conv = converge_view(bot, 6, 25, 0.9, 1.2, false).await?;
     if !conv.success {
-        tracing::warn!("gembox: converge_view belum optimal ({})", conv.reason);
+        tracing::warn!("gembox: converge_view not optimal yet ({})", conv.reason);
     }
 
     // 3. Bersihkan ikon resource dulu (saat dry-run tetap tanpa tap).
@@ -508,7 +508,7 @@ pub async fn collect_gembox_with_options(
                 let sx = if dx > 0 { 380 } else { 700 };
                 let sy = 380;
                 tracing::info!(
-                    "gembox: {}@({},{}) terlalu dekat tepi ({}..={}), pan kamera swipe ({},{})->({},{}) lalu rescan (attempt {}/{})",
+                    "gembox: {}@({},{}) too close to edge ({}..={}), panning camera swipe ({},{})->({},{}) then rescan (attempt {}/{})",
                     hit.template,
                     hit.cx,
                     hit.cy,
@@ -555,7 +555,7 @@ pub async fn collect_gembox_with_options(
 
     // 7. Tap gembox -> tunggu 1 detik -> scan & tap `elixir_remove_gembox.png`.
     tracing::info!(
-        "gembox: tap {} di ({},{}) conf={:.2} (margin={}x{}px roi={:?})",
+        "gembox: tapping {} at ({},{}) conf={:.2} (margin={}x{}px roi={:?})",
         hit.template,
         hit.cx,
         hit.cy,

@@ -1341,7 +1341,7 @@ pub async fn run_capital_single_battle(
                 None
             };
             tracing::warn!(
-                "Capital Battle: OkCancelPage (Capital Gold almost full) terdeteksi | saved={:?} -> tap Cancel {:?}",
+                "Capital Battle: OkCancelPage (Capital Gold almost full) detected | saved={:?} -> tapping Cancel {:?}",
                 saved_path,
                 bot.screen_cfg.ok_cancel_close
             );
@@ -1398,7 +1398,7 @@ pub async fn run_capital_single_battle(
     let mut lightning_remaining = lightning_slot_init.as_ref().map(|s| s.amount).unwrap_or(0);
     let initial_sm_count = sm_slot.amount;
     tracing::info!(
-        "Capital Battle: awal bar SuperMiner=x{}@({},{}) BattleRamp=x{} FrostSpell=x{} GraveyardSpell=x{} LightningSpell=x{}",
+        "Capital Battle: initial bar SuperMiner=x{}@({},{}) BattleRamp=x{} FrostSpell=x{} GraveyardSpell=x{} LightningSpell=x{}",
         initial_sm_count,
         sm_slot.tap_x,
         sm_slot.tap_y,
@@ -1493,7 +1493,7 @@ pub async fn run_capital_single_battle(
             deployed_count += 1;
             let expected_rem = initial_sm_count.saturating_sub(1);
             tracing::info!(
-                "Capital Battle: deploy point terkonfirmasi di ({},{}) kandidat #{} (badge_diff={}px >= 25) -> dump sisa {} SuperMiner!",
+                "Capital Battle: deploy point confirmed at ({},{}) candidate #{} (badge_diff={}px >= 25) -> dumping remaining {} SuperMiner!",
                 cx,
                 cy,
                 idx + 1,
@@ -1512,7 +1512,7 @@ pub async fn run_capital_single_battle(
             break;
         } else {
             tracing::warn!(
-                "Capital Battle: kandidat #{} ({},{}) BLOCKED (badge_diff={}px < 25), pindah kandidat berikutnya",
+                "Capital Battle: candidate #{} ({},{}) BLOCKED (badge_diff={}px < 25), trying next candidate",
                 idx + 1,
                 cx,
                 cy,
@@ -1538,7 +1538,7 @@ pub async fn run_capital_single_battle(
     if battleram_remaining > 0 {
         if let Some(br) = &battleram_slot_init {
             tracing::info!(
-                "Capital Battle: deploy {} BattleRamp di start point SuperMiner ({},{})",
+                "Capital Battle: deploying {} BattleRamp at SuperMiner start point ({},{})",
                 battleram_remaining,
                 deploy_origin.0,
                 deploy_origin.1
@@ -1557,7 +1557,7 @@ pub async fn run_capital_single_battle(
     if graveyard_remaining > 0 {
         if let Some(gs) = &graveyard_slot_init {
             tracing::info!(
-                "Capital Battle: deploy {} GraveyardSpell di start point SuperMiner ({},{})",
+                "Capital Battle: deploying {} GraveyardSpell at SuperMiner start point ({},{})",
                 graveyard_remaining,
                 deploy_origin.0,
                 deploy_origin.1
@@ -1573,7 +1573,7 @@ pub async fn run_capital_single_battle(
     }
 
     tracing::info!(
-        "Capital Battle: {} SuperMiner dideploy keroyokan di ({},{}); BattleRamp={} Graveyard={} Frost={} Lightning={} | tunggu 2.5s sebelum tracking healthbar & spell",
+        "Capital Battle: {} SuperMiner mass-deployed at ({},{}); BattleRamp={} Graveyard={} Frost={} Lightning={} | waiting 2.5s before tracking healthbar & spell",
         deployed_count,
         deploy_origin.0,
         deploy_origin.1,
@@ -1602,7 +1602,7 @@ pub async fn run_capital_single_battle(
         let frame = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
 
         if is_next_raid_capital(&analyzer, &frame, &bot.screen_cfg) {
-            tracing::info!("Capital Battle: NextRaidCapital terdeteksi -> tap random (460, 650, 160, 55)");
+            tracing::info!("Capital Battle: NextRaidCapital detected -> tapping random (460, 650, 160, 55)");
             tap_rect_random(&*bot.emulator, (460, 650, 160, 55)).await?;
             sleep_control(Duration::from_millis(1500)).await?;
             continue;
@@ -1611,7 +1611,7 @@ pub async fn run_capital_single_battle(
             || is_next_raid_capital(&analyzer, &frame, &bot.screen_cfg)
             || is_capital_raid_map(&analyzer, &frame, &bot.screen_cfg)
         {
-            tracing::info!("Capital Battle: battle selesai (ReturnMapCapital / NextRaidCapital / CapitalRaidMap terdeteksi)");
+            tracing::info!("Capital Battle: battle finished (ReturnMapCapital / NextRaidCapital / CapitalRaidMap detected)");
             break;
         }
 
@@ -1763,13 +1763,13 @@ pub async fn run_capital_single_battle(
             break;
         }
         if is_next_raid_capital(&analyzer, &frame, &bot.screen_cfg) {
-            tracing::info!("Capital Battle: NextRaidCapital terdeteksi -> tap random (460, 650, 160, 55)");
+            tracing::info!("Capital Battle: NextRaidCapital detected -> tapping random (460, 650, 160, 55)");
             tap_rect_random(&*bot.emulator, (460, 650, 160, 55)).await?;
             sleep_control(Duration::from_millis(1500)).await?;
             continue;
         }
         if is_return_map_capital(&analyzer, &frame, &bot.screen_cfg) {
-            tracing::info!("Capital Battle: ReturnMapCapital terdeteksi -> tap random {:?}", roi.return_map_capital_rect);
+            tracing::info!("Capital Battle: ReturnMapCapital detected -> tapping random {:?}", roi.return_map_capital_rect);
             tap_rect_random(&*bot.emulator, roi.return_map_capital_rect).await?;
             sleep_control(Duration::from_millis(1500)).await?;
             if super::wait_for_capital_raid_map(bot, Duration::from_secs(8))

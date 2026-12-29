@@ -71,7 +71,7 @@ impl AutoUpgradeAssets {
             match Template::load(&path) {
                 Ok(t) => Some(t),
                 Err(e) => {
-                    tracing::warn!("auto_upgrade: gagal muat {}: {}", path.display(), e);
+                    tracing::warn!("auto_upgrade: failed to load {}: {}", path.display(), e);
                     None
                 }
             }
@@ -111,7 +111,7 @@ impl AutoUpgradeAssets {
                 match Template::load(&path) {
                     Ok(t) => assets.new_badges.push(t),
                     Err(e) => {
-                        tracing::warn!("auto_upgrade: gagal muat {}: {}", path.display(), e);
+                        tracing::warn!("auto_upgrade: failed to load {}: {}", path.display(), e);
                     }
                 }
             }

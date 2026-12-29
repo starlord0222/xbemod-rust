@@ -143,13 +143,13 @@ pub async fn collect_resources_with_mode(bot: &mut Bot, dry_run: bool) -> Result
     for (name, file) in types {
         let path = dir.join(file);
         if !xbemod_vision::assets::exists(&path) {
-            tracing::warn!("collect: template {} tidak ada", path.display());
+            tracing::warn!("collect: template {} missing", path.display());
             continue;
         }
         let tmpl = match Template::load(&path) {
             Ok(t) => t,
             Err(e) => {
-                tracing::warn!("collect: gagal load {}: {}", path.display(), e);
+                tracing::warn!("collect: failed to load {}: {}", path.display(), e);
                 continue;
             }
         };
@@ -166,7 +166,7 @@ pub async fn collect_resources_with_mode(bot: &mut Bot, dry_run: bool) -> Result
 
         if let Some((cx, cy, conf)) = pick {
             tracing::info!(
-                "collect: pilih {} di ({},{}) conf={:.2}",
+                "collect: selected {} at ({},{}) conf={:.2}",
                 name,
                 cx,
                 cy,
@@ -174,7 +174,7 @@ pub async fn collect_resources_with_mode(bot: &mut Bot, dry_run: bool) -> Result
             );
             targets.push((name.to_string(), cx, cy, conf));
         } else {
-            tracing::info!("collect: {} tidak ada match dalam diamond", name);
+            tracing::info!("collect: {} has no match inside diamond", name);
         }
     }
 
@@ -209,7 +209,7 @@ pub async fn collect_resources_with_mode(bot: &mut Bot, dry_run: bool) -> Result
 
     for (name, x, y, conf) in &targets {
         crate::control::check_control().await?;
-        tracing::info!("collect: tap {} di ({},{}) conf={:.2}", name, x, y, conf);
+        tracing::info!("collect: tapping {} at ({},{}) conf={:.2}", name, x, y, conf);
         bot.emulator.tap(*x, *y).await?;
         crate::control::sleep_control(std::time::Duration::from_millis(300)).await?;
     }

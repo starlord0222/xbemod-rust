@@ -262,7 +262,7 @@ fn ensure_forge_ocr_font(bot: &Bot) {
     let dir = resolve_ocr_font_dir(FORGE_OCR_FONT);
     if xbemod_vision::assets::is_dir(&dir) {
         if let Err(e) = bot.auto_upgrade_ocr.borrow_mut().load_font(FORGE_OCR_FONT, &dir) {
-            tracing::warn!("cc_gold: gagal load OCR font {}: {}", FORGE_OCR_FONT, e);
+            tracing::warn!("cc_gold: failed to load OCR font {}: {}", FORGE_OCR_FONT, e);
         }
     }
 }
@@ -632,7 +632,7 @@ pub async fn collect_clan_capital_gold_with_options(
         }
     }
     if !conv.success {
-        tracing::warn!("cc_gold: converge_view belum optimal ({})", conv.reason);
+        tracing::warn!("cc_gold: converge_view not optimal yet ({})", conv.reason);
     }
     check_control().await?;
 
@@ -662,7 +662,7 @@ pub async fn collect_clan_capital_gold_with_options(
                     );
                 }
                 tracing::info!(
-                    "cc_gold [{}]: collapse_news terdeteksi di ({},{}) conf={:.2} -> tap & tunggu 1s",
+                    "cc_gold [{}]: collapse_news detected at ({},{}) conf={:.2} -> tapping & waiting 1s",
                     mode_lbl, ch.cx, ch.cy, ch.confidence
                 );
                 bot.emulator.tap(ch.cx, ch.cy).await?;
@@ -682,13 +682,13 @@ pub async fn collect_clan_capital_gold_with_options(
         }
     } else {
         collapse_note = "collapse=no_tmpl".to_string();
-        tracing::warn!("cc_gold: template {} tidak ditemukan", COLLAPSE_NEWS_TEMPLATE_PATH);
+        tracing::warn!("cc_gold: template {} not found", COLLAPSE_NEWS_TEMPLATE_PATH);
     }
 
     // 3. Scan `cc_gold.png` di ROI (300,570,300,190).
     let cc_path = Path::new(CC_GOLD_TEMPLATE_PATH);
     if !xbemod_vision::assets::exists(cc_path) {
-        let msg = format!("cc_gold: template {} tidak ditemukan", CC_GOLD_TEMPLATE_PATH);
+        let msg = format!("cc_gold: template {} not found", CC_GOLD_TEMPLATE_PATH);
         tracing::warn!("{}", msg);
         return Ok((false, msg));
     }
@@ -736,7 +736,7 @@ pub async fn collect_clan_capital_gold_with_options(
     // 4. Tap `cc_gold` -> tunggu 500ms -> poll `wait_for_forge_window` setiap 500ms (max 5s).
     check_control().await?;
     tracing::info!(
-        "cc_gold [{}]: FOUND@({},{}) conf={:.2} -> tap & tunggu ForgeWindow (poll 500ms)",
+        "cc_gold [{}]: FOUND@({},{}) conf={:.2} -> tapping & waiting for ForgeWindow (poll 500ms)",
         mode_lbl,
         cc_target.cx,
         cc_target.cy,
@@ -757,7 +757,7 @@ pub async fn collect_clan_capital_gold_with_options(
         Some(img) => (img, true),
         None => {
             tracing::warn!(
-                "cc_gold [{}]: forge_window.png belum terdeteksi dalam {}s, lanjut fallback capture",
+                "cc_gold [{}]: forge_window.png not detected within {}s, continuing fallback capture",
                 mode_lbl,
                 FORGE_OPEN_TIMEOUT.as_secs()
             );
@@ -840,7 +840,7 @@ pub async fn collect_clan_capital_gold_with_options(
             )
         }
     } else {
-        tracing::warn!("cc_gold: template {} tidak ditemukan", CC_GOLD_COLLECT_TEMPLATE_PATH);
+        tracing::warn!("cc_gold: template {} not found", CC_GOLD_COLLECT_TEMPLATE_PATH);
         format!("collect=no_tmpl ({})", CC_GOLD_COLLECT_TEMPLATE_PATH)
     };
 

@@ -282,7 +282,7 @@ fn scan_roi_matches(
     let (tw, th) = (tmpl.image.width(), tmpl.image.height());
     if rw < tw || rh < th {
         tracing::warn!(
-            "daily_bonus: template ({}x{}) lebih besar dari ROI {:?} (clamped {}x{})",
+            "daily_bonus: template ({}x{}) larger than ROI {:?} (clamped {}x{})",
             tw,
             th,
             roi_xywh,
@@ -538,13 +538,13 @@ async fn rewind_and_scan_claims(
     let chest_tmpl = load_template_opt(DAILY_CHEST_TEMPLATE_PATH)?;
     if chest_tmpl.is_none() {
         tracing::warn!(
-            "daily_bonus: template chest opsional tidak ditemukan: {}",
+            "daily_bonus: optional chest template not found: {}",
             DAILY_CHEST_TEMPLATE_PATH
         );
     }
 
     tracing::info!(
-        "daily_bonus: window terbuka, tunggu {}s animasi...",
+        "daily_bonus: window opened, waiting {}s for animation...",
         DAILY_WINDOW_ANIM_WAIT.as_secs()
     );
     sleep_control(DAILY_WINDOW_ANIM_WAIT).await?;
@@ -568,7 +568,7 @@ async fn rewind_and_scan_claims(
         .max_by(|a, b| a.confidence.total_cmp(&b.confidence));
 
         let Some(hit) = best else {
-            tracing::info!("daily_bonus: check_mark tidak ada (iter={}) -> sudah paling kiri", i + 1);
+            tracing::info!("daily_bonus: check_mark missing (iter={}) -> already leftmost", i + 1);
             last_check_hit = None;
             break;
         };
@@ -576,7 +576,7 @@ async fn rewind_and_scan_claims(
         last_check_hit = Some(hit.clone());
         if !hit.matched {
             tracing::info!(
-                "daily_bonus: check_mark di bawah threshold (conf={:.3} < {:.2}) -> sudah paling kiri",
+                "daily_bonus: check_mark below threshold (conf={:.3} < {:.2}) -> already leftmost",
                 hit.confidence,
                 DAILY_CHECK_MARK_MIN_CONF
             );
@@ -585,7 +585,7 @@ async fn rewind_and_scan_claims(
 
         if dry_run {
             tracing::info!(
-                "daily_bonus (dry-run): check_mark@({},{}) center=({},{}) conf={:.3} -> skip tap & lanjut scan",
+                "daily_bonus (dry-run): check_mark@({},{}) center=({},{}) conf={:.3} -> skipping tap & continuing scan",
                 hit.x,
                 hit.y,
                 hit.cx,
@@ -597,7 +597,7 @@ async fn rewind_and_scan_claims(
 
         check_clicks += 1;
         tracing::info!(
-            "daily_bonus: tap check_mark #{}/{} di ({},{}) conf={:.3}",
+            "daily_bonus: tapping check_mark #{}/{} at ({},{}) conf={:.3}",
             check_clicks,
             DAILY_CHECK_MARK_MAX_CLICKS,
             hit.cx,
@@ -610,7 +610,7 @@ async fn rewind_and_scan_claims(
         if i + 1 == DAILY_CHECK_MARK_MAX_CLICKS {
             reached_limit = true;
             tracing::warn!(
-                "daily_bonus: check_mark masih muncul setelah {}x klik, lanjut scan",
+                "daily_bonus: check_mark still visible after {}x clicks, continuing scan",
                 DAILY_CHECK_MARK_MAX_CLICKS
             );
         }
@@ -1041,7 +1041,7 @@ pub async fn handle_chest_page_sequence(bot: &mut Bot) -> Result<bool> {
         sleep_control(CHEST_POLL_INTERVAL).await?;
     }
     tracing::info!(
-        "daily_bonus [chest]: ChestPage detected={} -> tunggu {}s animasi masuk",
+        "daily_bonus [chest]: ChestPage detected={} -> waiting {}s for entry animation",
         saw_chest_page,
         CHEST_PAGE_INTRO_DELAY.as_secs()
     );
@@ -1086,7 +1086,7 @@ pub async fn handle_chest_page_sequence(bot: &mut Bot) -> Result<bool> {
         sleep_control(Duration::from_millis(500)).await?;
     } else {
         tracing::warn!(
-            "daily_bonus [chest]: ChestPageCollect tidak muncul dalam {}s",
+            "daily_bonus [chest]: ChestPageCollect did not appear within {}s",
             CHEST_COLLECT_WAIT_TIMEOUT.as_secs()
         );
     }
@@ -1222,7 +1222,7 @@ pub fn choose_reward_side(
 pub async fn check_storage_full_popup(bot: &mut Bot) -> Result<Option<MatchBox>> {
     let Some(tmpl) = load_template_opt(DAILY_STORAGE_FULL_TEMPLATE_PATH)? else {
         tracing::debug!(
-            "daily_bonus: template opsional belum ada: {}",
+            "daily_bonus: optional template missing: {}",
             DAILY_STORAGE_FULL_TEMPLATE_PATH
         );
         return Ok(None);
@@ -1427,7 +1427,7 @@ async fn handle_storage_full_after_tap(
             draw_rect(&mut ov, sfx, sfy, sfw as u32, sfh as u32, (0, 220, 255, 255), 2);
             let saved = ov.save(dir.join("daily_storage_full_check.png")).is_ok();
             tracing::warn!(
-                "daily_bonus: '{}' menutup DailyChallengeWindow tapi storage_full.png belum match (overlay saved={})",
+                "daily_bonus: '{}' closed DailyChallengeWindow but storage_full.png did not match (overlay saved={})",
                 label,
                 saved
             );
@@ -1463,7 +1463,7 @@ async fn handle_storage_full_after_tap(
             "{} (storage_full conf={:.2}; sell_for_gems tersedia @({},{}) rect=({},{},{},{}) conf={:.3} [auto-sell OFF])",
             label, hit.confidence, sh.cx, sh.cy, sh.x, sh.y, sh.w, sh.h, sh.confidence
         );
-        tracing::warn!("daily_bonus: {} -> skip + dicatat untuk summary Discord", detail);
+        tracing::warn!("daily_bonus: {} -> skipped + recorded for Discord summary", detail);
         click_away(&*bot.emulator).await?;
         sleep_control(DAILY_CLOSE_DELAY).await?;
         let after = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
@@ -1479,7 +1479,7 @@ async fn handle_storage_full_after_tap(
         None => "no sell_for_gems".to_string(),
     };
     let detail = format!("{} (storage_full conf={:.2}, {})", label, hit.confidence, sell_diag);
-    tracing::warn!("daily_bonus: {} -> skip + dicatat untuk summary Discord", detail);
+    tracing::warn!("daily_bonus: {} -> skipped + recorded for Discord summary", detail);
 
     click_away(&*bot.emulator).await?;
     sleep_control(DAILY_CLOSE_DELAY).await?;
@@ -1496,7 +1496,7 @@ async fn close_daily_challenge_window(bot: &mut Bot) -> Result<()> {
     if is_dailychallenge_window(&analyzer, &screen, &bot.screen_cfg) {
         let (cx, cy, cw, ch) = bot.screen_cfg.dailychallenge_window_close;
         let (tx, ty) = tap_rect_rand_coords((cx, cy, cw as i32, ch as i32));
-        tracing::info!("daily_bonus: tutup DailyChallengeWindow di ({},{})", tx, ty);
+        tracing::info!("daily_bonus: closing DailyChallengeWindow at ({},{})", tx, ty);
         tap(&*bot.emulator, tx, ty).await?;
         sleep_control(DAILY_CLOSE_DELAY).await?;
     }
@@ -1520,12 +1520,12 @@ async fn rewind_check_marks_live(bot: &mut Bot, check_tmpl: &Template) -> Result
         .max_by(|a, b| a.confidence.total_cmp(&b.confidence));
 
         let Some(hit) = best else {
-            tracing::info!("daily_bonus: check_mark tidak ada (iter={}) -> sudah paling kiri", i + 1);
+            tracing::info!("daily_bonus: check_mark missing (iter={}) -> already leftmost", i + 1);
             break;
         };
         if !hit.matched {
             tracing::info!(
-                "daily_bonus: check_mark di bawah threshold (conf={:.3} < {:.2}) -> sudah paling kiri",
+                "daily_bonus: check_mark below threshold (conf={:.3} < {:.2}) -> already leftmost",
                 hit.confidence,
                 DAILY_CHECK_MARK_MIN_CONF
             );
@@ -1533,7 +1533,7 @@ async fn rewind_check_marks_live(bot: &mut Bot, check_tmpl: &Template) -> Result
         }
         clicks += 1;
         tracing::info!(
-            "daily_bonus: tap check_mark #{}/{} di ({},{}) conf={:.3}",
+            "daily_bonus: tapping check_mark #{}/{} at ({},{}) conf={:.3}",
             clicks,
             DAILY_CHECK_MARK_MAX_CLICKS,
             hit.cx,
@@ -1545,7 +1545,7 @@ async fn rewind_check_marks_live(bot: &mut Bot, check_tmpl: &Template) -> Result
         if i + 1 == DAILY_CHECK_MARK_MAX_CLICKS {
             limit_hit = true;
             tracing::warn!(
-                "daily_bonus: check_mark masih muncul setelah {}x klik",
+                "daily_bonus: check_mark still visible after {}x clicks",
                 DAILY_CHECK_MARK_MAX_CLICKS
             );
         }
@@ -1600,7 +1600,7 @@ async fn execute_live_claim_passes(bot: &mut Bot, force_save_overlay: bool, pref
     let sell_tmpl = load_template_opt(DAILY_SELL_TEMPLATE_PATH)?;
 
     tracing::info!(
-        "daily_bonus: window terbuka, tunggu {}s animasi...",
+        "daily_bonus: window opened, waiting {}s for animation...",
         DAILY_WINDOW_ANIM_WAIT.as_secs()
     );
     sleep_control(DAILY_WINDOW_ANIM_WAIT).await?;
@@ -1630,7 +1630,7 @@ async fn execute_live_claim_passes(bot: &mut Bot, force_save_overlay: bool, pref
             let analyzer = ColorAnalyzer::new();
             if !is_dailychallenge_window(&analyzer, &screen, &bot.screen_cfg) {
                 tracing::warn!(
-                    "daily_bonus: tidak lagi di DailyChallengeWindow (page {}, pass {}), berhenti",
+                    "daily_bonus: no longer on DailyChallengeWindow (page {}, pass {}), stopping",
                     page + 1,
                     pass + 1
                 );
@@ -1678,7 +1678,7 @@ async fn execute_live_claim_passes(bot: &mut Bot, force_save_overlay: bool, pref
                 .find(|info| !skipped_x.iter().any(|sx| (sx - info.x).abs() <= DAILY_SKIP_DIST_PX))
             else {
                 tracing::info!(
-                    "daily_bonus: page {} selesai (tidak ada slot badge_info tersisa di pass {})",
+                    "daily_bonus: page {} finished (no badge_info slots left on pass {})",
                     page + 1,
                     pass + 1
                 );
@@ -1750,7 +1750,7 @@ async fn execute_live_claim_passes(bot: &mut Bot, force_save_overlay: bool, pref
             let open_rect = choose_open_click_rect(target.x, target.y);
             let (tx, ty) = tap_rect_rand_coords(open_rect);
             tracing::info!(
-                "daily_bonus: page {} pass #{} tanpa Claim -> tap card ({},{}) {:?}",
+                "daily_bonus: page {} pass #{} without Claim -> tapping card ({},{}) {:?}",
                 page + 1,
                 pass + 1,
                 tx,
@@ -1763,7 +1763,7 @@ async fn execute_live_claim_passes(bot: &mut Bot, force_save_overlay: bool, pref
             let pop_screen = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
             let Some((close_x, close_y)) = find_reward_choice_close_button(&pop_screen, close_tmpl.as_ref()) else {
                 tracing::info!(
-                    "daily_bonus: popup Choose Your Reward tidak terbuka di slot x={} -> skip",
+                    "daily_bonus: Choose Your Reward popup did not open at slot x={} -> skip",
                     target.x
                 );
                 skipped_x.push(target.x);
@@ -1778,7 +1778,7 @@ async fn execute_live_claim_passes(bot: &mut Bot, force_save_overlay: bool, pref
 
             let Some(side) = choose_reward_side(&l_str, &r_str, &bot.config.village.daily_bonus_reward_priority) else {
                 tracing::warn!(
-                    "daily_bonus [choice]: OCR belum lengkap ('{}' vs '{}') -> dump glyph & tutup X ({},{})",
+                    "daily_bonus [choice]: OCR incomplete ('{}' vs '{}') -> dumping glyphs & closing X ({},{})",
                     l_str,
                     r_str,
                     close_x,
@@ -1864,7 +1864,7 @@ async fn execute_live_claim_passes(bot: &mut Bot, force_save_overlay: bool, pref
             {
                 if hit.matched {
                     tracing::info!(
-                        "daily_bonus: last_page.png terdeteksi @({},{}) conf={:.3} -> sudah paling kanan, selesai",
+                        "daily_bonus: last_page.png detected @({},{}) conf={:.3} -> already rightmost, done",
                         hit.x,
                         hit.y,
                         hit.confidence
@@ -1872,7 +1872,7 @@ async fn execute_live_claim_passes(bot: &mut Bot, force_save_overlay: bool, pref
                     break;
                 }
                 tracing::debug!(
-                    "daily_bonus: last_page diag @({},{}) conf={:.3} (belum paling kanan)",
+                    "daily_bonus: last_page diag @({},{}) conf={:.3} (not rightmost yet)",
                     hit.x,
                     hit.y,
                     hit.confidence
@@ -1882,7 +1882,7 @@ async fn execute_live_claim_passes(bot: &mut Bot, force_save_overlay: bool, pref
 
         // Swipe ke halaman reward berikutnya (870,365 -> 300,365) & cek apakah track benar-benar bergeser.
         tracing::info!(
-            "daily_bonus: swipe track halaman {}/{} ({},{}) -> ({},{})",
+            "daily_bonus: swiping page track {}/{} ({},{}) -> ({},{})",
             page + 1,
             DAILY_MAX_SWIPE_PAGES,
             DAILY_REWARD_SWIPE_START.0,
@@ -1903,9 +1903,9 @@ async fn execute_live_claim_passes(bot: &mut Bot, force_save_overlay: bool, pref
 
         let after_swipe = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
         let diff = region_mean_abs_diff(&before_swipe, &after_swipe, DAILY_TRACK_DIFF_ROI_XYWH);
-        tracing::info!("daily_bonus: track diff setelah swipe = {:.2} (min={:.1})", diff, DAILY_TRACK_MOVED_MIN_DIFF);
+        tracing::info!("daily_bonus: track diff after swipe = {:.2} (min={:.1})", diff, DAILY_TRACK_MOVED_MIN_DIFF);
         if diff < DAILY_TRACK_MOVED_MIN_DIFF {
-            tracing::info!("daily_bonus: track tidak bergeser -> sudah mentok paling kanan");
+            tracing::info!("daily_bonus: track did not shift -> already at rightmost end");
             break;
         }
     }

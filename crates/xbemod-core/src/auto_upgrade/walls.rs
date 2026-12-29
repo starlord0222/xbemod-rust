@@ -185,7 +185,7 @@ async fn find_wall_row_in_buildings_scroll(
         let wall_costs_this_page: Vec<u32> = rows.iter().map(|w| w.cost).collect();
         if let Some(hit) = rows.iter().find(|r| r.cost == target_cost).cloned() {
             tracing::info!(
-                "Wall Pass 2 [scroll {}/15]: target_cost={} KETEMU di y={} | walls_on_page={:?}",
+                "Wall Pass 2 [scroll {}/15]: target_cost={} FOUND at y={} | walls_on_page={:?}",
                 scroll_idx,
                 target_cost,
                 hit.click_y,
@@ -208,7 +208,7 @@ async fn find_wall_row_in_buildings_scroll(
                         same_cost
                     );
                     if same_cost > 1 {
-                        tracing::info!("Wall Pass 2: SameCost > 1 di scroll {}, target_cost={} tidak ada lagi", scroll_idx, target_cost);
+                        tracing::info!("Wall Pass 2: SameCost > 1 at scroll {}, target_cost={} no longer present", scroll_idx, target_cost);
                         break;
                     }
                 } else {
@@ -289,7 +289,7 @@ pub fn pick_add_wall_1_btn(
     let hits_1 = match_all_in_rect(screen, add_1_tpl, bounds, min_conf);
     if hits_1.is_empty() {
         tracing::info!(
-            "{} add_wall_1 [{}/{}]: tidak ditemukan di {:?} (min_conf={:.2})",
+            "{} add_wall_1 [{}/{}]: not found in {:?} (min_conf={:.2})",
             tag,
             step_idx,
             total_steps,
@@ -325,7 +325,7 @@ pub fn pick_add_wall_1_btn(
 
     if valid.is_empty() {
         tracing::info!(
-            "{} add_wall_1 [{}/{}]: semua kandidat tersaring +10 {:?}, skip aman",
+            "{} add_wall_1 [{}/{}]: all candidates filtered by +10 {:?}, safe skip",
             tag,
             step_idx,
             total_steps,
@@ -386,7 +386,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
 
     if !allow_gold && !allow_elix {
         tracing::warn!(
-            "Wall Upgrade: template walls/*.png belum lengkap (gold_ready={}, elix_ready={}), skip",
+            "Wall Upgrade: walls/*.png templates incomplete (gold_ready={}, elix_ready={}), skipping",
             has_gold_tpls,
             has_elix_tpls
         );
@@ -418,7 +418,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
     if let Some(cache) = bot.main_wall_cache.as_ref() {
         if !main_cache_allows_upgrade(cache, gold, elixir, wall_cfg, allow_gold, allow_elix) {
             tracing::info!(
-                "Wall Upgrade skip (cached): resource belum cukup / tidak ada Wall (cached_costs={:?}, G={} minG={}, E={} minE={})",
+                "Wall Upgrade skip (cached): insufficient resources / no Wall (cached_costs={:?}, G={} minG={}, E={} minE={})",
                 cache.costs,
                 gold,
                 wall_cfg.min_gold,
@@ -459,7 +459,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
         )
         .await?
     {
-        tracing::warn!("Wall Upgrade: gagal membuka Builder Menu tab Buildings");
+        tracing::warn!("Wall Upgrade: failed to open Builder Menu Buildings tab");
         let _ = close_builder_menu(
             &*bot.emulator,
             &mut *bot.capture,
@@ -511,7 +511,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
                         same_cost
                     );
                     if same_cost > 1 {
-                        tracing::info!("Wall Pass 1: SameCost > 1 di scroll {}, selesai scan", scroll_idx);
+                        tracing::info!("Wall Pass 1: SameCost > 1 at scroll {}, scan finished", scroll_idx);
                         break;
                     }
                 } else {
@@ -552,7 +552,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
     }
 
     if discovered_costs.is_empty() {
-        tracing::info!("Wall Upgrade: tidak ada baris Wall di Builder Menu");
+        tracing::info!("Wall Upgrade: no Wall row in Builder Menu");
         bot.main_wall_cache = Some(WallCostCache::default());
         close_builder_menu(
             &*bot.emulator,
@@ -584,7 +584,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
     };
     bot.main_wall_cache = Some(cache_snapshot.clone());
     tracing::info!(
-        "Wall Pass 1: ditemukan variasi cost Wall = {:?} (G={}, E={})",
+        "Wall Pass 1: found Wall cost tiers = {:?} (G={}, E={})",
         discovered_costs,
         gold,
         elixir
@@ -600,7 +600,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
         allow_elix,
     ) {
         tracing::info!(
-            "Wall Upgrade early exit: resource tidak cukup untuk tier Wall manapun (costs={:?}, G={} minG={}, E={} minE={})",
+            "Wall Upgrade early exit: insufficient resources for any Wall tier (costs={:?}, G={} minG={}, E={} minE={})",
             discovered_costs,
             gold,
             wall_cfg.min_gold,
@@ -624,12 +624,12 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
         && discovered_costs.iter().all(|c| last_page_costs.contains(c));
     if all_on_last_page {
         tracing::info!(
-            "Wall Pass 1: semua kandidat Wall {:?} sudah ada di halaman terakhir {:?} -> skip reset Lab->Buildings",
+            "Wall Pass 1: all Wall candidates {:?} already on last page {:?} -> skipping Lab->Buildings reset",
             discovered_costs,
             last_page_costs
         );
     } else if !reset_buildings_scroll_to_top(bot).await? {
-        tracing::warn!("Wall Upgrade: gagal reset scroll via Lab -> Buildings");
+        tracing::warn!("Wall Upgrade: failed to reset scroll via Lab -> Buildings");
         let _ = close_builder_menu(
             &*bot.emulator,
             &mut *bot.capture,
@@ -689,7 +689,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
 
         let row = if let Some((_, pr)) = pending_row.take().filter(|(pc, _)| *pc == target_cost) {
             tracing::info!(
-                "Wall Pass 2: langsung tap target_cost={} dari halaman terakhir (y={}) tanpa scroll ulang",
+                "Wall Pass 2: tapping target_cost={} directly from last page (y={}) without re-scrolling",
                 target_cost,
                 pr.click_y
             );
@@ -699,7 +699,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
                 WallScrollSearch::Found(r) => r,
                 WallScrollSearch::NotFound { last_page_rows } => {
                     tracing::info!(
-                        "Wall Pass 2: baris Wall cost={} tidak ditemukan lagi, lanjut tier berikutnya",
+                        "Wall Pass 2: Wall row cost={} no longer found, moving to next tier",
                         target_cost
                     );
                     if let Some(ref mut c) = bot.main_wall_cache {
@@ -731,7 +731,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
                             last_page_rows.into_iter().find(|r| r.cost == next_cost)
                         {
                             tracing::info!(
-                                "Wall Pass 2: tier berikutnya cost={} sudah terlihat di halaman terakhir (y={}) -> skip reset tab Lab->Buildings",
+                                "Wall Pass 2: next tier cost={} already visible on last page (y={}) -> skipping Lab->Buildings reset",
                                 next_cost,
                                 next_row.click_y
                             );
@@ -804,7 +804,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
         .is_none()
         {
             tracing::warn!(
-                "Wall Upgrade: tombol {:?} tidak ditemukan di wall_action_bar_roi {:?}",
+                "Wall Upgrade: button {:?} not found in wall_action_bar_roi {:?}",
                 chosen_res,
                 bot.auto_upgrade_roi.wall_action_bar_roi
             );
@@ -857,7 +857,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
                                 wait_ms(280).await;
                             } else {
                                 tracing::info!(
-                                    "Wall add_wall berhenti di langkah {} (actual_count={})",
+                                    "Wall add_wall stopped at step {} (actual_count={})",
                                     step_idx,
                                     actual_count
                                 );
@@ -878,7 +878,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
             &bot.auto_upgrade_roi,
             chosen_res,
         ) else {
-            tracing::warn!("Wall Upgrade: tombol {:?} hilang sebelum klik upgrade", chosen_res);
+            tracing::warn!("Wall Upgrade: button {:?} disappeared before clicking upgrade", chosen_res);
             let analyzer = ColorAnalyzer::new();
             let cur_step = detect_screen(&analyzer, &pre_up_screen, &bot.screen_cfg);
             if cur_step == ScreenStep::BuilderMenu {
@@ -905,7 +905,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
                 ) {
                     if cfg.test_mode {
                         tracing::info!(
-                            "[TEST MODE] Wall OK dialog cocok untuk {}x Wall (cost={}, {:?}), skip klik",
+                            "[TEST MODE] Wall OK dialog matched for {}x Wall (cost={}, {:?}), skipping click",
                             actual_count,
                             target_cost,
                             chosen_res
@@ -932,7 +932,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
                 menu_open = false;
             } else {
                 tracing::warn!(
-                    "Wall Upgrade: setelah klik OK dialog layar menjadi {:?} (bukan BuilderMenu/MainScreen), batal & tutup popup",
+                    "Wall Upgrade: screen became {:?} after clicking OK dialog (not BuilderMenu/MainScreen), aborting & closing popup",
                     post_step
                 );
                 let _ = click_away(&*bot.emulator).await;
@@ -947,7 +947,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
         ) {
             if cfg.test_mode {
                 tracing::info!(
-                    "[TEST MODE] Wall confirm dialog cocok untuk {}x Wall (cost={}, {:?}), skip klik",
+                    "[TEST MODE] Wall confirm dialog matched for {}x Wall (cost={}, {:?}), skipping click",
                     actual_count,
                     target_cost,
                     chosen_res
@@ -963,7 +963,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
             }
         } else {
             tracing::warn!(
-                "Wall Upgrade: popup konfirmasi (okay/confirm {:?}) tidak ditemukan, batal",
+                "Wall Upgrade: confirm popup (okay/confirm {:?}) not found, aborting",
                 chosen_res
             );
             let analyzer = ColorAnalyzer::new();
@@ -993,7 +993,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
         bot.notifier
             .notify_upgrade_started("Wall", &format!("{}x Wall", actual_count), &cost_txt);
         tracing::info!(
-            "UPGRADE [Wall]: {}x Wall (unit_cost={}, total={}, sisa estimasi G={} E={})",
+            "UPGRADE [Wall]: {}x Wall (unit_cost={}, total={}, est. left G={} E={})",
             actual_count,
             target_cost,
             cost_txt,
@@ -1032,7 +1032,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
             )
             .await?
             {
-                tracing::warn!("Wall Upgrade: gagal buka ulang Builder Menu untuk batch berikutnya");
+                tracing::warn!("Wall Upgrade: failed to reopen Builder Menu for next batch");
                 break;
             }
             menu_open = true;
@@ -1068,7 +1068,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
                     };
                     if let Some(hit) = rows.into_iter().find(|r| r.cost == next_cost) {
                         tracing::info!(
-                            "Wall Pass 2: target_cost={} masih terlihat di layar saat ini (y={}) -> skip reset tab Lab->Buildings",
+                            "Wall Pass 2: target_cost={} still visible on current screen (y={}) -> skipping Lab->Buildings reset",
                             next_cost,
                             hit.click_y
                         );
@@ -1079,7 +1079,7 @@ pub async fn run_wall_upgrade(bot: &mut Bot) -> Result<bool> {
             }
         }
         if !reset_buildings_scroll_to_top(bot).await? {
-            tracing::warn!("Wall Upgrade: gagal reset scroll Builder Menu untuk batch berikutnya");
+            tracing::warn!("Wall Upgrade: failed to reset Builder Menu scroll for next batch");
             break;
         }
         refresh_drawer_gold_elix(bot, has_dark_hint, &mut gold, &mut elixir).await;

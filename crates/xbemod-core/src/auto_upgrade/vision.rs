@@ -135,7 +135,7 @@ pub async fn find_upgrade_rows_with_mode(
     let corner = match assets.menu.as_ref() {
         Some(t) => t,
         None => {
-            tracing::warn!("find_upgrade_rows: corner template tidak dimuat");
+            tracing::warn!("find_upgrade_rows: corner template not loaded");
             return Ok((Vec::new(), None));
         }
     };
@@ -204,7 +204,7 @@ pub async fn find_upgrade_rows_with_mode(
 
     // Urut ascending by y (top to bottom)
     corners.sort_by_key(|m| m.y);
-    tracing::info!("find_upgrade_rows: terdeteksi {} corner anchors", corners.len());
+    tracing::info!("find_upgrade_rows: detected {} corner anchors", corners.len());
 
     let mut rows: Vec<UpgradeRow> = Vec::with_capacity(corners.len());
     let mut last_resource_cost: Option<(ResourceType, u64)> = None;
@@ -220,7 +220,7 @@ pub async fn find_upgrade_rows_with_mode(
                         .find_best_region(&screen, gear, (gx, gy, gx + gw as i32, gy + gh as i32))
                         .is_some()
                 {
-                    tracing::info!("Gear badge terdeteksi di baris y={}, skip & do_gear_up", m.y);
+                    tracing::info!("Gear badge detected at row y={}, skip & do_gear_up", m.y);
                     session.gear_up_done = true;
                     continue;
                 }
@@ -230,7 +230,7 @@ pub async fn find_upgrade_rows_with_mode(
         // 2. New badge check (mendukung semua template menu/new*.png)
         if let Some((idx_badge, bm)) = detect_new_badge_at_row(&screen, m.y, assets, roi) {
             tracing::info!(
-                "New badge #{} terdeteksi di baris y={} (x={}, y={}, conf={:.2}), skip",
+                "New badge #{} detected at row y={} (x={}, y={}, conf={:.2}), skip",
                 idx_badge,
                 m.y,
                 bm.x,
@@ -245,7 +245,7 @@ pub async fn find_upgrade_rows_with_mode(
         let crop_y = m.y + NAME_CROP_OFFSET_Y;
         let (ncx, _ncy, ncw, nch) = roi.name_crop;
         if !rect_in_bounds(&screen, ncx, crop_y, ncw, nch) {
-            tracing::warn!("Crop nama di luar batas layar di y={}", m.y);
+            tracing::warn!("Name crop out of screen bounds at y={}", m.y);
             continue;
         }
 
@@ -254,7 +254,7 @@ pub async fn find_upgrade_rows_with_mode(
         let name_res = match ocr.recognize(&name_crop, "coc-upgrademenu-name") {
             Ok(r) => r,
             Err(e) => {
-                tracing::warn!("OCR nama gagal di y={}: {}", m.y, e);
+                tracing::warn!("Name OCR failed at y={}: {}", m.y, e);
                 continue;
             }
         };
@@ -281,11 +281,11 @@ pub async fn find_upgrade_rows_with_mode(
                 && cost <= crate::auto_upgrade::scoring::LOW_COST_MAX_COST
                 && !crate::auto_upgrade::scoring::check_hard_ignore_upgrade(&name, config);
             if !bypass_for_low_cost {
-                tracing::debug!("Upgrade '{}' di-ignore", name);
+                tracing::debug!("Upgrade '{}' ignored", name);
                 continue;
             }
             tracing::info!(
-                "Low cost mode: izinkan '{}' (cost={}) walau ada di ignore list",
+                "Low cost mode: allowing '{}' (cost={}) despite ignore list",
                 name,
                 cost
             );

@@ -251,7 +251,7 @@ async fn dismiss_upgrade_modal(bot: &mut Bot, _roi: &AutoUpgradeRoiConfig) -> Re
         let _ = dismiss_screen_step_with_image(&*bot.emulator, ScreenStep::UpgradeWindow, Some(&screen), &bot.screen_cfg).await?;
     } else {
         tracing::info!(
-            "BB dismiss_upgrade_modal: layar bukan UpgradeWindow (step={:?}); batal click_away",
+            "BB dismiss_upgrade_modal: screen is not UpgradeWindow (step={:?}); skipping click_away",
             step
         );
     }
@@ -279,7 +279,7 @@ async fn tap_bb_upgrade_button(
         let ov_name = if is_lab { "bb_lab_upgrade_overlay.png" } else { "bb_bld_upgrade_overlay.png" };
         let _ = screen.save(dbg_dir.join(ov_name));
         tracing::warn!(
-            "BB {} UpgradeWindow tidak terbuka untuk '{}' (step={:?}); batal klik",
+            "BB {} UpgradeWindow did not open for '{}' (step={:?}); aborting click",
             if is_lab { "Star Lab" } else { "Buildings" },
             candidate.name,
             step
@@ -359,7 +359,7 @@ async fn tap_bb_upgrade_button(
 
     if let (Some((matched_path, m)), Some(cr)) = (matched, click_rect) {
         tracing::info!(
-            "BB {} upgrade button ditemukan ({}) di ({},{},{}x{}) conf={:.2} step={:?} -> tap rect {:?}",
+            "BB {} upgrade button found ({}) at ({},{},{}x{}) conf={:.2} step={:?} -> tapping rect {:?}",
             if is_lab { "Star Lab" } else { "Buildings" },
             matched_path,
             m.x,
@@ -375,7 +375,7 @@ async fn tap_bb_upgrade_button(
     }
 
     tracing::warn!(
-        "BB {} upgrade_button tidak ditemukan di {:?} untuk '{}' ({:?}); batal klik buta",
+        "BB {} upgrade_button not found in {:?} for '{}' ({:?}); aborting blind click",
         if is_lab { "Star Lab" } else { "Buildings" },
         search_rect,
         candidate.name,
@@ -398,7 +398,7 @@ async fn do_bb_upgrade_candidate(
 
     if dry_run {
         tracing::info!(
-            "[BB TEST MODE] Popup {} terbuka untuk '{}' di ({}, {}), dismiss",
+            "[BB TEST MODE] Popup {} opened for '{}' at ({}, {}), dismissing",
             if is_lab { "Star Lab" } else { "Buildings" },
             candidate.name,
             candidate.click_x,
@@ -417,7 +417,7 @@ async fn do_bb_upgrade_candidate(
     let screen = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
     if is_gem_open(&screen, roi).await {
         tracing::warn!(
-            "BB Gem window terbuka saat upgrade '{}', batal",
+            "BB Gem window opened while upgrading '{}', aborting",
             candidate.name
         );
         click_away(&*bot.emulator).await?;
@@ -432,7 +432,7 @@ async fn do_bb_upgrade_candidate(
     }
 
     tracing::info!(
-        "BB {} upgrade '{}' berhasil (res={:?}, cost={})",
+        "BB {} upgrade '{}' succeeded (res={:?}, cost={})",
         if is_lab { "Star Lab" } else { "Buildings" },
         candidate.name,
         candidate.resource,
@@ -480,7 +480,7 @@ pub(crate) async fn switch_bb_tab(
         last_detected = detected;
     }
     tracing::info!(
-        "BB BuilderMenu: tab {:?} tidak aktif setelah tap rect {:?} (detected={:?}, roi={:?})",
+        "BB BuilderMenu: tab {:?} inactive after tapping rect {:?} (detected={:?}, roi={:?})",
         target,
         tab_rect,
         last_detected,
@@ -571,7 +571,7 @@ pub async fn run_builder_base_upgrade(
         bb_bld_cfg.enabled && (!bb_bld_cfg.priority.is_empty() || bb_bld_cfg.upgrade_any);
     if (!bld_wants_run || (!dry_run && report.ok && free_builders == 0)) && !cfg.lab.enabled {
         tracing::info!(
-            "BB Upgrade: Buildings (enabled={}, free={}/{}) & Star Lab nonaktif, skip",
+            "BB Upgrade: Buildings (enabled={}, free={}/{}) & Star Lab inactive, skipping",
             bb_bld_cfg.enabled,
             free_builders,
             report.total_builders
@@ -581,7 +581,7 @@ pub async fn run_builder_base_upgrade(
 
     // 2. Open BB Builder Menu
     if !open_bb_builder_menu(bot, bb_roi).await? {
-        tracing::warn!("BB Upgrade: gagal membuka Master Builder Menu");
+        tracing::warn!("BB Upgrade: failed to open Master Builder Menu");
         return Ok(summary);
     }
 
@@ -720,7 +720,7 @@ pub async fn run_builder_base_upgrade(
             // Jika target terbaik ada di halaman sebelumnya, buka ulang menu & swipe ke halaman target
             if best_page != last_scanned_page {
                 tracing::info!(
-                    "BB Buildings: navigasi ulang ke halaman {} untuk '{}' (saat ini p{})",
+                    "BB Buildings: navigating back to page {} for '{}' (currently p{})",
                     best_page,
                     chosen.name,
                     last_scanned_page
@@ -781,7 +781,7 @@ pub async fn run_builder_base_upgrade(
 
             if dry_run {
                 tracing::info!(
-                    "[BB TEST MODE] Kandidat Buildings ditemukan: {} (res={:?}, cost={})",
+                    "[BB TEST MODE] Buildings candidate found: {} (res={:?}, cost={})",
                     chosen.name,
                     chosen.resource,
                     chosen.cost
@@ -816,7 +816,7 @@ pub async fn run_builder_base_upgrade(
     } else if !bb_bld_cfg.enabled {
         tracing::info!("BB Buildings: disabled by config, skip");
     } else if !bb_bld_cfg.upgrade_any && bb_bld_cfg.priority.is_empty() {
-        tracing::info!("BB Buildings: priority kosong & upgrade_any=false, skip");
+        tracing::info!("BB Buildings: priority empty & upgrade_any=false, skipping");
     }
     // 4. Tab Star Laboratory (jika aktif)
     if cfg.lab.enabled
@@ -825,7 +825,7 @@ pub async fn run_builder_base_upgrade(
     {
         let screen = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
         if has_active_top_progress_bar(&screen, &roi) {
-            tracing::info!("BB Star Lab: riset sedang berjalan (progress bar aktif), skip");
+            tracing::info!("BB Star Lab: research in progress (active progress bar), skipping");
         } else {
             let mut rows: Vec<UpgradeCandidate> = {
                 let ocr = bot.auto_upgrade_ocr.borrow();
@@ -861,7 +861,7 @@ pub async fn run_builder_base_upgrade(
                 );
                 if dry_run {
                     tracing::info!(
-                        "[BB TEST MODE] Kandidat Star Lab ditemukan: {} (cost={})",
+                        "[BB TEST MODE] Star Lab candidate found: {} (cost={})",
                         target.name,
                         target.cost
                     );
