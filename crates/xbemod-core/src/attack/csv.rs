@@ -9,7 +9,8 @@ use crate::attack_csv::{parse_u64_range, AttackCsv, CsvStep, DropCommand, MakeCo
 use crate::bot::Bot;
 use crate::control::{check_control, sleep_control};
 use crate::helpers::click::rand_range;
-use crate::screen::capture_screen;
+use crate::screen::{capture_screen, detect_screen_in_context, ScreenContext, ScreenStep};
+use xbemod_vision::ColorAnalyzer;
 use crate::village::scenery::ScanScope;
 use crate::village::size::get_village_size_with_scope;
 use anyhow::Result;
@@ -692,140 +693,300 @@ fn find_slot_pos(bar: &AttackBar, troop_name: &str) -> Option<usize> {
     })
 }
 
-async fn execute_drop_for_slot(
-    bot: &Bot,
-    cmd: &DropCommand,
+/// Single planned tap within a `DROP` directive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedDropTap {
+    pub pt_idx: usize,
+    pub vkey: String,
+    pub x: i32,
+    pub y: i32,
+    /// True on the last tap of the last vector for a non-final index (`delay_change` applies).
+    pub change_after: bool,
+}
+
+/// Flatten a `DROP` command into its exact symmetrical tap order (outer = `index`, inner = `vector`).
+pub fn build_drop_tap_schedule(
     vec_keys: &[String],
     vectors: &HashMap<String, Vec<(i32, i32)>>,
-    slot: &mut AttackSlot,
-    total_qty: u32,
-    last_selected_slot: &mut Option<usize>,
-    dropped_hero_taps: &mut Vec<(String, i32, i32)>,
-) -> Result<u32> {
+    index_spec: &str,
+    total_qty_per_vec: u32,
+) -> Vec<PlannedDropTap> {
     let max_len = vec_keys
         .iter()
         .filter_map(|k| vectors.get(k).map(|v| v.len()))
         .max()
         .unwrap_or(0);
-    let indices = parse_indices(&cmd.index, max_len);
+    let indices = parse_indices(index_spec, max_len);
     if indices.is_empty() {
-        tracing::debug!(
-            "CSV DROP line {}: skip_reason=no_valid_indices vector='{}' index='{}' max_len={}",
-            cmd.line_no,
-            cmd.vector,
-            cmd.index,
-            max_len
-        );
-        return Ok(0);
+        return Vec::new();
     }
+    let qty_plan = split_qty_across_indices(total_qty_per_vec, indices.len());
+    let mut out = Vec::new();
 
-    let slot_idx = slot.slot_index;
-    let tap_x = slot.tap_x;
-    let tap_y = slot.tap_y;
-    let kind = slot.kind;
-    let canonical_name = slot.name.clone();
-
-    if *last_selected_slot != Some(slot_idx) {
-        check_control().await?;
-        bot.emulator.tap(tap_x, tap_y).await?;
-        *last_selected_slot = Some(slot_idx);
-        let select_ms = parse_delay_ms(&cmd.delay_change).max(50);
-        sleep_control(Duration::from_millis(select_ms)).await?;
-    }
-
-    let qty_plan = split_qty_across_indices(total_qty, indices.len());
-    let mut deployed = 0u32;
-
-    tracing::debug!(
-        "CSV DROP line {}: start {} (avail={}) vectors={:?} indices={:?} qty_total_per_vec={} plan={:?}",
-        cmd.line_no,
-        canonical_name,
-        slot.amount,
-        vec_keys,
-        indices,
-        total_qty,
-        qty_plan
-    );
-
-    // Outer loop = index, inner loop = vector (matches AutoIt DropTroopFromINI symmetrical order)
     for (i_pos, &pt_idx) in indices.iter().enumerate() {
         let is_last_index = i_pos + 1 == indices.len();
         let qty_at_idx = qty_plan[i_pos];
         if qty_at_idx == 0 {
             continue;
         }
-
-        for (v_pos, vkey) in vec_keys.iter().enumerate() {
+        let mut last_idx_in_round: Option<usize> = None;
+        for vkey in vec_keys {
             let Some(pts) = vectors.get(vkey) else {
-                tracing::debug!(
-                    "CSV DROP line {}: skip_reason=vector_missing vector='{}'",
-                    cmd.line_no,
-                    vkey
-                );
                 continue;
             };
             let Some(&(px, py)) = pts.get(pt_idx) else {
                 continue;
             };
             for _ in 0..qty_at_idx {
-                if slot.amount == 0 {
-                    break;
-                }
-                check_control().await?;
-                bot.emulator.tap(px, py).await?;
-                slot.amount -= 1;
-                deployed += 1;
-                let drop_ms = parse_delay_ms(&cmd.delay_drop);
-                if drop_ms > 0 {
-                    sleep_control(Duration::from_millis(drop_ms)).await?;
-                }
-            }
-
-            let is_last_vec = v_pos + 1 == vec_keys.len();
-            if is_last_vec && !is_last_index && slot.amount > 0 {
-                let change_ms = parse_delay_ms(&cmd.delay_change);
-                if change_ms > 0 {
-                    sleep_control(Duration::from_millis(change_ms)).await?;
-                }
-            }
-            if slot.amount == 0 {
-                break;
+                out.push(PlannedDropTap {
+                    pt_idx,
+                    vkey: vkey.clone(),
+                    x: px,
+                    y: py,
+                    change_after: false,
+                });
+                last_idx_in_round = Some(out.len() - 1);
             }
         }
-        if slot.amount == 0 {
-            break;
+        if !is_last_index {
+            if let Some(pos) = last_idx_in_round {
+                out[pos].change_after = true;
+            }
         }
     }
+    out
+}
 
-    if deployed > 0 && kind == UnitKind::Hero {
-        dropped_hero_taps.push((canonical_name.clone(), tap_x, tap_y));
+struct CsvDroppedHero {
+    name: String,
+    tap_x: i32,
+    tap_y: i32,
+    dropped_at: Instant,
+    activated: bool,
+}
+
+async fn activate_due_csv_heroes(
+    bot: &Bot,
+    dropped_heroes: &mut [CsvDroppedHero],
+    phase: &str,
+) {
+    for hero in dropped_heroes {
+        if hero.activated {
+            continue;
+        }
+        let delay = Duration::from_secs(
+            bot.config
+                .attack
+                .hero_delays
+                .delay_for(&hero.name, bot.config.attack.hero_ability_delay_secs),
+        );
+        if hero.dropped_at.elapsed() >= delay {
+            tracing::info!(
+                "CSV {}: aktivasi ability Hero {} ({}s sejak turun)",
+                phase,
+                hero.name,
+                hero.dropped_at.elapsed().as_secs()
+            );
+            let _ = bot.emulator.tap(hero.tap_x, hero.tap_y).await;
+            hero.activated = true;
+        }
+    }
+}
+
+/// Sleep until `Instant::now() + total_ms` (accurate even with screen capture overhead),
+/// activating due hero abilities and checking every ~1s for early battle end.
+/// Returns `Ok(true)` if the battle has already ended.
+async fn sleep_csv_checking_end(
+    bot: &mut Bot,
+    total_ms: u64,
+    label: &str,
+    dropped_heroes: &mut [CsvDroppedHero],
+) -> Result<bool> {
+    if total_ms == 0 {
+        return Ok(false);
+    }
+    let deadline = Instant::now() + Duration::from_millis(total_ms);
+    let analyzer = ColorAnalyzer::new();
+    loop {
+        let rem = deadline.saturating_duration_since(Instant::now());
+        if rem.is_zero() {
+            break;
+        }
+        let chunk = rem.min(Duration::from_millis(1000));
+        sleep_control(chunk).await?;
+        check_control().await?;
+        activate_due_csv_heroes(bot, dropped_heroes, label).await;
+
+        if total_ms > 1000
+            && deadline.saturating_duration_since(Instant::now()) >= Duration::from_millis(400)
+        {
+            if let Ok(img) =
+                capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await
+            {
+                let step = detect_screen_in_context(
+                    &analyzer,
+                    &img,
+                    &bot.screen_cfg,
+                    ScreenContext::Attack,
+                );
+                if matches!(step, ScreenStep::ReturnHome | ScreenStep::ReturnHomeLose) {
+                    tracing::info!(
+                        "CSV {}: battle ended early ({:?}) with {}ms remaining",
+                        label,
+                        step,
+                        deadline.saturating_duration_since(Instant::now()).as_millis()
+                    );
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn push_hero_once(dropped_heroes: &mut Vec<CsvDroppedHero>, slot: &AttackSlot) {
+    if slot.kind == UnitKind::Hero
+        && !dropped_heroes.iter().any(|h| h.name == slot.name)
+    {
+        dropped_heroes.push(CsvDroppedHero {
+            name: slot.name.clone(),
+            tap_x: slot.tap_x,
+            tap_y: slot.tap_y,
+            dropped_at: Instant::now(),
+            activated: false,
+        });
+    }
+}
+
+/// Execute a `DROP` schedule draining across all matching slots (e.g. own + CC `LightningSpell`).
+async fn execute_drop_multi_slot(
+    bot: &mut Bot,
+    cmd: &DropCommand,
+    vec_keys: &[String],
+    vectors: &HashMap<String, Vec<(i32, i32)>>,
+    bar: &mut AttackBar,
+    fixed_slot_pos: Option<usize>,
+    total_qty: u32,
+    last_selected_slot: &mut Option<usize>,
+    dropped_heroes: &mut Vec<CsvDroppedHero>,
+) -> Result<(u32, bool)> {
+    let schedule = build_drop_tap_schedule(vec_keys, vectors, &cmd.index, total_qty);
+    if schedule.is_empty() {
+        tracing::debug!(
+            "CSV DROP line {}: skip_reason=no_valid_taps vector='{}' index='{}' qty={}",
+            cmd.line_no,
+            cmd.vector,
+            cmd.index,
+            total_qty
+        );
+        return Ok((0, false));
+    }
+
+    let mut active_pos = match fixed_slot_pos {
+        Some(p) if bar.slots.get(p).map_or(false, |s| s.amount > 0) => p,
+        _ => match find_slot_pos(bar, &cmd.troop_name) {
+            Some(p) => p,
+            None => {
+                tracing::debug!(
+                    "CSV DROP line {}: skip_reason=troop_unavailable '{}'",
+                    cmd.line_no,
+                    cmd.troop_name
+                );
+                return Ok((0, false));
+            }
+        },
+    };
+
+    let mut deployed = 0u32;
+    let mut slot_switches = 0u32;
+    let mut exhausted = false;
+    let mut primary_name = bar.slots[active_pos].name.clone();
+
+    for tap in &schedule {
+        if bar.slots[active_pos].amount == 0 {
+            if fixed_slot_pos.is_some() {
+                exhausted = true;
+                break;
+            }
+            let Some(next_pos) = find_slot_pos(bar, &cmd.troop_name) else {
+                exhausted = true;
+                break;
+            };
+            tracing::info!(
+                "CSV DROP line {}: slot_switch {}[{}] empty -> {}[{}] (x{})",
+                cmd.line_no,
+                bar.slots[active_pos].name,
+                bar.slots[active_pos].slot_index,
+                bar.slots[next_pos].name,
+                bar.slots[next_pos].slot_index,
+                bar.slots[next_pos].amount
+            );
+            active_pos = next_pos;
+            slot_switches += 1;
+            primary_name = bar.slots[active_pos].name.clone();
+        }
+
+        let slot_idx = bar.slots[active_pos].slot_index;
+        let tap_x = bar.slots[active_pos].tap_x;
+        let tap_y = bar.slots[active_pos].tap_y;
+        if *last_selected_slot != Some(slot_idx) {
+            check_control().await?;
+            bot.emulator.tap(tap_x, tap_y).await?;
+            *last_selected_slot = Some(slot_idx);
+            let select_ms = parse_delay_ms(&cmd.delay_change).max(50);
+            sleep_control(Duration::from_millis(select_ms)).await?;
+        }
+
+        check_control().await?;
+        bot.emulator.tap(tap.x, tap.y).await?;
+        bar.slots[active_pos].amount -= 1;
+        deployed += 1;
+        push_hero_once(dropped_heroes, &bar.slots[active_pos]);
+
+        let drop_ms = parse_delay_ms(&cmd.delay_drop);
+        if drop_ms > 0 {
+            sleep_control(Duration::from_millis(drop_ms)).await?;
+        }
+        if tap.change_after {
+            let change_ms = parse_delay_ms(&cmd.delay_change);
+            if change_ms > 0 {
+                sleep_control(Duration::from_millis(change_ms)).await?;
+            }
+        }
     }
 
     let sleep_after_ms = parse_delay_ms(&cmd.sleep_after);
-    if sleep_after_ms > 0 {
-        sleep_control(Duration::from_millis(sleep_after_ms)).await?;
-    }
+    let ended = sleep_csv_checking_end(
+        bot,
+        sleep_after_ms,
+        &format!("DROP#{}", cmd.line_no),
+        dropped_heroes,
+    )
+    .await?;
 
     tracing::info!(
-        "CSV DROP line {}: {} x{} on vectors={:?} index='{}' (left={})",
+        "CSV DROP line {}: {} x{}/{} on vectors={:?} index='{}' switches={} exhausted={} (cur_slot_left={})",
         cmd.line_no,
-        canonical_name,
+        primary_name,
         deployed,
+        schedule.len(),
         vec_keys,
         cmd.index,
-        slot.amount
+        slot_switches,
+        exhausted,
+        bar.slots[active_pos].amount
     );
-    Ok(deployed)
+    Ok((deployed, ended))
 }
 
 async fn execute_drop(
-    bot: &Bot,
+    bot: &mut Bot,
     cmd: &DropCommand,
     vectors: &HashMap<String, Vec<(i32, i32)>>,
     bar: &mut AttackBar,
     last_selected_slot: &mut Option<usize>,
-    dropped_hero_taps: &mut Vec<(String, i32, i32)>,
-) -> Result<u32> {
+    dropped_heroes: &mut Vec<CsvDroppedHero>,
+) -> Result<(u32, bool)> {
     let vec_keys = parse_vector_keys(&cmd.vector);
     if vec_keys.is_empty() {
         tracing::warn!(
@@ -833,7 +994,7 @@ async fn execute_drop(
             cmd.line_no,
             cmd.vector
         );
-        return Ok(0);
+        return Ok((0, false));
     }
 
     if !vec_keys.iter().any(|k| vectors.contains_key(k)) {
@@ -843,7 +1004,7 @@ async fn execute_drop(
             vec_keys,
             cmd.troop_name
         );
-        return Ok(0);
+        return Ok((0, false));
     }
 
     if cmd.troop_name.eq_ignore_ascii_case("REMAIN") {
@@ -852,41 +1013,38 @@ async fn execute_drop(
             if bar.slots[pos].kind != UnitKind::Troop || bar.slots[pos].amount == 0 {
                 continue;
             }
-            let avail = bar.slots[pos].amount;
-            let qty_per_vec = avail.max(1);
-            total_deployed += execute_drop_for_slot(
+            let avail = bar.slots[pos].amount.max(1);
+            let (dep, ended) = execute_drop_multi_slot(
                 bot,
                 cmd,
                 &vec_keys,
                 vectors,
-                &mut bar.slots[pos],
-                qty_per_vec,
+                bar,
+                Some(pos),
+                avail,
                 last_selected_slot,
-                dropped_hero_taps,
+                dropped_heroes,
             )
             .await?;
+            total_deployed += dep;
+            if ended {
+                return Ok((total_deployed, true));
+            }
         }
-        return Ok(total_deployed);
+        return Ok((total_deployed, false));
     }
 
-    let Some(pos) = find_slot_pos(bar, &cmd.troop_name) else {
-        tracing::debug!(
-            "CSV DROP line {}: skip_reason=troop_unavailable '{}'",
-            cmd.line_no,
-            cmd.troop_name
-        );
-        return Ok(0);
-    };
     let total_qty = parse_qty(&cmd.qty_spec);
-    execute_drop_for_slot(
+    execute_drop_multi_slot(
         bot,
         cmd,
         &vec_keys,
         vectors,
-        &mut bar.slots[pos],
+        bar,
+        None,
         total_qty,
         last_selected_slot,
-        dropped_hero_taps,
+        dropped_heroes,
     )
     .await
 }
@@ -917,7 +1075,7 @@ pub async fn run_csv_attack(
 
     let mut vectors: HashMap<String, Vec<(i32, i32)>> = HashMap::new();
     let mut last_selected_slot: Option<usize> = None;
-    let mut dropped_hero_taps: Vec<(String, i32, i32)> = Vec::new();
+    let mut dropped_heroes: Vec<CsvDroppedHero> = Vec::new();
     let mut units_deployed = 0u32;
 
     for step in &csv.steps {
@@ -958,15 +1116,19 @@ pub async fn run_csv_attack(
                 }
             }
             CsvStep::Drop(cmd) => {
-                units_deployed += execute_drop(
+                let (dep, ended) = execute_drop(
                     bot,
                     cmd,
                     &vectors,
                     bar,
                     &mut last_selected_slot,
-                    &mut dropped_hero_taps,
+                    &mut dropped_heroes,
                 )
                 .await?;
+                units_deployed += dep;
+                if ended {
+                    break;
+                }
             }
             CsvStep::Wait(cmd) => {
                 let wait_ms = parse_delay_ms(&cmd.ms_spec);
@@ -978,17 +1140,51 @@ pub async fn run_csv_attack(
                         cmd.ms_spec,
                         cmd.break_cond
                     );
-                    sleep_control(Duration::from_millis(wait_ms)).await?;
+                    if sleep_csv_checking_end(
+                        bot,
+                        wait_ms,
+                        &format!("WAIT#{}", cmd.line_no),
+                        &mut dropped_heroes,
+                    )
+                    .await?
+                    {
+                        break;
+                    }
                 }
             }
             CsvStep::Recalc => {
-                tracing::debug!("CSV RECALC: placeholder (AttackBar re-scan wired in phase 2)");
+                let fresh =
+                    capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+                let save_debug = xbemod_common::save_debug_images(bot.config.advanced.debug_images);
+                let new_bar = {
+                    let ocr = bot.auto_upgrade_ocr.borrow();
+                    crate::attack::bar::scan_attack_bar(
+                        &fresh,
+                        &ocr,
+                        &bot.attack_roi,
+                        &bot.attack_assets,
+                        save_debug,
+                    )
+                };
+                tracing::info!(
+                    "CSV RECALC: rescanned AttackBar slots={} total_remaining={}",
+                    new_bar.slots.len(),
+                    new_bar.total_remaining()
+                );
+                *bar = new_bar;
+                last_selected_slot = None;
             }
         }
+        activate_due_csv_heroes(bot, &mut dropped_heroes, "CSV step").await;
     }
 
+    let remaining_hero_taps: Vec<(String, i32, i32)> = dropped_heroes
+        .into_iter()
+        .filter(|h| !h.activated)
+        .map(|h| (h.name, h.tap_x, h.tap_y))
+        .collect();
     let outcome =
-        monitor_battle_until_end(bot, bar, target_loot, &dropped_hero_taps, started).await?;
+        monitor_battle_until_end(bot, bar, target_loot, &remaining_hero_taps, started).await?;
 
     Ok(AttackSummary {
         searches: 0,
@@ -1130,5 +1326,56 @@ mod tests {
             plan.vectors[1].skip_reason.as_deref(),
             Some("building_target_unsupported:EAGLE")
         );
+    }
+
+    #[test]
+    fn drop_schedule_is_symmetrical_per_index() {
+        let mut vectors = HashMap::new();
+        vectors.insert("M".to_string(), vec![(10, 10), (20, 20), (30, 30)]);
+        vectors.insert("N".to_string(), vec![(110, 10), (120, 20), (130, 30)]);
+        let sched = build_drop_tap_schedule(&["M".to_string(), "N".to_string()], &vectors, "1-2", 4);
+        assert_eq!(sched.len(), 8);
+        let order: Vec<(&str, usize, bool)> = sched
+            .iter()
+            .map(|t| (t.vkey.as_str(), t.pt_idx, t.change_after))
+            .collect();
+        assert_eq!(
+            order,
+            vec![
+                ("M", 0, false),
+                ("M", 0, false),
+                ("N", 0, false),
+                ("N", 0, true),
+                ("M", 1, false),
+                ("M", 1, false),
+                ("N", 1, false),
+                ("N", 1, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn find_slot_pos_skips_empty_duplicate_slots() {
+        let mk = |idx: usize, name: &str, kind: UnitKind, amt: u32| AttackSlot {
+            slot_index: idx,
+            name: name.to_string(),
+            kind,
+            amount: amt,
+            tap_x: 0,
+            tap_y: 0,
+            ocr_x: 0,
+            ocr_y: 0,
+            header_pixel: None,
+        };
+        let bar = AttackBar {
+            slots: vec![
+                mk(2, "ClanCastle", UnitKind::ClanCastle, 0),
+                mk(3, "ClanCastle", UnitKind::ClanCastle, 1),
+                mk(8, "LightningSpell", UnitKind::Spell, 0),
+                mk(11, "LightningSpell", UnitKind::Spell, 3),
+            ],
+        };
+        assert_eq!(find_slot_pos(&bar, "Castle"), Some(1));
+        assert_eq!(find_slot_pos(&bar, "LSpell"), Some(3));
     }
 }

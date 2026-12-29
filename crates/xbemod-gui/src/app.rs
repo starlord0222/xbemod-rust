@@ -7061,6 +7061,26 @@ impl ConfigApp {
                                 );
                             }
 
+                            if ui
+                                .button(format!("{}  Test CSV Execute", icons::SCAN))
+                                .on_hover_text(
+                                    "LIVE TAP: scan AttackBar on current battle screen and execute CSV attack (attack.csv_file or CSV/attack/xbebenkMod-EdragLoon.csv) until ReturnHome",
+                                )
+                                .clicked()
+                            {
+                                s.add_log("INFO", "VisionTester: running Test CSV Execute (LIVE)...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Attack,
+                                    true,
+                                    true,
+                                    "Running Test CSV Execute...",
+                                    |mut b| async move {
+                                        let msg = xbemod_core::vision_test::test_csv_attack_execute(&mut b).await?;
+                                        Ok(VisionTaskResult::ok(VisionTarget::Attack, msg))
+                                    },
+                                );
+                            }
+
                             if ui.button(format!("{}  Test Enemy Base Size", icons::CROSSHAIR)).clicked() {
                                 s.add_log("INFO", "VisionTester: running Test Enemy Base Size (AllSceneries)...");
                                 s.spawn_vision_task(

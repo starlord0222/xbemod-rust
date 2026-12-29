@@ -6046,3 +6046,86 @@ pub async fn test_csv_attack_preview(bot: &mut crate::Bot) -> Result<String> {
     ))
 }
 
+/// Vision Tester (LIVE TAP): scan AttackBar on the currently open battle screen and execute
+/// the configured CSV attack script (`attack.csv_file` or `CSV/attack/xbebenkMod-EdragLoon.csv`).
+pub async fn test_csv_attack_execute(bot: &mut crate::Bot) -> Result<String> {
+    let (csv_path, used_fallback_path) = match bot
+        .config
+        .attack
+        .csv_file
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(p) => (std::path::PathBuf::from(p), false),
+        None => (
+            std::path::PathBuf::from("CSV/attack/xbebenkMod-EdragLoon.csv"),
+            true,
+        ),
+    };
+
+    if !csv_path.exists() {
+        anyhow::bail!(
+            "CSV file not found: {} (set attack.csv_file or place sample CSV/attack/xbebenkMod-EdragLoon.csv)",
+            csv_path.display()
+        );
+    }
+
+    let csv = crate::attack_csv::parse_attack_csv(&csv_path)?;
+    if !bot.screenshot_path.as_os_str().is_empty() {
+        bot.emulator.take_screenshot(&bot.screenshot_path).await?;
+    }
+    let img = bot.capture.capture(None).await?;
+    let save_debug = xbemod_common::save_debug_images(bot.config.advanced.debug_images);
+    let mut bar = {
+        let ocr = bot.auto_upgrade_ocr.borrow();
+        crate::attack::bar::scan_attack_bar(
+            &img,
+            &ocr,
+            &bot.attack_roi,
+            &bot.attack_assets,
+            save_debug,
+        )
+    };
+
+    if !bar.has_any_unit() {
+        anyhow::bail!(
+            "AttackBar empty — open an Attack screen with units before running Test CSV Execute"
+        );
+    }
+
+    let scanned_slots = bar.slots.len();
+    let scanned_units = bar.total_remaining();
+    crate::attack::search::wait_until_boost_buttons_gone(bot, Some(&img)).await?;
+
+    tracing::info!(
+        "VisionTester CSVExecute: file={} (fallback={}) slots={} units={} steps={}",
+        csv_path.display(),
+        used_fallback_path,
+        scanned_slots,
+        scanned_units,
+        csv.steps.len()
+    );
+
+    let loot = crate::attack::models::LootInfo::default();
+    let summary = crate::attack::csv::run_csv_attack(bot, &csv, &mut bar, &loot).await?;
+
+    let file_name = csv_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("csv");
+    Ok(format!(
+        "CSVExecute={} ({}) | slots={} units={} | deployed={} dur={}s stars={} pct={:?} won={:?} reason={}",
+        file_name,
+        if used_fallback_path { "sample" } else { "config" },
+        scanned_slots,
+        scanned_units,
+        summary.units_deployed,
+        summary.duration_secs,
+        summary.stars,
+        summary.destruction_pct,
+        summary.won,
+        summary.end_reason
+    ))
+}
+

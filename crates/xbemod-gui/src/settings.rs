@@ -1761,13 +1761,72 @@ impl ConfigApp {
                         ui.end_row();
                     });
 
-                ui.add_space(6.0);
-                widgets::optional_string_edit(
-                    ui,
-                    xbemod_common::tr("settings.strategy.csv_file"),
-                    &mut s.config.attack.csv_file,
-                    xbemod_common::tr("settings.strategy.csv_hint"),
-                );
+                if s.config.attack.strategy == "CSV" {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(xbemod_common::tr("settings.strategy.csv_file"))
+                                .color(TEXT_SECONDARY),
+                        );
+                        let selected_lbl = s
+                            .config
+                            .attack
+                            .csv_file
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|p| !p.is_empty())
+                            .map(|p| {
+                                std::path::Path::new(p)
+                                    .file_name()
+                                    .and_then(|n| n.to_str())
+                                    .unwrap_or(p)
+                                    .to_string()
+                            })
+                            .unwrap_or_else(|| xbemod_common::tr("settings.strategy.csv_none").to_string());
+                        egui::ComboBox::new("attack_csv_file_combo", "")
+                            .selected_text(selected_lbl)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut s.config.attack.csv_file,
+                                    None,
+                                    xbemod_common::tr("settings.strategy.csv_none"),
+                                );
+                                let mut scripts: Vec<(String, String)> = std::fs::read_dir("CSV/attack")
+                                    .ok()
+                                    .into_iter()
+                                    .flatten()
+                                    .flatten()
+                                    .filter_map(|e| {
+                                        let p = e.path();
+                                        if !p.is_file() {
+                                            return None;
+                                        }
+                                        let ext = p.extension()?.to_str()?;
+                                        if !ext.eq_ignore_ascii_case("csv") {
+                                            return None;
+                                        }
+                                        let name = p.file_name()?.to_str()?.to_string();
+                                        let rel = format!("CSV/attack/{}", name);
+                                        Some((name, rel))
+                                    })
+                                    .collect();
+                                scripts.sort_by(|a, b| a.0.cmp(&b.0));
+                                if scripts.is_empty() {
+                                    ui.weak(xbemod_common::tr("settings.strategy.csv_empty"));
+                                } else {
+                                    for (name, rel) in scripts {
+                                        ui.selectable_value(
+                                            &mut s.config.attack.csv_file,
+                                            Some(rel),
+                                            name,
+                                        );
+                                    }
+                                }
+                            })
+                            .response
+                            .on_hover_text(xbemod_common::tr("settings.strategy.csv_hint"));
+                    });
+                }
 
                 ui.add_space(8.0);
                 ui.separator();
