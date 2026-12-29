@@ -10,6 +10,7 @@ Ringkasan fitur dari referensi `xbeMOD v1.2.6[#140]` (MyBot v7.9.9) yang disepak
 - [x] **Builder Base — `Star Lab` Order**: Tambahkan config `order` & `upgrade_any` untuk Star Laboratory (ikuti gaya Lab Main Village).
 - [x] **Android Util — `Enable/Disable Touches`**: Tombol utilitas ADB untuk mengaktifkan/menonaktifkan sentuhan layar emulator.
 - [x] **Vision Tester — General Vision Lab**: Form interaktif OCR (`ALL FONTS`), Template (filter/ROI/multi-scale), Pixel/Color, Screenshot/Crop, dan Tap/Swipe (menggantikan bar `Fn:`).
+- [x] **Auto-Start Delay (10s) & Daily Scheduler**: Countdown auto-start saat GUI dibuka (dengan tombol Cancel & status pill) serta pembatasan jam operasional harian 24 jam (`daily_active_start`..`daily_active_end`, mendukung lintas tengah malam) yang menahan bot di luar jam aktif.
 
 ## 2. Fitur Inti Menengah
 - [x] **Sell Magic Items (di `MagicItemWindow`)**: Modal seluruh template magic item, jual langsung dari `MagicItemWindow` (bukan dari Daily Bonus) untuk menambah gems dan membersihkan tombol boost hero/troop saat attack.
@@ -22,6 +23,10 @@ Ringkasan fitur dari referensi `xbeMOD v1.2.6[#140]` (MyBot v7.9.9) yang disepak
   - [ ] `Book of Heroes` (`> X days`)
   - [ ] `Use Pet Potion`
 - [ ] **Builder Base — `Optimize BOB Control`**: Prioritaskan quest pembukaan 6th Builder.
+- [ ] **Human-like Behavior & Randomization Module**:
+  - [ ] **Timing & Interval Jitter**: Variasi jeda acak pada `cycle_interval` (±15–25%), jeda antar-akun, delay observasi/scouting sebelum deploy, dan jeda acak sebelum klik `Next` saat search.
+  - [ ] **Safe Housekeeping Task Shuffle**: Acak urutan tugas mandiri non-kritis (`Achievements`, `Daily Bonus`, `Clear Obstacles`, `Clear Tombstones`, `Collect LootCart`, `Gembox`, `Clan Capital Gold`) tanpa mengubah alur inti sekuensial (`FirstCheck -> Collect -> Upgrade/Wall -> Attack`) agar builder & resource tidak terbuang sia-sia.
+  - [ ] **Occasional Human Idle Pause**: Jeda istirahat singkat (3–8 detik) yang muncul sesekali antar-routine atau pasca-serangan.
 
 ## 3. Belakangan / Menunggu Kondisi Khusus
 - [x] **Sell Item From MagicBox**: Alur `free_magic_items` sudah ada; tinggal tunggu kejadian storage penuh untuk menangkap template.
