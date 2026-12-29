@@ -1762,6 +1762,7 @@ impl ConfigApp {
                     });
 
                 if s.config.attack.strategy == "CSV" {
+                    let csv_dir = xbemod_core::attack_csv::ensure_csv_attack_dir_and_sample();
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         ui.label(
@@ -1791,7 +1792,7 @@ impl ConfigApp {
                                     None,
                                     xbemod_common::tr("settings.strategy.csv_none"),
                                 );
-                                let mut scripts: Vec<(String, String)> = std::fs::read_dir("CSV/attack")
+                                let mut scripts: Vec<(String, String)> = std::fs::read_dir(&csv_dir)
                                     .ok()
                                     .into_iter()
                                     .flatten()
@@ -1806,7 +1807,11 @@ impl ConfigApp {
                                             return None;
                                         }
                                         let name = p.file_name()?.to_str()?.to_string();
-                                        let rel = format!("CSV/attack/{}", name);
+                                        let rel = format!(
+                                            "{}/{}",
+                                            xbemod_core::attack_csv::CSV_ATTACK_DIR,
+                                            name
+                                        );
                                         Some((name, rel))
                                     })
                                     .collect();
@@ -1825,7 +1830,18 @@ impl ConfigApp {
                             })
                             .response
                             .on_hover_text(xbemod_common::tr("settings.strategy.csv_hint"));
+
+                        if ui
+                            .button(icons::FOLDER_OPEN)
+                            .on_hover_text(xbemod_common::tr("settings.strategy.csv_open_dir"))
+                            .clicked()
+                        {
+                            let _ = std::process::Command::new("explorer.exe")
+                                .arg(&csv_dir)
+                                .spawn();
+                        }
                     });
+                    ui.weak(xbemod_common::tr("settings.strategy.csv_dir_note"));
                 }
 
                 ui.add_space(8.0);

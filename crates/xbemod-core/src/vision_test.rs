@@ -5716,6 +5716,7 @@ pub async fn test_capital_open_builder_menu(bot: &mut crate::Bot, dry_run: bool)
 /// Draws village diamond, `deploy_bounds`, and every `MAKE` vector (`+` outward green, `0` aqua,
 /// `-` inward spell magenta) to `Logs/attack_crops/csv_preview_overlay.png`.
 pub async fn test_csv_attack_preview(bot: &mut crate::Bot) -> Result<String> {
+    let _ = crate::attack_csv::ensure_csv_attack_dir_and_sample();
     let (csv_path, used_fallback_path) = match bot
         .config
         .attack
@@ -6072,6 +6073,7 @@ pub async fn test_csv_attack_preview(bot: &mut crate::Bot) -> Result<String> {
 /// Vision Tester (LIVE TAP): scan AttackBar on the currently open battle screen and execute
 /// the configured CSV attack script (`attack.csv_file` or `CSV/attack/xbebenkMod-EdragLoon.csv`).
 pub async fn test_csv_attack_execute(bot: &mut crate::Bot) -> Result<String> {
+    let _ = crate::attack_csv::ensure_csv_attack_dir_and_sample();
     let (csv_path, used_fallback_path) = match bot
         .config
         .attack

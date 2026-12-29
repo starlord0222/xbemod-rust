@@ -100,6 +100,58 @@ pub struct WaitCommand {
     pub break_cond: Option<String>,
 }
 
+/// Default directory for user-editable Attack CSV scripts (relative to executable cwd).
+pub const CSV_ATTACK_DIR: &str = "CSV/attack";
+
+/// Filename of the bundled sample Attack CSV script extracted automatically when `CSV/attack/` has no `.csv` files.
+pub const SAMPLE_CSV_FILENAME: &str = "xbebenkMod-EdragLoon.csv";
+
+/// Embedded sample Attack CSV script so single-`.exe` users always get a working template.
+pub const SAMPLE_CSV_CONTENT: &str = include_str!("../../../CSV/attack/xbebenkMod-EdragLoon.csv");
+
+/// Ensure `CSV/attack/` exists and extract the bundled sample `.csv` if the folder contains no `.csv` files yet.
+pub fn ensure_csv_attack_dir_and_sample() -> std::path::PathBuf {
+    let dir = std::path::PathBuf::from(CSV_ATTACK_DIR);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        tracing::warn!("attack_csv: failed to create {}: {}", dir.display(), e);
+        return dir;
+    }
+
+    let has_any_csv = std::fs::read_dir(&dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            let p = entry.path();
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .map_or(false, |ext| ext.eq_ignore_ascii_case("csv"))
+        });
+
+    if !has_any_csv {
+        let sample_path = dir.join(SAMPLE_CSV_FILENAME);
+        match std::fs::write(&sample_path, SAMPLE_CSV_CONTENT) {
+            Ok(()) => {
+                tracing::info!(
+                    "attack_csv: auto-seeded sample script -> {}",
+                    sample_path.display()
+                );
+            }
+            Err(e) => {
+                tracing::warn!(
+                    "attack_csv: failed to seed {}: {}",
+                    sample_path.display(),
+                    e
+                );
+            }
+        }
+    }
+
+    dir
+}
+
 /// Strip inline `;` comments without touching valid `|` fields.
 fn strip_inline_comment(line: &str) -> &str {
     line.split_once(';').map(|(before, _)| before).unwrap_or(line)
@@ -334,6 +386,15 @@ RECALC|
         assert!(matches!(csv.steps[1], CsvStep::Drop(_)));
         assert!(matches!(csv.steps[2], CsvStep::Wait(_)));
         assert!(matches!(csv.steps[3], CsvStep::Recalc));
+    }
+
+    #[test]
+    fn embedded_sample_csv_parses_cleanly() {
+        let csv = parse_attack_csv_str(SAMPLE_CSV_CONTENT).unwrap();
+        assert_eq!(csv.ignored_legacy_lines, 0);
+        assert!(csv.parse_warnings.is_empty());
+        assert!(!csv.make.is_empty());
+        assert!(!csv.drop.is_empty());
     }
 
     #[test]
