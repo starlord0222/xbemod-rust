@@ -9,22 +9,10 @@ pub mod asset_paths {
     pub const DIR: &str = "assets/templates/builderbase";
 
     pub const BOAT_TO_BUILDER: &str = "assets/templates/builderbase/boat_to_builder.png";
-    pub const BOAT_TO_BUILDER_2: &str = "assets/templates/builderbase/boat_to_builder_2.png";
-    pub const BOAT_TO_BUILDER_3: &str = "assets/templates/builderbase/boat_to_builder_3.png";
-    pub const BOAT_TO_BUILDER_TEMPLATES: &[&str] = &[
-        BOAT_TO_BUILDER,
-        BOAT_TO_BUILDER_2,
-        BOAT_TO_BUILDER_3,
-    ];
+    pub const BOAT_TO_BUILDER_PREFIX: &str = "boat_to_builder";
 
     pub const BOAT_TO_MAIN: &str = "assets/templates/builderbase/boat_to_main.png";
-    pub const BOAT_TO_MAIN_2: &str = "assets/templates/builderbase/boat_to_main_2.png";
-    pub const BOAT_TO_MAIN_3: &str = "assets/templates/builderbase/boat_to_main_3.png";
-    pub const BOAT_TO_MAIN_TEMPLATES: &[&str] = &[
-        BOAT_TO_MAIN,
-        BOAT_TO_MAIN_2,
-        BOAT_TO_MAIN_3,
-    ];
+    pub const BOAT_TO_MAIN_PREFIX: &str = "boat_to_main";
 
     pub const CLOCK_TOWER: &str = "assets/templates/builderbase/clock_tower.png";
     pub const CLOCK_TOWER_BOOST_FREE: &str =

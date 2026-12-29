@@ -65,13 +65,52 @@ pub struct BoatDetection {
     pub confidence: f32,
     pub search_rect: RectBounds,
     pub fallback_rect: Rect,
-    pub template_path: &'static str,
+    pub template_path: String,
+    pub template_paths: Vec<String>,
     pub template_exists: bool,
     pub template_match: Option<Match>,
 }
 
 fn rect_is_calibrated(r: Rect) -> bool {
     r.0 > 0 || r.1 > 0 || r.2 > 0 || r.3 > 0
+}
+
+/// Returns `true` when `file_name` matches `<prefix>*.png` (case-insensitive).
+pub fn is_boat_template_filename(file_name: &str, prefix: &str) -> bool {
+    let lower = file_name.to_ascii_lowercase();
+    let lower_prefix = prefix.to_ascii_lowercase();
+    lower.starts_with(&lower_prefix) && lower.ends_with(".png")
+}
+
+/// Auto-load all `<prefix>*.png` boat templates inside `assets/templates/builderbase/`, sorted & deduped.
+pub fn list_boat_templates(prefix: &str) -> Vec<String> {
+    let Ok(paths) = xbemod_vision::assets::list_files(asset_paths::DIR) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = paths
+        .into_iter()
+        .filter_map(|p| {
+            let fname = p.file_name()?.to_str()?;
+            if is_boat_template_filename(fname, prefix) {
+                Some(fname.to_string())
+            } else {
+                None
+            }
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+        .into_iter()
+        .map(|fname| format!("{}/{}", asset_paths::DIR, fname))
+        .collect()
+}
+
+fn short_template_name(path: &str) -> &str {
+    Path::new(path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(path)
 }
 
 /// Detect the Boat on Main Village (`MainKind::Normal` -> `MainKind::Builder`).
@@ -85,7 +124,7 @@ pub fn detect_boat_to_builder(
         screen,
         roi.main_boat_search_rect,
         fallback_rect,
-        asset_paths::BOAT_TO_BUILDER_TEMPLATES,
+        asset_paths::BOAT_TO_BUILDER_PREFIX,
         roi.boat_min_confidence,
     )
 }
@@ -101,7 +140,7 @@ pub fn detect_boat_to_main(
         screen,
         roi.builder_boat_search_rect,
         fallback_rect,
-        asset_paths::BOAT_TO_MAIN_TEMPLATES,
+        asset_paths::BOAT_TO_MAIN_PREFIX,
         roi.boat_min_confidence,
     )
 }
@@ -111,44 +150,68 @@ fn detect_boat_inner(
     screen: &Image,
     search_rect: Rect,
     fallback_rect: Rect,
-    template_paths: &'static [&'static str],
+    template_prefix: &str,
     min_confidence: f32,
 ) -> BoatDetection {
     let bounds = rect_bounds(search_rect);
+    let template_paths = list_boat_templates(template_prefix);
     let matcher = TemplateMatcher {
         min_confidence,
         scales: vec![0.95, 1.0, 1.05],
         ..Default::default()
     };
 
-    let mut first_existing: Option<&'static str> = None;
-    let mut best_match: Option<(&'static str, Match)> = None;
+    let mut best_match: Option<(String, Match)> = None;
+    let mut hits_summary: Vec<String> = Vec::new();
+    let mut load_failed: usize = 0;
 
-    for &tmpl_path in template_paths {
+    for tmpl_path in &template_paths {
         let path = Path::new(tmpl_path);
-        if !xbemod_vision::assets::exists(path) {
-            continue;
-        }
-        if first_existing.is_none() {
-            first_existing = Some(tmpl_path);
-        }
-        if let Ok(tmpl) = Template::load(path) {
-            if let Some(m) = matcher.find_best_region(screen, &tmpl, bounds) {
-                if best_match
-                    .as_ref()
-                    .map_or(true, |(_, bm)| m.confidence > bm.confidence)
-                {
-                    best_match = Some((tmpl_path, m));
+        match Template::load(path) {
+            Ok(tmpl) => {
+                if let Some(m) = matcher.find_best_region(screen, &tmpl, bounds) {
+                    hits_summary.push(format!(
+                        "{}={:.3}",
+                        short_template_name(tmpl_path),
+                        m.confidence
+                    ));
+                    if best_match
+                        .as_ref()
+                        .map_or(true, |(_, bm)| m.confidence > bm.confidence)
+                    {
+                        best_match = Some((tmpl_path.clone(), m));
+                    }
                 }
+            }
+            Err(_) => {
+                load_failed += 1;
             }
         }
     }
 
-    let template_exists = first_existing.is_some();
-    let default_path = first_existing.unwrap_or_else(|| template_paths.first().copied().unwrap_or(""));
+    let template_exists = !template_paths.is_empty();
+    let default_path = template_paths
+        .first()
+        .cloned()
+        .unwrap_or_else(|| format!("{}/{}*.png", asset_paths::DIR, template_prefix));
 
     if let Some((matched_path, m)) = best_match {
         let (cx, cy) = m.center();
+        tracing::info!(
+            "Boat [{}] template HIT scanned={} load_err={} hits=[{}] best={} xy=({},{}) center=({},{}) conf={:.3} scale={:.2} roi={:?}",
+            direction,
+            template_paths.len(),
+            load_failed,
+            hits_summary.join(", "),
+            short_template_name(&matched_path),
+            m.x,
+            m.y,
+            cx,
+            cy,
+            m.confidence,
+            m.scale,
+            bounds
+        );
         return BoatDetection {
             direction,
             target: Some((cx, cy)),
@@ -157,10 +220,21 @@ fn detect_boat_inner(
             search_rect: bounds,
             fallback_rect,
             template_path: matched_path,
+            template_paths,
             template_exists,
             template_match: Some(m),
         };
     }
+
+    tracing::info!(
+        "Boat [{}] template MISS scanned={} load_err={} roi={:?} min_conf={:.2} fallback_calibrated={}",
+        direction,
+        template_paths.len(),
+        load_failed,
+        bounds,
+        min_confidence,
+        rect_is_calibrated(fallback_rect)
+    );
 
     if rect_is_calibrated(fallback_rect) {
         return BoatDetection {
@@ -171,6 +245,7 @@ fn detect_boat_inner(
             search_rect: bounds,
             fallback_rect,
             template_path: default_path,
+            template_paths,
             template_exists,
             template_match: None,
         };
@@ -184,6 +259,7 @@ fn detect_boat_inner(
         search_rect: bounds,
         fallback_rect,
         template_path: default_path,
+        template_paths,
         template_exists,
         template_match: None,
     }
@@ -681,6 +757,17 @@ mod tests {
             clamped_boat_tap_rect((720, 70, 50, 50), MainKind::Normal),
             (720, 70, 50, 50)
         );
+    }
+
+    #[test]
+    fn boat_template_filename_matches_prefix_wildcard() {
+        assert!(is_boat_template_filename("boat_to_builder.png", "boat_to_builder"));
+        assert!(is_boat_template_filename("boat_to_builder_1.png", "boat_to_builder"));
+        assert!(is_boat_template_filename("boat_to_builder_winter.PNG", "boat_to_builder"));
+        assert!(!is_boat_template_filename("boat_to_main.png", "boat_to_builder"));
+        assert!(!is_boat_template_filename("boat_to_builder.txt", "boat_to_builder"));
+        assert!(is_boat_template_filename("boat_to_main_2.png", "boat_to_main"));
+        assert!(is_boat_template_filename("BOAT_TO_MAIN_event.PNG", "boat_to_main"));
     }
 
     #[test]

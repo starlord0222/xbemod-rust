@@ -1989,46 +1989,62 @@ fn draw_boat_probe(
             2,
         );
     }
+    let scanned = det.template_paths.len();
     if let Some(m) = &det.template_match {
         let (cx, cy) = m.center();
+        let name = Path::new(&det.template_path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&det.template_path);
         crate::helpers::pixels::draw_rect(overlay, m.x, m.y, m.w, m.h, (0, 255, 0, 255), 2);
         return format!(
-            "{}:TEMPLATE@({},{},conf={:.2})",
-            det.direction, cx, cy, m.confidence
+            "{}:TEMPLATE[{}]@({},{},conf={:.2},scanned={})",
+            det.direction, name, cx, cy, m.confidence, scanned
         );
     }
 
-    let near_miss = if det.template_exists {
-        Template::load(Path::new(det.template_path))
-            .ok()
-            .and_then(|t| {
-                let probe = TemplateMatcher {
-                    min_confidence: 0.0,
-                    scales: vec![0.95, 1.0, 1.05],
-                    ..Default::default()
-                };
-                probe.find_best_region(screen, &t, det.search_rect)
-            })
-    } else {
-        None
-    };
+    let mut near_miss: Option<(String, xbemod_vision::Match)> = None;
+    if det.template_exists {
+        let probe = TemplateMatcher {
+            min_confidence: 0.0,
+            scales: vec![0.95, 1.0, 1.05],
+            ..Default::default()
+        };
+        for tmpl_path in &det.template_paths {
+            if let Ok(t) = Template::load(Path::new(tmpl_path)) {
+                if let Some(cand) = probe.find_best_region(screen, &t, det.search_rect) {
+                    if near_miss
+                        .as_ref()
+                        .map_or(true, |(_, best)| cand.confidence > best.confidence)
+                    {
+                        let name = Path::new(tmpl_path)
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or(tmpl_path)
+                            .to_string();
+                        near_miss = Some((name, cand));
+                    }
+                }
+            }
+        }
+    }
 
-    if let Some(nm) = near_miss {
+    if let Some((nm_name, nm)) = near_miss {
         let (cx, cy) = nm.center();
         crate::helpers::pixels::draw_rect(overlay, nm.x, nm.y, nm.w, nm.h, (255, 70, 70, 255), 2);
         format!(
-            "{}:{}(target={:?}, near_miss={:.2}@({},{}))",
-            det.direction, det.source, det.target, nm.confidence, cx, cy
+            "{}:{}(target={:?}, near_miss[{}]={:.2}@({},{}), scanned={})",
+            det.direction, det.source, det.target, nm_name, nm.confidence, cx, cy, scanned
         )
     } else {
         format!(
-            "{}:{}(target={:?}, tmpl_exists={})",
-            det.direction, det.source, det.target, det.template_exists
+            "{}:{}(target={:?}, tmpl_exists={}, scanned={})",
+            det.direction, det.source, det.target, det.template_exists, scanned
         )
     }
 }
 
-/// Vision Tester: inspect MainKind & Boat detection (`boat_to_builder.png` / `boat_to_main.png` + fallback rects),
+/// Vision Tester: inspect MainKind & Boat detection (`boat_to_builder*.png` / `boat_to_main*.png` + fallback rects),
 /// saving raw + overlay to `Logs/builderbase_crops/boat_overlay.png`.
 pub async fn test_builderbase_boat_detect(bot: &mut crate::Bot) -> Result<String> {
     if !bot.screenshot_path.as_os_str().is_empty() {
