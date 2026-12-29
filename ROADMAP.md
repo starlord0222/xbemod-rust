@@ -29,7 +29,7 @@ Ringkasan fitur dari referensi `xbeMOD v1.2.6[#140]` (MyBot v7.9.9) yang disepak
 - [ ] **Collect Event (`Cookie`, dll.)**: Tunggu event aktif untuk probe & template.
 - [ ] **Enable Hero Journey**: Collect reward dari tab reward Hero Hall.
 - [ ] **Join Tournament Match (`But No Attack`)**: Masuk match tournament tanpa melakukan serangan penuh.
-- [ ] **Attack CSV**: Audit kode CSV asli dan perluas fleksibilitas runner CSV di Rust.
+- [x] **Attack CSV**: Standalone parser, 8-slice geometry, zoom-aware `diamond/22` scale, multi-slot drain, `RECALC`, targeted `MAKE ... BUILDING`, `HeroAbilityScheduler`, Smart E-Drag Rage cluster adjust, dan Vision Tester preview/execute.
 - [ ] **Builder Base — `Enable Custom Army` & `Attack Side`**: Sementara gunakan alur attack standar saat ini.
 
 ## 4. Masih Dipertimbangkan

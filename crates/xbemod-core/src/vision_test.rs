@@ -6131,7 +6131,7 @@ pub async fn test_csv_attack_execute(bot: &mut crate::Bot) -> Result<String> {
     );
 
     let loot = crate::attack::models::LootInfo::default();
-    let summary = crate::attack::csv::run_csv_attack(bot, &csv, &mut bar, &loot).await?;
+    let summary = crate::attack::csv::run_csv_attack_with_debug(bot, &csv, &mut bar, &loot, true).await?;
 
     let file_name = csv_path
         .file_name()

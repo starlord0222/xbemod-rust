@@ -35,6 +35,316 @@ pub fn diamond_tile_px(diamond: (i32, i32, i32, i32)) -> f32 {
     (dist_edge_to_center / CSV_HALF_VILLAGE_TILES).max(1.0)
 }
 
+/// Half-width/height of the E-Drag pixel scan ROI (`160x160` centered on drop point).
+pub const EDRAG_ROI_HALF: i32 = 80;
+
+/// Maximum pixel shift radius allowed from the planned CSV Rage drop point.
+pub const EDRAG_MAX_SHIFT_PX: i32 = 60;
+
+/// Local density window radius used to locate the heaviest E-Drag pack.
+pub const EDRAG_CLUSTER_WIN_R: i32 = 32;
+
+/// Candidate grid step inside the 60px shift circle.
+pub const EDRAG_GRID_STEP: i32 = 8;
+
+/// Per-channel RGB tolerance for E-Drag electric-cyan pixels.
+pub const EDRAG_COLOR_TOL: i32 = 28;
+
+/// Minimum matched pixel density in a `r=32` window to shift (wing tip=164, pack>=286..630).
+pub const EDRAG_MIN_PEAK_HITS: usize = 250;
+
+/// Core electric-cyan RGB palette for Electro Dragon wings/body (`78FFFF`, `4BCBFF`, `328DFF`).
+pub const EDRAG_CYAN_PALETTE: [(u8, u8, u8); 3] = [
+    (0x78, 0xFF, 0xFF),
+    (0x4B, 0xCB, 0xFF),
+    (0x32, 0x8D, 0xFF),
+];
+
+/// Result of scanning E-Drag electric-cyan pixels in a `160x160` ROI around a Rage drop point.
+#[derive(Debug, Clone)]
+pub struct EdragClusterProbe {
+    pub origin: (i32, i32),
+    pub target: (i32, i32),
+    pub shifted: bool,
+    pub shift_px: f32,
+    pub roi: (i32, i32, i32, i32),
+    pub total_hits: usize,
+    pub peak_hits: usize,
+    pub hit_points: Vec<(i32, i32)>,
+    pub reason: &'static str,
+}
+
+/// Return true if a CSV troop/spell token maps to `RageSpell`.
+pub fn is_rage_spell_name(troop_name: &str) -> bool {
+    let low = troop_name.trim().to_ascii_lowercase();
+    if low == "rspell" || low == "rage" || low == "ragespell" {
+        return true;
+    }
+    unit_aliases(troop_name)
+        .iter()
+        .any(|alias| alias.eq_ignore_ascii_case("RageSpell"))
+}
+
+/// Scan a `160x160` ROI (`x-80, y-80, 160, 160`) around `origin` for E-Drag cyan pixels
+/// and return the densest forward/lateral cluster center within `60px` radius (clamped to `bounds`).
+/// Backward shifts moving away from `diamond` center are forbidden.
+pub fn find_edrag_rage_cluster(
+    img: &Image,
+    origin: (i32, i32),
+    diamond: (i32, i32, i32, i32),
+    bounds: (i32, i32, i32, i32),
+) -> EdragClusterProbe {
+    let (iw, ih) = img.dimensions();
+    let max_ix = iw.saturating_sub(1) as i32;
+    let max_iy = ih.saturating_sub(1) as i32;
+
+    let x0 = (origin.0 - EDRAG_ROI_HALF).clamp(0, max_ix);
+    let y0 = (origin.1 - EDRAG_ROI_HALF).clamp(0, max_iy);
+    let x1 = (origin.0 + EDRAG_ROI_HALF - 1).clamp(0, max_ix);
+    let y1 = (origin.1 + EDRAG_ROI_HALF - 1).clamp(0, max_iy);
+    let roi = (x0, y0, (x1 - x0 + 1).max(0), (y1 - y0 + 1).max(0));
+
+    let mut hit_points: Vec<(i32, i32)> = Vec::new();
+    if x1 >= x0 && y1 >= y0 {
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let p = img.get_pixel(x as u32, y as u32);
+                let r = p[0] as i32;
+                let g = p[1] as i32;
+                let b = p[2] as i32;
+                let matched = EDRAG_CYAN_PALETTE.iter().any(|&(pr, pg, pb)| {
+                    (r - pr as i32).abs() <= EDRAG_COLOR_TOL
+                        && (g - pg as i32).abs() <= EDRAG_COLOR_TOL
+                        && (b - pb as i32).abs() <= EDRAG_COLOR_TOL
+                });
+                if matched {
+                    hit_points.push((x, y));
+                }
+            }
+        }
+    }
+
+    let total_hits = hit_points.len();
+    if total_hits == 0 {
+        return EdragClusterProbe {
+            origin,
+            target: origin,
+            shifted: false,
+            shift_px: 0.0,
+            roi,
+            total_hits: 0,
+            peak_hits: 0,
+            hit_points,
+            reason: "skip_no_hits",
+        };
+    }
+
+    let center_x = (diamond.0 + diamond.1) as f32 * 0.5;
+    let center_y = (diamond.2 + diamond.3) as f32 * 0.5;
+    let to_cx = center_x - origin.0 as f32;
+    let to_cy = center_y - origin.1 as f32;
+    let is_forward_or_lateral = |px: i32, py: i32| -> bool {
+        let sx = (px - origin.0) as f32;
+        let sy = (py - origin.1) as f32;
+        sx * to_cx + sy * to_cy >= 0.0
+    };
+
+    let max_shift_sq = EDRAG_MAX_SHIFT_PX * EDRAG_MAX_SHIFT_PX;
+    let win_r_sq = EDRAG_CLUSTER_WIN_R * EDRAG_CLUSTER_WIN_R;
+    let mut best_score = 0usize;
+    let mut best_center = origin;
+
+    let mut gy = origin.1 - EDRAG_MAX_SHIFT_PX;
+    while gy <= origin.1 + EDRAG_MAX_SHIFT_PX {
+        let mut gx = origin.0 - EDRAG_MAX_SHIFT_PX;
+        while gx <= origin.0 + EDRAG_MAX_SHIFT_PX {
+            let dx0 = gx - origin.0;
+            let dy0 = gy - origin.1;
+            if dx0 * dx0 + dy0 * dy0 <= max_shift_sq
+                && gx >= bounds.0
+                && gx <= bounds.1
+                && gy >= bounds.2
+                && gy <= bounds.3
+                && is_forward_or_lateral(gx, gy)
+            {
+                let mut score = 0usize;
+                let mut sx = 0i64;
+                let mut sy = 0i64;
+                for &(hx, hy) in &hit_points {
+                    let dx = hx - gx;
+                    let dy = hy - gy;
+                    if dx * dx + dy * dy <= win_r_sq {
+                        score += 1;
+                        sx += hx as i64;
+                        sy += hy as i64;
+                    }
+                }
+                if score > best_score {
+                    best_score = score;
+                    let cent = (
+                        (sx as f32 / score as f32).round() as i32,
+                        (sy as f32 / score as f32).round() as i32,
+                    );
+                    best_center = if is_forward_or_lateral(cent.0, cent.1) {
+                        cent
+                    } else {
+                        (gx, gy)
+                    };
+                }
+            }
+            gx += EDRAG_GRID_STEP;
+        }
+        gy += EDRAG_GRID_STEP;
+    }
+
+    if best_score < EDRAG_MIN_PEAK_HITS {
+        return EdragClusterProbe {
+            origin,
+            target: origin,
+            shifted: false,
+            shift_px: 0.0,
+            roi,
+            total_hits,
+            peak_hits: best_score,
+            hit_points,
+            reason: "skip_low_edrag_density",
+        };
+    }
+
+    // Clamp final target inside both 60px shift circle and CSV_DEPLOY_BOUNDS.
+    let dx = (best_center.0 - origin.0) as f32;
+    let dy = (best_center.1 - origin.1) as f32;
+    let dist = (dx * dx + dy * dy).sqrt();
+    let clamped_circle = if dist > EDRAG_MAX_SHIFT_PX as f32 && dist > 0.0 {
+        let scale = EDRAG_MAX_SHIFT_PX as f32 / dist;
+        (
+            (origin.0 as f32 + dx * scale).round() as i32,
+            (origin.1 as f32 + dy * scale).round() as i32,
+        )
+    } else {
+        best_center
+    };
+    let clamped_bounds = (
+        clamped_circle.0.clamp(bounds.0, bounds.1),
+        clamped_circle.1.clamp(bounds.2, bounds.3),
+    );
+    let target = if is_forward_or_lateral(clamped_bounds.0, clamped_bounds.1) {
+        clamped_bounds
+    } else {
+        origin
+    };
+    let final_dx = (target.0 - origin.0) as f32;
+    let final_dy = (target.1 - origin.1) as f32;
+    let shift_px = (final_dx * final_dx + final_dy * final_dy).sqrt();
+    let shifted = target != origin;
+
+    EdragClusterProbe {
+        origin,
+        target,
+        shifted,
+        shift_px,
+        roi,
+        total_hits,
+        peak_hits: best_score,
+        hit_points,
+        reason: if shifted {
+            "ok_shifted"
+        } else {
+            "ok_already_centered"
+        },
+    }
+}
+
+/// Draw ROI (`160x160`), `60px` shift circle, matched cyan pixels, origin cross,
+/// shift arrow, and adjusted target cross onto a debug overlay image.
+pub fn draw_edrag_rage_probe_overlay(
+    overlay: &mut Image,
+    label: &str,
+    probe: &EdragClusterProbe,
+) {
+    let (iw, ih) = overlay.dimensions();
+    for &(hx, hy) in &probe.hit_points {
+        if hx >= 0 && hy >= 0 && (hx as u32) < iw && (hy as u32) < ih {
+            overlay.put_pixel(hx as u32, hy as u32, image::Rgba([255, 0, 255, 255]));
+        }
+    }
+
+    let (rx, ry, rw, rh) = probe.roi;
+    if rw > 0 && rh > 0 {
+        crate::helpers::pixels::draw_rect(
+            overlay,
+            rx,
+            ry,
+            rw as u32,
+            rh as u32,
+            (255, 220, 0, 255),
+            2,
+        );
+    }
+
+    // 60px radius circle approximation (36 segments)
+    let segments = 36usize;
+    let mut prev: Option<(i32, i32)> = None;
+    for s in 0..=segments {
+        let ang = (s as f32 / segments as f32) * std::f32::consts::TAU;
+        let cx = probe.origin.0 + (EDRAG_MAX_SHIFT_PX as f32 * ang.cos()).round() as i32;
+        let cy = probe.origin.1 + (EDRAG_MAX_SHIFT_PX as f32 * ang.sin()).round() as i32;
+        if let Some(p0) = prev {
+            crate::helpers::pixels::draw_line(overlay, p0, (cx, cy), (255, 220, 0, 200), 1);
+        }
+        prev = Some((cx, cy));
+    }
+
+    // Origin cross (cyan)
+    let (ox, oy) = probe.origin;
+    crate::helpers::pixels::draw_line(overlay, (ox - 7, oy), (ox + 7, oy), (0, 255, 255, 255), 2);
+    crate::helpers::pixels::draw_line(overlay, (ox, oy - 7), (ox, oy + 7), (0, 255, 255, 255), 2);
+
+    // Target marker & arrow
+    let (tx, ty) = probe.target;
+    if probe.shifted {
+        crate::helpers::pixels::draw_line(overlay, (ox, oy), (tx, ty), (0, 255, 255, 255), 2);
+        crate::helpers::pixels::draw_line(
+            overlay,
+            (tx - 9, ty - 9),
+            (tx + 9, ty + 9),
+            (40, 255, 80, 255),
+            2,
+        );
+        crate::helpers::pixels::draw_line(
+            overlay,
+            (tx - 9, ty + 9),
+            (tx + 9, ty - 9),
+            (40, 255, 80, 255),
+            2,
+        );
+    } else {
+        crate::helpers::pixels::draw_rect(
+            overlay,
+            tx - 7,
+            ty - 7,
+            15,
+            15,
+            (255, 165, 0, 255),
+            2,
+        );
+    }
+
+    let tag = format!(
+        "{}:pk={} sh={:.0}",
+        label, probe.peak_hits, probe.shift_px
+    );
+    let lx = (rx + 4).clamp(4, 930);
+    let ly = (ry - 11).clamp(32, 740);
+    crate::helpers::pixels::draw_text_5x7(overlay, lx + 1, ly + 1, &tag, 1, (0, 0, 0, 255));
+    let txt_col = if probe.shifted {
+        (40, 255, 80, 255)
+    } else {
+        (255, 200, 80, 255)
+    };
+    crate::helpers::pixels::draw_text_5x7(overlay, lx, ly, &tag, 1, txt_col);
+}
+
 /// Eight half-edges around the village diamond (matches AutoIt `Slice8` / `ParseAttackCSV` table).
 ///
 /// Each variant splits one of the 4 outer edges at its midpoint:
@@ -1211,11 +1521,14 @@ async fn execute_drop_multi_slot(
     cmd: &DropCommand,
     vec_keys: &[String],
     vectors: &HashMap<String, Vec<(i32, i32)>>,
+    diamond: (i32, i32, i32, i32),
     bar: &mut AttackBar,
     fixed_slot_pos: Option<usize>,
     total_qty: u32,
     last_selected_slot: &mut Option<usize>,
     heroes: &mut HeroAbilityScheduler,
+    rage_seq: &mut u32,
+    save_rage_overlays: bool,
 ) -> Result<(u32, bool)> {
     let schedule = build_drop_tap_schedule(vec_keys, vectors, &cmd.index, total_qty);
     if schedule.is_empty() {
@@ -1248,6 +1561,7 @@ async fn execute_drop_multi_slot(
     let mut slot_switches = 0u32;
     let mut exhausted = false;
     let mut primary_name = bar.slots[active_pos].name.clone();
+    let adjust_edrag_rage = is_rage_spell_name(&cmd.troop_name) && cmd.target_building.is_none();
 
     for tap in &schedule {
         if bar.slots[active_pos].amount == 0 {
@@ -1298,8 +1612,85 @@ async fn execute_drop_multi_slot(
             }
         }
 
-        check_control().await?;
-        bot.emulator.tap(tap.x, tap.y).await?;
+        if adjust_edrag_rage {
+            let screen =
+                capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+            let probe =
+                find_edrag_rage_cluster(&screen, (tap.x, tap.y), diamond, CSV_DEPLOY_BOUNDS);
+            *rage_seq += 1;
+            let seq_id = *rage_seq;
+            let (drop_x, drop_y) = probe.target;
+
+            tracing::info!(
+                "CSV RAGE #{}: line={} vec='{}' slot={} origin={:?} target={:?} shifted={} shift={:.1}px total_hits={} peak_hits={} reason={}",
+                seq_id,
+                cmd.line_no,
+                tap.vkey,
+                primary_name,
+                probe.origin,
+                probe.target,
+                probe.shifted,
+                probe.shift_px,
+                probe.total_hits,
+                probe.peak_hits,
+                probe.reason
+            );
+
+            check_control().await?;
+            bot.emulator.tap(drop_x, drop_y).await?;
+
+            if save_rage_overlays {
+                let mut overlay = screen;
+                let tag = format!("R{}-{}", seq_id, tap.vkey);
+                draw_edrag_rage_probe_overlay(&mut overlay, &tag, &probe);
+                let header = format!(
+                    "CSV Rage {} | {}{} | ({},{})->({},{}) | pk={} sh={:.0}px ({})",
+                    seq_id,
+                    tap.vkey,
+                    tap.pt_idx + 1,
+                    probe.origin.0,
+                    probe.origin.1,
+                    probe.target.0,
+                    probe.target.1,
+                    probe.peak_hits,
+                    probe.shift_px,
+                    probe.reason
+                );
+                for hy in 6..30 {
+                    crate::helpers::pixels::draw_line(
+                        &mut overlay,
+                        (8, hy),
+                        (1070, hy),
+                        (0, 0, 0, 255),
+                        1,
+                    );
+                }
+                crate::helpers::pixels::draw_text_5x7(
+                    &mut overlay,
+                    14,
+                    11,
+                    &header,
+                    2,
+                    (255, 255, 255, 255),
+                );
+                let dbg_dir = xbemod_common::logs_path("attack_crops");
+                let out_path = dbg_dir.join(format!("csv_rage_{}.png", seq_id));
+                tokio::task::spawn_blocking(move || {
+                    let _ = std::fs::create_dir_all(&dbg_dir);
+                    if let Err(e) = overlay.save(&out_path) {
+                        tracing::warn!(
+                            "CSV RAGE #{}: failed saving {}: {}",
+                            seq_id,
+                            out_path.display(),
+                            e
+                        );
+                    }
+                });
+            }
+        } else {
+            check_control().await?;
+            bot.emulator.tap(tap.x, tap.y).await?;
+        }
         bar.slots[active_pos].amount -= 1;
         deployed += 1;
         if bar.slots[active_pos].kind == UnitKind::Hero {
@@ -1365,9 +1756,12 @@ async fn execute_drop(
     bot: &mut Bot,
     cmd: &DropCommand,
     vectors: &HashMap<String, Vec<(i32, i32)>>,
+    diamond: (i32, i32, i32, i32),
     bar: &mut AttackBar,
     last_selected_slot: &mut Option<usize>,
     heroes: &mut HeroAbilityScheduler,
+    rage_seq: &mut u32,
+    save_rage_overlays: bool,
 ) -> Result<(u32, bool)> {
     let vec_keys = parse_vector_keys(&cmd.vector);
     if vec_keys.is_empty() {
@@ -1401,11 +1795,14 @@ async fn execute_drop(
                 cmd,
                 &vec_keys,
                 vectors,
+                diamond,
                 bar,
                 Some(pos),
                 avail,
                 last_selected_slot,
                 heroes,
+                rage_seq,
+                save_rage_overlays,
             )
             .await?;
             total_deployed += dep;
@@ -1422,13 +1819,36 @@ async fn execute_drop(
         cmd,
         &vec_keys,
         vectors,
+        diamond,
         bar,
         None,
         total_qty,
         last_selected_slot,
         heroes,
+        rage_seq,
+        save_rage_overlays,
     )
     .await
+}
+
+fn clear_old_csv_rage_overlays() {
+    let dbg_dir = xbemod_common::logs_path("attack_crops");
+    let Ok(entries) = std::fs::read_dir(&dbg_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if let Some(rest) = name.strip_prefix("csv_rage_") {
+            if let Some(num) = rest.strip_suffix(".png") {
+                if !num.is_empty() && num.chars().all(|c| c.is_ascii_digit()) {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+    }
 }
 
 /// Execute a parsed CSV attack script (`MAKE`, `DROP`, `WAIT`, `RECALC`) then monitor battle until ReturnHome.
@@ -1438,7 +1858,22 @@ pub async fn run_csv_attack(
     bar: &mut AttackBar,
     target_loot: &LootInfo,
 ) -> Result<AttackSummary> {
+    let save_rage_overlays = xbemod_common::save_debug_images(bot.config.advanced.debug_images);
+    run_csv_attack_with_debug(bot, csv, bar, target_loot, save_rage_overlays).await
+}
+
+/// Execute a parsed CSV attack script with explicit control over per-Rage overlay saving (`Logs/attack_crops/csv_rage_*.png`).
+pub async fn run_csv_attack_with_debug(
+    bot: &mut Bot,
+    csv: &AttackCsv,
+    bar: &mut AttackBar,
+    target_loot: &LootInfo,
+    save_rage_overlays: bool,
+) -> Result<AttackSummary> {
     let started = Instant::now();
+    if save_rage_overlays {
+        clear_old_csv_rage_overlays();
+    }
     let img = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
     let vs = get_village_size_with_scope(&img, ScanScope::AllSceneries);
     let diamond = vs.diamond.unwrap_or((99, 903, 59, 672));
@@ -1460,6 +1895,7 @@ pub async fn run_csv_attack(
     let mut last_selected_slot: Option<usize> = None;
     let mut heroes = HeroAbilityScheduler::new();
     let mut units_deployed = 0u32;
+    let mut rage_seq = 0u32;
 
     for step in &csv.steps {
         check_control().await?;
@@ -1504,9 +1940,12 @@ pub async fn run_csv_attack(
                     bot,
                     cmd,
                     &vectors,
+                    diamond,
                     bar,
                     &mut last_selected_slot,
                     &mut heroes,
+                    &mut rage_seq,
+                    save_rage_overlays,
                 )
                 .await?;
                 units_deployed += dep;
@@ -1841,5 +2280,48 @@ mod tests {
         sched.shift_for_pause(Duration::from_secs(5));
         let after = sched.next_deadline().unwrap();
         assert_eq!(after.duration_since(before), Duration::from_secs(5));
+    }
+
+    #[test]
+    fn edrag_rage_cluster_shifts_to_dense_cyan_pack_and_forbids_backward_shift() {
+        let diamond = (100, 900, 60, 660); // center=(500, 360)
+        let mut img = Image::from_pixel(1080, 760, image::Rgba([60, 120, 40, 255]));
+        // Dense 24x24 (576 px >= 250) forward of origin (400, 260) toward center (500, 360)
+        for y in 284..308 {
+            for x in 424..448 {
+                img.put_pixel(x, y, image::Rgba([0x4B, 0xCB, 0xFF, 255]));
+            }
+        }
+        let probe = find_edrag_rage_cluster(&img, (400, 260), diamond, CSV_DEPLOY_BOUNDS);
+        assert!(probe.shifted);
+        assert_eq!(probe.reason, "ok_shifted");
+        assert!(probe.peak_hits >= EDRAG_MIN_PEAK_HITS);
+        assert!(probe.shift_px <= EDRAG_MAX_SHIFT_PX as f32 + 0.5);
+        assert!((probe.target.0 - 436).abs() <= 4);
+        assert!((probe.target.1 - 296).abs() <= 4);
+
+        // Dense 24x24 BEHIND origin (200, 200) away from center (500, 360) -> must NOT shift backward
+        let mut img_back = Image::from_pixel(1080, 760, image::Rgba([60, 120, 40, 255]));
+        for y in 154..178 {
+            for x in 154..178 {
+                img_back.put_pixel(x, y, image::Rgba([0x4B, 0xCB, 0xFF, 255]));
+            }
+        }
+        let back_probe = find_edrag_rage_cluster(&img_back, (200, 200), diamond, CSV_DEPLOY_BOUNDS);
+        assert!(!back_probe.shifted);
+        assert_eq!(back_probe.target, (200, 200));
+        assert_eq!(back_probe.reason, "skip_low_edrag_density");
+
+        // Sparse 6x6 patch (36 px < 250) forward should NOT shift
+        let mut img_sparse = Image::from_pixel(1080, 760, image::Rgba([60, 120, 40, 255]));
+        for y in 217..223 {
+            for x in 217..223 {
+                img_sparse.put_pixel(x, y, image::Rgba([0x78, 0xFF, 0xFF, 255]));
+            }
+        }
+        let sparse = find_edrag_rage_cluster(&img_sparse, (200, 200), diamond, CSV_DEPLOY_BOUNDS);
+        assert!(!sparse.shifted);
+        assert_eq!(sparse.target, (200, 200));
+        assert_eq!(sparse.reason, "skip_low_edrag_density");
     }
 }
