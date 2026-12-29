@@ -711,26 +711,6 @@ fn troop_deploy_priority(name: &str) -> (u8, usize) {
     (7, usize::MAX)
 }
 
-pub(crate) fn interpolate_points(
-    start: (i32, i32),
-    end: (i32, i32),
-    count: usize,
-) -> Vec<(i32, i32)> {
-    if count == 0 {
-        return Vec::new();
-    }
-    if count == 1 {
-        return vec![((start.0 + end.0) / 2, (start.1 + end.1) / 2)];
-    }
-    let mut pts = Vec::with_capacity(count);
-    for i in 0..count {
-        let t = i as f32 / (count - 1) as f32;
-        let x = (start.0 as f32 + (end.0 - start.0) as f32 * t).round() as i32;
-        let y = (start.1 as f32 + (end.1 - start.1) as f32 * t).round() as i32;
-        pts.push((x, y));
-    }
-    pts
-}
 
 /// Deploy-safe edge point interpolation: avoids dumping low-count waves (tanks / wall breakers)
 /// on extreme corner vertices by using midpoint cells (`<= 4`) or an inset span (`>= 5`).

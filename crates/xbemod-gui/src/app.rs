@@ -7041,6 +7041,26 @@ impl ConfigApp {
                                 );
                             }
 
+                            if ui
+                                .button(format!("{}  Test CSV Preview", icons::CROSSHAIR))
+                                .on_hover_text(
+                                    "Dry-run preview CSV attack vectors (attack.csv_file or CSV/attack/xbebenkMod-EdragLoon.csv) -> Logs/attack_crops/csv_preview_overlay.png",
+                                )
+                                .clicked()
+                            {
+                                s.add_log("INFO", "VisionTester: running Test CSV Preview...");
+                                s.spawn_vision_task(
+                                    VisionTarget::Attack,
+                                    false,
+                                    false,
+                                    "Running Test CSV Preview...",
+                                    |mut b| async move {
+                                        let msg = xbemod_core::vision_test::test_csv_attack_preview(&mut b).await?;
+                                        Ok(VisionTaskResult::ok(VisionTarget::Attack, msg))
+                                    },
+                                );
+                            }
+
                             if ui.button(format!("{}  Test Enemy Base Size", icons::CROSSHAIR)).clicked() {
                                 s.add_log("INFO", "VisionTester: running Test Enemy Base Size (AllSceneries)...");
                                 s.spawn_vision_task(

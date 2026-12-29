@@ -1,10 +1,11 @@
-//! CSV Attack script executor (MAKE / DROP / WAIT over opponent village diamond).
+//! Standalone CSV Attack executor & dry-run planner (external diamond edge, no redline).
+//!
+//! Intentionally keeps its own geometry, 8-slice mapping, and drop planning helpers
+//! so SmartFarm code is never disturbed.
 
 use crate::attack::models::{AttackBar, AttackSlot, AttackSummary, LootInfo, UnitKind};
-use crate::attack::smart_farm::{
-    edge_from_diamond, interpolate_points, monitor_battle_until_end, Side4,
-};
-use crate::attack_csv::{AttackCsv, CsvStep, DropCommand, MakeCommand};
+use crate::attack::smart_farm::{monitor_battle_until_end, Side4};
+use crate::attack_csv::{parse_u64_range, AttackCsv, CsvStep, DropCommand, MakeCommand};
 use crate::bot::Bot;
 use crate::control::{check_control, sleep_control};
 use crate::helpers::click::rand_range;
@@ -15,126 +16,506 @@ use anyhow::Result;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-fn parse_main_side(forced_side: &str) -> Side4 {
-    let s = forced_side.trim().to_ascii_uppercase();
-    if s.contains("RIGHT-BACK") || s.contains("BACK-RIGHT") || s == "BR" {
-        Side4::BottomRight
-    } else if s.contains("LEFT-BACK") || s.contains("BACK-LEFT") || s == "BL" {
-        Side4::BottomLeft
-    } else if s.contains("RIGHT") || s == "TR" {
-        Side4::TopRight
-    } else {
-        Side4::TopLeft
+/// Safe deploy bounds `(min_x, max_x, min_y, max_y)` calibrated specifically for CSV on 1080x760.
+/// Kept separate from `AttackRoiConfig::deploy_bounds` so SmartFarm stays untouched.
+pub const CSV_DEPLOY_BOUNDS: (i32, i32, i32, i32) = (18, 1062, 58, 635);
+
+/// Half of a standard 44x44 Clash of Clans village (edge midpoint -> village center in tiles).
+pub const CSV_HALF_VILLAGE_TILES: f32 = 22.0;
+
+/// Compute zoom-aware perpendicular pixels-per-tile directly from the detected village diamond.
+pub fn diamond_tile_px(diamond: (i32, i32, i32, i32)) -> f32 {
+    let half_w = ((diamond.1 - diamond.0) as f32 * 0.5).abs().max(1.0);
+    let half_h = ((diamond.3 - diamond.2) as f32 * 0.5).abs().max(1.0);
+    let dist_edge_to_center = 0.5 * (half_w * half_w + half_h * half_h).sqrt();
+    (dist_edge_to_center / CSV_HALF_VILLAGE_TILES).max(1.0)
+}
+
+/// Eight half-edges around the village diamond (matches AutoIt `Slice8` / `ParseAttackCSV` table).
+///
+/// Each variant splits one of the 4 outer edges at its midpoint:
+/// - `UP` = upper half (closer to Top/Left/Right corner above the midpoint)
+/// - `DOWN` = lower half (closer to Bottom/Left/Right corner below the midpoint)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slice8 {
+    TopLeftUp,
+    TopLeftDown,
+    TopRightUp,
+    TopRightDown,
+    BottomLeftUp,
+    BottomLeftDown,
+    BottomRightUp,
+    BottomRightDown,
+}
+
+impl Slice8 {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TopLeftUp => "TOP-LEFT-UP",
+            Self::TopLeftDown => "TOP-LEFT-DOWN",
+            Self::TopRightUp => "TOP-RIGHT-UP",
+            Self::TopRightDown => "TOP-RIGHT-DOWN",
+            Self::BottomLeftUp => "BOTTOM-LEFT-UP",
+            Self::BottomLeftDown => "BOTTOM-LEFT-DOWN",
+            Self::BottomRightUp => "BOTTOM-RIGHT-UP",
+            Self::BottomRightDown => "BOTTOM-RIGHT-DOWN",
+        }
+    }
+
+    pub fn parent_edge(self) -> Side4 {
+        match self {
+            Self::TopLeftUp | Self::TopLeftDown => Side4::TopLeft,
+            Self::TopRightUp | Self::TopRightDown => Side4::TopRight,
+            Self::BottomLeftUp | Self::BottomLeftDown => Side4::BottomLeft,
+            Self::BottomRightUp | Self::BottomRightDown => Side4::BottomRight,
+        }
+    }
+
+    /// Returns `(ext_corner, edge_midpoint)` on the given `diamond = (left, right, top, bottom)`.
+    /// `EXT-INT` runs `ext_corner -> edge_midpoint`; `INT-EXT` runs `edge_midpoint -> ext_corner`.
+    pub fn ext_int_segment(self, diamond: (i32, i32, i32, i32)) -> ((f32, f32), (f32, f32)) {
+        let (left, right, top, bottom) = (
+            diamond.0 as f32,
+            diamond.1 as f32,
+            diamond.2 as f32,
+            diamond.3 as f32,
+        );
+        let mid_x = (left + right) * 0.5;
+        let mid_y = (top + bottom) * 0.5;
+
+        let t = (mid_x, top);
+        let b = (mid_x, bottom);
+        let l = (left, mid_y);
+        let r = (right, mid_y);
+
+        let m_tl = ((l.0 + t.0) * 0.5, (l.1 + t.1) * 0.5);
+        let m_tr = ((t.0 + r.0) * 0.5, (t.1 + r.1) * 0.5);
+        let m_bl = ((l.0 + b.0) * 0.5, (l.1 + b.1) * 0.5);
+        let m_br = ((r.0 + b.0) * 0.5, (r.1 + b.1) * 0.5);
+
+        match self {
+            Self::TopLeftUp => (t, m_tl),
+            Self::TopLeftDown => (l, m_tl),
+            Self::TopRightUp => (t, m_tr),
+            Self::TopRightDown => (r, m_tr),
+            Self::BottomLeftUp => (l, m_bl),
+            Self::BottomLeftDown => (b, m_bl),
+            Self::BottomRightUp => (r, m_br),
+            Self::BottomRightDown => (b, m_br),
+        }
     }
 }
 
-/// Resolve CSV `SIDE` keyword (`FRONT-LEFT`, `FRONT-RIGHT`, `BACK-LEFT`, `BACK-RIGHT`, `TL`, ...)
-/// relative to `main_side`.
-pub fn resolve_csv_side(main_side: Side4, side_str: &str) -> Side4 {
-    let s = side_str.trim().to_ascii_uppercase();
+/// Result of planning a single `MAKE` directive.
+#[derive(Debug, Clone)]
+pub struct PlannedVector {
+    pub line_no: usize,
+    pub vector: String,
+    pub side_raw: String,
+    pub slice8: Option<Slice8>,
+    pub add_tiles: i32,
+    pub versus: String,
+    pub target_building: Option<String>,
+    pub points: Vec<(i32, i32)>,
+    pub skip_reason: Option<String>,
+}
+
+/// Full dry-run preview of a CSV attack script on a concrete diamond/bounds.
+#[derive(Debug, Clone)]
+pub struct CsvDryRunPlan {
+    pub main_side: Side4,
+    pub forced_side_raw: String,
+    pub diamond: (i32, i32, i32, i32),
+    pub deploy_bounds: (i32, i32, i32, i32),
+    pub tile_px: f32,
+    pub vectors: Vec<PlannedVector>,
+    pub ok_count: usize,
+    pub skipped_count: usize,
+}
+
+/// Deterministic helper for `resolve_main_side` (unit tests & reproducible previews).
+pub fn resolve_main_side_deterministic(forced_side: &str, pick_second: bool, quad_idx: u8) -> Side4 {
+    let s = forced_side.trim().to_ascii_uppercase();
     match s.as_str() {
-        "TL" | "TOP-LEFT" => return Side4::TopLeft,
-        "TR" | "TOP-RIGHT" => return Side4::TopRight,
-        "BL" | "BOTTOM-LEFT" => return Side4::BottomLeft,
-        "BR" | "BOTTOM-RIGHT" => return Side4::BottomRight,
+        "TOP-LEFT" | "LEFT-TOP" | "TL" => Side4::TopLeft,
+        "TOP-RIGHT" | "RIGHT-TOP" | "TR" => Side4::TopRight,
+        "BOTTOM-LEFT" | "LEFT-BOTTOM" | "BL" => Side4::BottomLeft,
+        "BOTTOM-RIGHT" | "RIGHT-BOTTOM" | "BR" => Side4::BottomRight,
+        "TOP-RAND" => {
+            if pick_second {
+                Side4::TopRight
+            } else {
+                Side4::TopLeft
+            }
+        }
+        "BOTTOM-RAND" => {
+            if pick_second {
+                Side4::BottomRight
+            } else {
+                Side4::BottomLeft
+            }
+        }
+        "LEFT-RAND" => {
+            if pick_second {
+                Side4::BottomLeft
+            } else {
+                Side4::TopLeft
+            }
+        }
+        "RIGHT-RAND" => {
+            if pick_second {
+                Side4::BottomRight
+            } else {
+                Side4::TopRight
+            }
+        }
+        "RANDOM" => match quad_idx % 4 {
+            0 => Side4::TopLeft,
+            1 => Side4::TopRight,
+            2 => Side4::BottomLeft,
+            _ => Side4::BottomRight,
+        },
+        _ => Side4::TopLeft,
+    }
+}
+
+/// Resolve CSV `SIDE` forced keyword (`TOP-LEFT`, `TOP-RIGHT`, `BOTTOM-LEFT`, `BOTTOM-RIGHT`,
+/// `TOP-RAND`, `BOTTOM-RAND`, `LEFT-RAND`, `RIGHT-RAND`, `RANDOM`).
+pub fn resolve_main_side(forced_side: &str) -> Side4 {
+    let pick_second = rand_range(0, 1) == 1;
+    let quad_idx = rand_range(0, 3).max(0) as u8;
+    resolve_main_side_deterministic(forced_side, pick_second, quad_idx)
+}
+
+/// Resolve CSV `MAKE` side string relative to `main_side` using the exact AutoIt 8-slice table
+/// (`ParseAttackCSV.au3 L824-861`).
+pub fn resolve_csv_slice8(main_side: Side4, side_str: &str) -> Option<Slice8> {
+    let s = side_str.trim().to_ascii_uppercase();
+
+    // Direct absolute slice overrides if explicitly written in custom CSVs
+    match s.as_str() {
+        "TOP-LEFT-UP" | "TL-UP" => return Some(Slice8::TopLeftUp),
+        "TOP-LEFT-DOWN" | "TL-DOWN" => return Some(Slice8::TopLeftDown),
+        "TOP-RIGHT-UP" | "TR-UP" => return Some(Slice8::TopRightUp),
+        "TOP-RIGHT-DOWN" | "TR-DOWN" => return Some(Slice8::TopRightDown),
+        "BOTTOM-LEFT-UP" | "BL-UP" => return Some(Slice8::BottomLeftUp),
+        "BOTTOM-LEFT-DOWN" | "BL-DOWN" => return Some(Slice8::BottomLeftDown),
+        "BOTTOM-RIGHT-UP" | "BR-UP" => return Some(Slice8::BottomRightUp),
+        "BOTTOM-RIGHT-DOWN" | "BR-DOWN" => return Some(Slice8::BottomRightDown),
+        "RANDOM" => {
+            let pick = rand_range(0, 7).max(0) as usize;
+            return Some([
+                Slice8::TopLeftUp,
+                Slice8::TopLeftDown,
+                Slice8::TopRightUp,
+                Slice8::TopRightDown,
+                Slice8::BottomLeftUp,
+                Slice8::BottomLeftDown,
+                Slice8::BottomRightUp,
+                Slice8::BottomRightDown,
+            ][pick]);
+        }
         _ => {}
     }
 
-    // Ring clockwise: TL -> TR -> BR -> BL
-    let ring = [
-        Side4::TopLeft,
-        Side4::TopRight,
-        Side4::BottomRight,
-        Side4::BottomLeft,
-    ];
-    let base = ring.iter().position(|&x| x == main_side).unwrap_or(0);
-
-    if s.starts_with("FRONT-LEFT") || s.starts_with("LEFT-FRONT") {
-        ring[base]
-    } else if s.starts_with("FRONT-RIGHT") || s.starts_with("RIGHT-FRONT") {
-        ring[(base + 1) % 4]
-    } else if s.starts_with("BACK-RIGHT") || s.starts_with("RIGHT-BACK") {
-        ring[(base + 2) % 4]
-    } else if s.starts_with("BACK-LEFT") || s.starts_with("LEFT-BACK") {
-        ring[(base + 3) % 4]
-    } else {
-        ring[base]
-    }
+    let out = match main_side {
+        Side4::TopLeft => match s.as_str() {
+            "FRONT-LEFT" => Slice8::TopLeftUp,
+            "FRONT-RIGHT" => Slice8::TopLeftDown,
+            "RIGHT-FRONT" => Slice8::BottomLeftUp,
+            "RIGHT-BACK" => Slice8::BottomLeftDown,
+            "LEFT-FRONT" => Slice8::TopRightUp,
+            "LEFT-BACK" => Slice8::TopRightDown,
+            "BACK-LEFT" => Slice8::BottomRightUp,
+            "BACK-RIGHT" => Slice8::BottomRightDown,
+            _ => return None,
+        },
+        Side4::TopRight => match s.as_str() {
+            "FRONT-LEFT" => Slice8::TopRightDown,
+            "FRONT-RIGHT" => Slice8::TopRightUp,
+            "RIGHT-FRONT" => Slice8::TopLeftUp,
+            "RIGHT-BACK" => Slice8::TopLeftDown,
+            "LEFT-FRONT" => Slice8::BottomRightUp,
+            "LEFT-BACK" => Slice8::BottomRightDown,
+            "BACK-LEFT" => Slice8::BottomLeftDown,
+            "BACK-RIGHT" => Slice8::BottomLeftUp,
+            _ => return None,
+        },
+        Side4::BottomLeft => match s.as_str() {
+            "FRONT-LEFT" => Slice8::BottomLeftUp,
+            "FRONT-RIGHT" => Slice8::BottomLeftDown,
+            "RIGHT-FRONT" => Slice8::BottomRightDown,
+            "RIGHT-BACK" => Slice8::BottomRightUp,
+            "LEFT-FRONT" => Slice8::TopLeftDown,
+            "LEFT-BACK" => Slice8::TopLeftUp,
+            "BACK-LEFT" => Slice8::TopRightUp,
+            "BACK-RIGHT" => Slice8::TopRightDown,
+            _ => return None,
+        },
+        Side4::BottomRight => match s.as_str() {
+            "FRONT-LEFT" => Slice8::BottomRightDown,
+            "FRONT-RIGHT" => Slice8::BottomRightUp,
+            "RIGHT-FRONT" => Slice8::TopRightDown,
+            "RIGHT-BACK" => Slice8::TopRightUp,
+            "LEFT-FRONT" => Slice8::BottomLeftDown,
+            "LEFT-BACK" => Slice8::BottomLeftUp,
+            "BACK-LEFT" => Slice8::TopLeftDown,
+            "BACK-RIGHT" => Slice8::TopLeftUp,
+            _ => return None,
+        },
+    };
+    Some(out)
 }
 
-fn reorder_versus(mut pts: Vec<(i32, i32)>, versus: &str) -> Vec<(i32, i32)> {
-    let v = versus.trim().to_ascii_uppercase();
-    let n = pts.len();
-    if n <= 2 || v == "IGNORE" || v.is_empty() {
-        return pts;
-    }
-
-    if v == "EXT-INT" {
-        // Outer ends inward: 0, n-1, 1, n-2, ...
-        let mut out = Vec::with_capacity(n);
-        let (mut l, mut r) = (0usize, n - 1);
-        while l <= r {
-            out.push(pts[l]);
-            if l != r {
-                out.push(pts[r]);
-            }
-            if r == 0 {
-                break;
-            }
-            l += 1;
-            r -= 1;
-        }
-        return out;
-    }
-
-    if v == "INT-EXT" {
-        // Center outward
-        let ext = reorder_versus(pts, "EXT-INT");
-        pts = ext.into_iter().rev().collect();
-        return pts;
-    }
-
-    pts
+/// Normalized outward normal for an isometric diamond edge (`+` outward, `-` inward toward center).
+fn isometric_outward_normal(side: Side4, diamond: (i32, i32, i32, i32)) -> (f32, f32) {
+    let half_w = ((diamond.1 - diamond.0) as f32 * 0.5).abs().max(1.0);
+    let half_h = ((diamond.3 - diamond.2) as f32 * 0.5).abs().max(1.0);
+    let (sx, sy) = match side {
+        Side4::TopLeft => (-half_w, -half_h),
+        Side4::TopRight => (half_w, -half_h),
+        Side4::BottomLeft => (-half_w, half_h),
+        Side4::BottomRight => (half_w, half_h),
+    };
+    let len = (sx * sx + sy * sy).sqrt().max(1e-6);
+    (sx / len, sy / len)
 }
 
-fn build_make_vector(
-    cmd: &MakeCommand,
-    diamond: (i32, i32, i32, i32),
-    main_side: Side4,
-    tile_px: i32,
+/// Liang-Barsky segment clipping against `(min_x, max_x, min_y, max_y)`.
+fn clip_segment_to_bounds(
+    a: (f32, f32),
+    b: (f32, f32),
     bounds: (i32, i32, i32, i32),
-) -> Vec<(i32, i32)> {
-    let side = resolve_csv_side(main_side, &cmd.side);
-    let outward = (cmd.add_tiles.max(0) + 1) * tile_px;
-    let (start, end) = edge_from_diamond(diamond, side, outward, bounds);
-    let count = cmd.drop_points.max(1) as usize;
-    let base_pts = interpolate_points(start, end, count);
-    let ordered = reorder_versus(base_pts, &cmd.versus);
+) -> Option<((f32, f32), (f32, f32))> {
+    let (min_x, max_x, min_y, max_y) = (
+        bounds.0 as f32,
+        bounds.1 as f32,
+        bounds.2 as f32,
+        bounds.3 as f32,
+    );
+    let dx = b.0 - a.0;
+    let dy = b.1 - a.1;
+    let mut t0 = 0.0_f32;
+    let mut t1 = 1.0_f32;
 
-    let rx = cmd.random_x as i32;
-    let ry = cmd.random_y as i32;
-    ordered
-        .into_iter()
-        .map(|(x, y)| {
-            let jx = if rx > 0 { x + rand_range(-rx, rx) } else { x };
-            let jy = if ry > 0 { y + rand_range(-ry, ry) } else { y };
-            (jx.clamp(bounds.0, bounds.1), jy.clamp(bounds.2, bounds.3))
+    for (p, q) in [
+        (-dx, a.0 - min_x),
+        (dx, max_x - a.0),
+        (-dy, a.1 - min_y),
+        (dy, max_y - a.1),
+    ] {
+        if p.abs() < 1e-6 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return None;
+                }
+                if r > t0 {
+                    t0 = r;
+                }
+            } else {
+                if r < t0 {
+                    return None;
+                }
+                if r < t1 {
+                    t1 = r;
+                }
+            }
+        }
+    }
+
+    Some(((a.0 + t0 * dx, a.1 + t0 * dy), (a.0 + t1 * dx, a.1 + t1 * dy)))
+}
+
+fn interpolate_f32(a: (f32, f32), b: (f32, f32), count: usize) -> Vec<(i32, i32)> {
+    if count == 0 {
+        return Vec::new();
+    }
+    if count == 1 {
+        return vec![(((a.0 + b.0) * 0.5).round() as i32, ((a.1 + b.1) * 0.5).round() as i32)];
+    }
+    let denom = (count - 1) as f32;
+    (0..count)
+        .map(|i| {
+            let t = i as f32 / denom;
+            (
+                (a.0 + (b.0 - a.0) * t).round() as i32,
+                (a.1 + (b.1 - a.1) * t).round() as i32,
+            )
         })
         .collect()
 }
 
+/// Build a `MAKE` vector directly from the external village diamond edge (no redline).
+///
+/// Positive `add_tiles` pushes outward from the edge; negative `add_tiles` pushes inward
+/// toward the village center (for Spell drops).
+pub fn build_make_vector(
+    cmd: &MakeCommand,
+    diamond: (i32, i32, i32, i32),
+    main_side: Side4,
+    tile_px_override: Option<f32>,
+    bounds: (i32, i32, i32, i32),
+    apply_jitter: bool,
+) -> std::result::Result<(Slice8, Vec<(i32, i32)>), String> {
+    if let Some(bldg) = &cmd.target_building {
+        return Err(format!("building_target_unsupported:{}", bldg));
+    }
+    let Some(slice8) = resolve_csv_slice8(main_side, &cmd.side) else {
+        return Err(format!("unknown_side:{}", cmd.side));
+    };
+
+    let tile_px = tile_px_override
+        .unwrap_or_else(|| diamond_tile_px(diamond))
+        .max(1.0);
+    let (ext_pt, int_pt) = slice8.ext_int_segment(diamond);
+    let (nx, ny) = isometric_outward_normal(slice8.parent_edge(), diamond);
+    let shift = cmd.add_tiles as f32 * tile_px;
+
+    let shifted_ext = (ext_pt.0 + nx * shift, ext_pt.1 + ny * shift);
+    let shifted_int = (int_pt.0 + nx * shift, int_pt.1 + ny * shift);
+
+    let v = cmd.versus.trim().to_ascii_uppercase();
+    let (ordered_a, ordered_b) = if v == "INT-EXT" {
+        (shifted_int, shifted_ext)
+    } else {
+        (shifted_ext, shifted_int)
+    };
+
+    let (p0, p1) = clip_segment_to_bounds(ordered_a, ordered_b, bounds).unwrap_or((
+        (
+            ordered_a.0.clamp(bounds.0 as f32, bounds.1 as f32),
+            ordered_a.1.clamp(bounds.2 as f32, bounds.3 as f32),
+        ),
+        (
+            ordered_b.0.clamp(bounds.0 as f32, bounds.1 as f32),
+            ordered_b.1.clamp(bounds.2 as f32, bounds.3 as f32),
+        ),
+    ));
+
+    let count = cmd.drop_points.max(1) as usize;
+    let mut pts = interpolate_f32(p0, p1, count);
+
+    if apply_jitter {
+        let rx = cmd.random_x as i32;
+        let ry = cmd.random_y as i32;
+        for pt in &mut pts {
+            if rx > 0 {
+                pt.0 += rand_range(-rx, rx);
+            }
+            if ry > 0 {
+                pt.1 += rand_range(-ry, ry);
+            }
+            pt.0 = pt.0.clamp(bounds.0, bounds.1);
+            pt.1 = pt.1.clamp(bounds.2, bounds.3);
+        }
+    } else {
+        for pt in &mut pts {
+            pt.0 = pt.0.clamp(bounds.0, bounds.1);
+            pt.1 = pt.1.clamp(bounds.2, bounds.3);
+        }
+    }
+
+    Ok((slice8, pts))
+}
+
+/// Build a deterministic dry-run plan for all `MAKE` lines in `csv` (for Vision Tester preview).
+pub fn plan_csv_dry_run(
+    csv: &AttackCsv,
+    diamond: (i32, i32, i32, i32),
+    main_side: Side4,
+    tile_px_override: Option<f32>,
+    deploy_bounds: (i32, i32, i32, i32),
+) -> CsvDryRunPlan {
+    let tile_px = tile_px_override
+        .unwrap_or_else(|| diamond_tile_px(diamond))
+        .max(1.0);
+    let mut vectors = Vec::with_capacity(csv.make.len());
+    let mut ok_count = 0usize;
+    let mut skipped_count = 0usize;
+
+    for cmd in &csv.make {
+        match build_make_vector(cmd, diamond, main_side, Some(tile_px), deploy_bounds, false) {
+            Ok((slice8, pts)) => {
+                ok_count += 1;
+                vectors.push(PlannedVector {
+                    line_no: cmd.line_no,
+                    vector: cmd.vector.clone(),
+                    side_raw: cmd.side.clone(),
+                    slice8: Some(slice8),
+                    add_tiles: cmd.add_tiles,
+                    versus: cmd.versus.clone(),
+                    target_building: cmd.target_building.clone(),
+                    points: pts,
+                    skip_reason: None,
+                });
+            }
+            Err(reason) => {
+                skipped_count += 1;
+                vectors.push(PlannedVector {
+                    line_no: cmd.line_no,
+                    vector: cmd.vector.clone(),
+                    side_raw: cmd.side.clone(),
+                    slice8: None,
+                    add_tiles: cmd.add_tiles,
+                    versus: cmd.versus.clone(),
+                    target_building: cmd.target_building.clone(),
+                    points: Vec::new(),
+                    skip_reason: Some(reason),
+                });
+            }
+        }
+    }
+
+    CsvDryRunPlan {
+        main_side,
+        forced_side_raw: csv.side.forced_side.clone(),
+        diamond,
+        deploy_bounds,
+        tile_px,
+        vectors,
+        ok_count,
+        skipped_count,
+    }
+}
+
 /// Parse delay string like `"50-70"` or `"200"` into milliseconds.
 pub fn parse_delay_ms(spec: &str) -> u64 {
-    let s = spec.trim();
-    if s.is_empty() {
-        return 0;
+    let (lo, hi) = parse_u64_range(spec);
+    if lo == hi {
+        lo
+    } else {
+        rand_range(lo.min(i32::MAX as u64) as i32, hi.min(i32::MAX as u64) as i32).max(0) as u64
     }
-    if let Some((a, b)) = s.split_once('-') {
-        let lo: i32 = a.trim().parse().unwrap_or(0);
-        let hi: i32 = b.trim().parse().unwrap_or(lo);
-        return rand_range(lo.min(hi), lo.max(hi)).max(0) as u64;
+}
+
+/// Parse quantity string like `"8"` or `"4-8"` (minimum 1).
+pub fn parse_qty(spec: &str) -> u32 {
+    let (lo, hi) = parse_u64_range(spec);
+    let lo = lo.max(1).min(u32::MAX as u64) as u32;
+    let hi = hi.max(lo as u64).min(u32::MAX as u64) as u32;
+    if lo == hi {
+        lo
+    } else {
+        rand_range(lo as i32, hi as i32).max(1) as u32
     }
-    s.parse::<u64>().unwrap_or(0)
+}
+
+/// Distribute `total_qty` evenly across `num_indices` (AutoIt `qtyxpoint` + `extraunit`).
+pub fn split_qty_across_indices(total_qty: u32, num_indices: usize) -> Vec<u32> {
+    if num_indices == 0 {
+        return Vec::new();
+    }
+    let n = num_indices as u32;
+    let base = total_qty / n;
+    let extra = (total_qty % n) as usize;
+    (0..num_indices)
+        .map(|i| base + if i < extra { 1 } else { 0 })
+        .collect()
 }
 
 /// Parse 1-based point index specification (`"1"`, `"1-5"`, `"1,3,5"`, `"0"` = all).
@@ -166,115 +547,177 @@ pub fn parse_indices(spec: &str, max_len: usize) -> Vec<usize> {
     out
 }
 
-fn parse_vector_keys(spec: &str) -> Vec<char> {
+/// Parse vector selector (`"A"`, `"M-N"`, `"A,C,E"`).
+pub fn parse_vector_keys(spec: &str) -> Vec<String> {
     let s = spec.trim().to_ascii_uppercase();
+    if s.is_empty() {
+        return Vec::new();
+    }
+    if s.contains(',') {
+        return s
+            .split(',')
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
+            .collect();
+    }
     if let Some((a, b)) = s.split_once('-') {
-        let ca = a.trim().chars().next();
-        let cb = b.trim().chars().next();
-        if let (Some(c1), Some(c2)) = (ca, cb) {
-            if c1 <= c2 {
-                return (c1..=c2).collect();
+        let ta = a.trim();
+        let tb = b.trim();
+        if ta.len() == 1 && tb.len() == 1 {
+            let c1 = ta.chars().next().unwrap();
+            let c2 = tb.chars().next().unwrap();
+            if c1.is_ascii_alphabetic() && c2.is_ascii_alphabetic() && c1 <= c2 {
+                return (c1..=c2).map(|c| c.to_string()).collect();
             }
         }
+        return vec![ta.to_string(), tb.to_string()];
     }
-    s.chars().filter(|c| c.is_ascii_alphabetic()).collect()
+    vec![s]
 }
 
-fn unit_aliases(name: &str) -> &'static [&'static str] {
-    match name.to_ascii_lowercase().as_str() {
-        "barb" | "barbarian" => &["Barb", "Barbarian"],
-        "arch" | "archer" => &["Arch", "Archer"],
+/// Complete alias table matching real template stems in `assets/templates/attack_bar/`.
+pub fn unit_aliases(name: &str) -> &'static [&'static str] {
+    match name.trim().to_ascii_lowercase().as_str() {
+        // Normal Elixir / Dark troops
+        "barb" | "barbarian" => &["Barbarian"],
+        "arch" | "archer" => &["Archer"],
         "giant" => &["Giant"],
-        "gobl" | "goblin" => &["Gobl", "Goblin"],
-        "wall" | "wallbreaker" => &["Wall", "WallBreaker"],
-        "ball" | "balloon" => &["Ball", "Balloon"],
-        "wiza" | "wizard" => &["Wiza", "Wizard"],
-        "heal" | "healer" => &["Heal", "Healer"],
-        "drag" | "dragon" => &["Drag", "Dragon"],
-        "pekk" | "pekka" => &["Pekk", "Pekka"],
-        "babyd" | "babydragon" => &["BabyD", "BabyDragon"],
-        "mine" | "miner" => &["Mine", "Miner"],
-        "edrag" | "electrodragon" => &["EDrag", "ElectroDragon"],
+        "gobl" | "goblin" => &["Goblin"],
+        "wall" | "wallbreaker" => &["WallBreaker"],
+        "ball" | "balloon" => &["Balloon"],
+        "wiza" | "wizard" => &["Wizard"],
+        "heal" | "healer" => &["Healer"],
+        "drag" | "dragon" => &["Dragon"],
+        "pekk" | "pekka" => &["Pekka"],
+        "babyd" | "babydragon" => &["BabyDragon"],
+        "mine" | "miner" => &["Miner"],
+        "edrag" | "electrodragon" => &["ElectroDragon"],
         "yeti" => &["Yeti"],
-        "rdrag" | "dragr" | "dragonrider" => &["RDrag", "DragR", "DragonRider"],
-        "etitan" | "electrotitan" => &["ETitan", "ElectroTitan"],
-        "rootr" | "rootrider" => &["RootR", "RootRider"],
-        "thrower" | "throwel" => &["Thrower", "Throwel"],
-        "meteorgolem" => &["MeteorGolem"],
-        "mini" | "minion" => &["Mini", "Minion"],
-        "hogs" | "hogrider" => &["Hogs", "HogRider"],
-        "valk" | "valkyrie" => &["Valk", "Valkyrie"],
-        "gole" | "golem" => &["Gole", "Golem"],
-        "witc" | "witch" => &["Witc", "Witch"],
-        "lava" | "lavahound" => &["Lava", "LavaHound"],
-        "bowl" | "bowler" => &["Bowl", "Bowler"],
-        "iceg" | "icegolem" => &["IceG", "IceGolem"],
-        "hunt" | "headhunter" => &["Hunt", "Headhunter"],
-        "appward" | "apprenticewarden" => &["AppWard", "ApprenticeWarden"],
-        "furn" | "furnace" => &["Furn", "Furnace"],
-        "lspell" | "lightning" | "lightningspell" => &["LSpell", "Lightning", "LightningSpell"],
-        "hspell" | "healspell" | "healingspell" => &["HSpell", "HealSpell", "HealingSpell"],
-        "rspell" | "rage" | "ragespell" => &["RSpell", "Rage", "RageSpell"],
-        "jspell" | "jump" | "jumpspell" => &["JSpell", "Jump", "JumpSpell"],
-        "fspell" | "freeze" | "freezespell" => &["FSpell", "Freeze", "FreezeSpell"],
-        "espell" | "earthquake" | "earthquakespell" => &["ESpell", "Earthquake", "EarthquakeSpell"],
-        "pspell" | "poison" | "poisonspell" => &["PSpell", "Poison", "PoisonSpell"],
-        "haspell" | "haste" | "hastespell" => &["HaSpell", "Haste", "HasteSpell"],
-        "king" | "barbarianking" => &["King", "BarbarianKing"],
-        "queen" | "archerqueen" => &["Queen", "ArcherQueen"],
-        "warden" | "grandwarden" => &["Warden", "GrandWarden"],
-        "champion" | "royalchampion" => &["Champion", "RoyalChampion"],
-        "minionp" | "prince" | "minionprince" => &["MinionP", "Prince", "MinionPrince"],
-        "duke" | "dragonduke" => &["Duke", "DragonDuke"],
+        "rdrag" | "dragr" | "dragonrider" => &["DragonRider"],
+        "etitan" | "electrotitan" => &["ElectroTitan"],
+        "rootr" | "rootrider" => &["RootRider"],
+        "thrower" | "throwel" => &["Thrower"],
+        "meteorgolem" | "mgolem" => &["MeteorGolem"],
+        "druid" => &["Druid"],
+        "mini" | "minion" => &["Minion"],
+        "hogs" | "hogrider" => &["HogRider"],
+        "valk" | "valkyrie" => &["Valkyrie"],
+        "gole" | "golem" => &["Golem"],
+        "witc" | "witch" => &["Witch"],
+        "lava" | "lavahound" => &["LavaHound"],
+        "bowl" | "bowler" => &["Bowler"],
+        "iceg" | "icegolem" => &["IceGolem"],
+        "hunt" | "headhunter" => &["Headhunter"],
+        "appward" | "apprenticewarden" => &["ApprenticeWarden"],
+        "furn" | "furnace" => &["Furnace"],
+        // Super troops
+        "sbarb" | "superbarb" | "superbarbarian" => &["SuperBarbarian"],
+        "sarch" | "superarch" | "superarcher" => &["SuperArcher"],
+        "sgiant" | "supergiant" => &["SuperGiant"],
+        "sgob" | "sgobl" | "sneakygob" | "sneakygoblin" => &["SneakyGoblin"],
+        "swall" | "swallb" | "superwall" | "superwallbreaker" => &["SuperWallBreaker"],
+        "rball" | "rockb" | "rocketball" | "rocketballoon" => &["RocketBalloon"],
+        "swiza" | "superwiz" | "superwizard" => &["SuperWizard"],
+        "sdrag" | "superdrag" | "superdragon" => &["SuperDragon"],
+        "idrag" | "infdrag" | "infernodragon" => &["InfernoDragon"],
+        "smini" | "superminion" => &["SuperMinion"],
+        "svalk" | "supervalk" | "supervalkyrie" => &["SuperValkyrie"],
+        "switc" | "superwitch" => &["SuperWitch"],
+        "ihound" | "icehound" => &["IceHound"],
+        "sbowl" | "superbowl" | "superbowler" => &["SuperBowler"],
+        "sminer" | "smin" | "superminer" => &["SuperMiner"],
+        "shog" | "shogr" | "superhog" | "superhogrider" => &["SuperHogRider"],
+        "syeti" | "superyeti" => &["SuperYeti"],
+        // Spells
+        "lspell" | "lightning" | "lightningspell" => &["LightningSpell"],
+        "hspell" | "healspell" | "healingspell" => &["HealSpell"],
+        "rspell" | "rage" | "ragespell" => &["RageSpell"],
+        "jspell" | "jump" | "jumpspell" => &["JumpSpell"],
+        "fspell" | "freeze" | "freezespell" => &["FreezeSpell"],
+        "cspell" | "clone" | "clonespell" => &["CloneSpell"],
+        "ispell" | "invis" | "invisibility" | "invisibilityspell" => &["InvisibilitySpell"],
+        "rclspell" | "recall" | "recallspell" => &["RecallSpell"],
+        "revspell" | "revive" | "revivespell" => &["ReviveSpell"],
+        "pspell" | "poison" | "poisonspell" => &["PoisonSpell"],
+        "espell" | "earthquake" | "earthquakespell" => &["EarthquakeSpell"],
+        "haspell" | "haste" | "hastespell" => &["HasteSpell"],
+        "skspell" | "skeleton" | "skeletonspell" => &["SkeletonSpell"],
+        "bspell" | "bat" | "batspell" => &["BatSpell"],
+        "ogspell" | "overgrowth" | "overgrowthspell" => &["OverGrowthSpell"],
+        "ibspell" | "iceblock" | "iceblockspell" => &["IceBlockSpell"],
+        "tspell" | "totem" | "totemspell" => &["TotemSpell"],
+        // Heroes
+        "king" | "barbarianking" => &["BarbarianKing"],
+        "queen" | "archerqueen" => &["ArcherQueen"],
+        "warden" | "grandwarden" => &["GrandWarden"],
+        "champion" | "royalchampion" => &["RoyalChampion"],
+        "minionp" | "prince" | "minionprince" => &["MinionPrince"],
+        "duke" | "dragonduke" => &["DragonDuke"],
+        // Sieges & Clan Castle
+        "wallw" | "wallwrecker" => &["WallWrecker"],
+        "battleb" | "battleblimp" => &["BattleBlimp"],
+        "stones" | "stoneslammer" => &["StoneSlammer"],
+        "siegeb" | "siegebarracks" => &["SiegeBarracks"],
+        "logl" | "loglauncher" => &["LogLauncher"],
+        "flamef" | "flameflinger" => &["FlameFlinger"],
+        "battled" | "battledrill" => &["BattleDrill"],
+        "troopl" | "trooplauncher" => &["TroopLauncher"],
         "castle" | "clancastle" | "cc" => &[
-            "Castle", "ClanCastle", "WallW", "WallWrecker", "BattleB", "BattleBlimp",
-            "StoneS", "StoneSlammer", "SiegeB", "SiegeBarracks", "LogL", "LogLauncher",
-            "FlameF", "FlameFlinger", "BattleD", "BattleDrill", "TroopL", "TroopLauncher", "SkyW",
+            "ClanCastle",
+            "WallWrecker",
+            "BattleBlimp",
+            "StoneSlammer",
+            "SiegeBarracks",
+            "LogLauncher",
+            "FlameFlinger",
+            "BattleDrill",
+            "TroopLauncher",
         ],
         _ => &[],
     }
 }
 
-fn find_slot_mut<'a>(bar: &'a mut AttackBar, troop_name: &str) -> Option<&'a mut AttackSlot> {
+fn find_slot_pos(bar: &AttackBar, troop_name: &str) -> Option<usize> {
     let target = troop_name.trim();
     if let Some(pos) = bar
         .slots
         .iter()
         .position(|s| s.amount > 0 && s.name.eq_ignore_ascii_case(target))
     {
-        return Some(&mut bar.slots[pos]);
+        return Some(pos);
     }
-
     let aliases = unit_aliases(target);
-    if let Some(pos) = bar.slots.iter().position(|s| {
-        s.amount > 0
-            && aliases
-                .iter()
-                .any(|a| s.name.eq_ignore_ascii_case(a))
-    }) {
-        return Some(&mut bar.slots[pos]);
-    }
-    None
+    bar.slots.iter().position(|s| {
+        s.amount > 0 && aliases.iter().any(|a| s.name.eq_ignore_ascii_case(a))
+    })
 }
 
-async fn execute_drop(
+async fn execute_drop_for_slot(
     bot: &Bot,
     cmd: &DropCommand,
-    vectors: &HashMap<char, Vec<(i32, i32)>>,
-    bar: &mut AttackBar,
+    vec_keys: &[String],
+    vectors: &HashMap<String, Vec<(i32, i32)>>,
+    slot: &mut AttackSlot,
+    total_qty: u32,
     last_selected_slot: &mut Option<usize>,
     dropped_hero_taps: &mut Vec<(String, i32, i32)>,
 ) -> Result<u32> {
-    let vec_keys = parse_vector_keys(&cmd.vector);
-    if vec_keys.is_empty() {
-        tracing::warn!("CSV DROP: vector kosong '{}'", cmd.vector);
+    let max_len = vec_keys
+        .iter()
+        .filter_map(|k| vectors.get(k).map(|v| v.len()))
+        .max()
+        .unwrap_or(0);
+    let indices = parse_indices(&cmd.index, max_len);
+    if indices.is_empty() {
+        tracing::debug!(
+            "CSV DROP line {}: skip_reason=no_valid_indices vector='{}' index='{}' max_len={}",
+            cmd.line_no,
+            cmd.vector,
+            cmd.index,
+            max_len
+        );
         return Ok(0);
     }
-
-    let Some(slot) = find_slot_mut(bar, &cmd.troop_name) else {
-        tracing::debug!("CSV DROP: troop '{}' tidak tersedia / habis", cmd.troop_name);
-        return Ok(0);
-    };
 
     let slot_idx = slot.slot_index;
     let tap_x = slot.tap_x;
@@ -286,22 +729,45 @@ async fn execute_drop(
         check_control().await?;
         bot.emulator.tap(tap_x, tap_y).await?;
         *last_selected_slot = Some(slot_idx);
-        let change_ms = parse_delay_ms(&cmd.delay_change).max(80);
-        sleep_control(Duration::from_millis(change_ms)).await?;
+        let select_ms = parse_delay_ms(&cmd.delay_change).max(50);
+        sleep_control(Duration::from_millis(select_ms)).await?;
     }
 
+    let qty_plan = split_qty_across_indices(total_qty, indices.len());
     let mut deployed = 0u32;
-    let qty_each = cmd.qty_per_vector.max(1);
 
-    for vkey in vec_keys {
-        let Some(pts) = vectors.get(&vkey) else {
-            tracing::warn!("CSV DROP: vector '{}' belum di-MAKE", vkey);
+    tracing::debug!(
+        "CSV DROP line {}: start {} (avail={}) vectors={:?} indices={:?} qty_total_per_vec={} plan={:?}",
+        cmd.line_no,
+        canonical_name,
+        slot.amount,
+        vec_keys,
+        indices,
+        total_qty,
+        qty_plan
+    );
+
+    // Outer loop = index, inner loop = vector (matches AutoIt DropTroopFromINI symmetrical order)
+    for (i_pos, &pt_idx) in indices.iter().enumerate() {
+        let is_last_index = i_pos + 1 == indices.len();
+        let qty_at_idx = qty_plan[i_pos];
+        if qty_at_idx == 0 {
             continue;
-        };
-        let indices = parse_indices(&cmd.index, pts.len());
-        for idx in indices {
-            let (px, py) = pts[idx];
-            for _ in 0..qty_each {
+        }
+
+        for (v_pos, vkey) in vec_keys.iter().enumerate() {
+            let Some(pts) = vectors.get(vkey) else {
+                tracing::debug!(
+                    "CSV DROP line {}: skip_reason=vector_missing vector='{}'",
+                    cmd.line_no,
+                    vkey
+                );
+                continue;
+            };
+            let Some(&(px, py)) = pts.get(pt_idx) else {
+                continue;
+            };
+            for _ in 0..qty_at_idx {
                 if slot.amount == 0 {
                     break;
                 }
@@ -309,8 +775,18 @@ async fn execute_drop(
                 bot.emulator.tap(px, py).await?;
                 slot.amount -= 1;
                 deployed += 1;
-                let drop_ms = parse_delay_ms(&cmd.delay_drop).max(30);
-                sleep_control(Duration::from_millis(drop_ms)).await?;
+                let drop_ms = parse_delay_ms(&cmd.delay_drop);
+                if drop_ms > 0 {
+                    sleep_control(Duration::from_millis(drop_ms)).await?;
+                }
+            }
+
+            let is_last_vec = v_pos + 1 == vec_keys.len();
+            if is_last_vec && !is_last_index && slot.amount > 0 {
+                let change_ms = parse_delay_ms(&cmd.delay_change);
+                if change_ms > 0 {
+                    sleep_control(Duration::from_millis(change_ms)).await?;
+                }
             }
             if slot.amount == 0 {
                 break;
@@ -331,16 +807,91 @@ async fn execute_drop(
     }
 
     tracing::info!(
-        "CSV DROP: {} x{} pada vector '{}' index '{}'",
+        "CSV DROP line {}: {} x{} on vectors={:?} index='{}' (left={})",
+        cmd.line_no,
         canonical_name,
         deployed,
-        cmd.vector,
-        cmd.index
+        vec_keys,
+        cmd.index,
+        slot.amount
     );
     Ok(deployed)
 }
 
-/// Execute a parsed CSV attack script (`MAKE`, `DROP`, `WAIT`) then monitor battle until ReturnHome.
+async fn execute_drop(
+    bot: &Bot,
+    cmd: &DropCommand,
+    vectors: &HashMap<String, Vec<(i32, i32)>>,
+    bar: &mut AttackBar,
+    last_selected_slot: &mut Option<usize>,
+    dropped_hero_taps: &mut Vec<(String, i32, i32)>,
+) -> Result<u32> {
+    let vec_keys = parse_vector_keys(&cmd.vector);
+    if vec_keys.is_empty() {
+        tracing::warn!(
+            "CSV DROP line {}: skip_reason=empty_vector '{}'",
+            cmd.line_no,
+            cmd.vector
+        );
+        return Ok(0);
+    }
+
+    if !vec_keys.iter().any(|k| vectors.contains_key(k)) {
+        tracing::debug!(
+            "CSV DROP line {}: skip_reason=all_vectors_missing {:?} troop='{}'",
+            cmd.line_no,
+            vec_keys,
+            cmd.troop_name
+        );
+        return Ok(0);
+    }
+
+    if cmd.troop_name.eq_ignore_ascii_case("REMAIN") {
+        let mut total_deployed = 0u32;
+        for pos in 0..bar.slots.len() {
+            if bar.slots[pos].kind != UnitKind::Troop || bar.slots[pos].amount == 0 {
+                continue;
+            }
+            let avail = bar.slots[pos].amount;
+            let qty_per_vec = avail.max(1);
+            total_deployed += execute_drop_for_slot(
+                bot,
+                cmd,
+                &vec_keys,
+                vectors,
+                &mut bar.slots[pos],
+                qty_per_vec,
+                last_selected_slot,
+                dropped_hero_taps,
+            )
+            .await?;
+        }
+        return Ok(total_deployed);
+    }
+
+    let Some(pos) = find_slot_pos(bar, &cmd.troop_name) else {
+        tracing::debug!(
+            "CSV DROP line {}: skip_reason=troop_unavailable '{}'",
+            cmd.line_no,
+            cmd.troop_name
+        );
+        return Ok(0);
+    };
+    let total_qty = parse_qty(&cmd.qty_spec);
+    execute_drop_for_slot(
+        bot,
+        cmd,
+        &vec_keys,
+        vectors,
+        &mut bar.slots[pos],
+        total_qty,
+        last_selected_slot,
+        dropped_hero_taps,
+    )
+    .await
+}
+
+/// Execute a parsed CSV attack script (`MAKE`, `DROP`, `WAIT`, `RECALC`) then monitor battle until ReturnHome.
 pub async fn run_csv_attack(
     bot: &mut Bot,
     csv: &AttackCsv,
@@ -351,17 +902,20 @@ pub async fn run_csv_attack(
     let img = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
     let vs = get_village_size_with_scope(&img, ScanScope::AllSceneries);
     let diamond = vs.diamond.unwrap_or((99, 903, 59, 672));
-    let main_side = parse_main_side(&csv.side.forced_side);
+    let main_side = resolve_main_side(&csv.side.forced_side);
 
     tracing::info!(
-        "CSV Attack: scenery={} diamond={:?} main_side={} steps={}",
+        "CSV Attack: scenery={} diamond={:?} forced='{}' main_side={} steps={} ignored_legacy={} warnings={}",
         vs.scenery,
         diamond,
+        csv.side.forced_side,
         main_side.as_str(),
-        csv.steps.len()
+        csv.steps.len(),
+        csv.ignored_legacy_lines,
+        csv.parse_warnings.len()
     );
 
-    let mut vectors: HashMap<char, Vec<(i32, i32)>> = HashMap::new();
+    let mut vectors: HashMap<String, Vec<(i32, i32)>> = HashMap::new();
     let mut last_selected_slot: Option<usize> = None;
     let mut dropped_hero_taps: Vec<(String, i32, i32)> = Vec::new();
     let mut units_deployed = 0u32;
@@ -370,22 +924,38 @@ pub async fn run_csv_attack(
         check_control().await?;
         match step {
             CsvStep::Make(cmd) => {
-                let pts = build_make_vector(
+                match build_make_vector(
                     cmd,
                     diamond,
                     main_side,
-                    bot.attack_roi.tile_px,
-                    bot.attack_roi.deploy_bounds,
-                );
-                tracing::debug!(
-                    "CSV MAKE '{}': side={} points={} add_tiles={} versus={}",
-                    cmd.vector,
-                    cmd.side,
-                    pts.len(),
-                    cmd.add_tiles,
-                    cmd.versus
-                );
-                vectors.insert(cmd.vector, pts);
+                    None,
+                    CSV_DEPLOY_BOUNDS,
+                    true,
+                ) {
+                    Ok((slice8, pts)) => {
+                        tracing::debug!(
+                            "CSV MAKE line {} '{}': side={} -> {} pts={} add_tiles={} versus={} first={:?} last={:?}",
+                            cmd.line_no,
+                            cmd.vector,
+                            cmd.side,
+                            slice8.as_str(),
+                            pts.len(),
+                            cmd.add_tiles,
+                            cmd.versus,
+                            pts.first(),
+                            pts.last()
+                        );
+                        vectors.insert(cmd.vector.clone(), pts);
+                    }
+                    Err(reason) => {
+                        tracing::debug!(
+                            "CSV MAKE line {} '{}': skip_reason={}",
+                            cmd.line_no,
+                            cmd.vector,
+                            reason
+                        );
+                    }
+                }
             }
             CsvStep::Drop(cmd) => {
                 units_deployed += execute_drop(
@@ -399,10 +969,20 @@ pub async fn run_csv_attack(
                 .await?;
             }
             CsvStep::Wait(cmd) => {
-                if cmd.ms > 0 {
-                    tracing::info!("CSV WAIT {}ms", cmd.ms);
-                    sleep_control(Duration::from_millis(cmd.ms as u64)).await?;
+                let wait_ms = parse_delay_ms(&cmd.ms_spec);
+                if wait_ms > 0 {
+                    tracing::info!(
+                        "CSV WAIT line {}: {}ms (spec='{}', break_cond={:?})",
+                        cmd.line_no,
+                        wait_ms,
+                        cmd.ms_spec,
+                        cmd.break_cond
+                    );
+                    sleep_control(Duration::from_millis(wait_ms)).await?;
                 }
+            }
+            CsvStep::Recalc => {
+                tracing::debug!("CSV RECALC: placeholder (AttackBar re-scan wired in phase 2)");
             }
         }
     }
@@ -429,28 +1009,126 @@ pub async fn run_csv_attack(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::attack_csv::parse_attack_csv_str;
 
     #[test]
-    fn parse_indices_ranges_and_lists() {
+    fn resolve_main_side_supports_top_rand() {
+        assert_eq!(
+            resolve_main_side_deterministic("TOP-RAND", false, 0),
+            Side4::TopLeft
+        );
+        assert_eq!(
+            resolve_main_side_deterministic("TOP-RAND", true, 0),
+            Side4::TopRight
+        );
+        assert_eq!(
+            resolve_main_side_deterministic("BOTTOM-RIGHT", false, 0),
+            Side4::BottomRight
+        );
+    }
+
+    #[test]
+    fn slice8_matches_autoit_top_left_table() {
+        assert_eq!(
+            resolve_csv_slice8(Side4::TopLeft, "FRONT-LEFT"),
+            Some(Slice8::TopLeftUp)
+        );
+        assert_eq!(
+            resolve_csv_slice8(Side4::TopLeft, "FRONT-RIGHT"),
+            Some(Slice8::TopLeftDown)
+        );
+        assert_eq!(
+            resolve_csv_slice8(Side4::TopLeft, "LEFT-FRONT"),
+            Some(Slice8::TopRightUp)
+        );
+        assert_eq!(
+            resolve_csv_slice8(Side4::TopLeft, "RIGHT-FRONT"),
+            Some(Slice8::BottomLeftUp)
+        );
+        assert_eq!(
+            resolve_csv_slice8(Side4::TopLeft, "BACK-LEFT"),
+            Some(Slice8::BottomRightUp)
+        );
+        assert_eq!(
+            resolve_csv_slice8(Side4::TopLeft, "BACK-RIGHT"),
+            Some(Slice8::BottomRightDown)
+        );
+    }
+
+    #[test]
+    fn negative_add_tiles_moves_inward_toward_center() {
+        let diamond = (99, 903, 59, 672);
+        let bounds = (18, 1062, 58, 588);
+        let cx = (diamond.0 + diamond.1) as f32 * 0.5;
+        let cy = (diamond.2 + diamond.3) as f32 * 0.5;
+        let dist_center = |p: (i32, i32)| ((p.0 as f32 - cx).powi(2) + (p.1 as f32 - cy).powi(2)).sqrt();
+
+        let mk = |tiles: i32| MakeCommand {
+            line_no: 1,
+            vector: "O".to_string(),
+            side: "FRONT-LEFT".to_string(),
+            drop_points: 5,
+            add_tiles: tiles,
+            versus: "INT-EXT".to_string(),
+            random_x: 0,
+            random_y: 0,
+            target_building: None,
+        };
+
+        let (_, on_edge) = build_make_vector(&mk(0), diamond, Side4::TopLeft, None, CSV_DEPLOY_BOUNDS, false).unwrap();
+        let (_, outward) = build_make_vector(&mk(2), diamond, Side4::TopLeft, None, CSV_DEPLOY_BOUNDS, false).unwrap();
+        let (_, inward) = build_make_vector(&mk(-12), diamond, Side4::TopLeft, None, CSV_DEPLOY_BOUNDS, false).unwrap();
+
+        assert!(dist_center(outward[0]) > dist_center(on_edge[0]));
+        assert!(dist_center(inward[0]) < dist_center(on_edge[0]));
+        for pt in inward.iter().chain(outward.iter()) {
+            assert!(pt.1 <= bounds.3);
+            assert!(pt.1 >= bounds.2);
+        }
+    }
+
+    #[test]
+    fn parse_indices_and_split_qty() {
         assert_eq!(parse_indices("1-3", 5), vec![0, 1, 2]);
         assert_eq!(parse_indices("2,4", 5), vec![1, 3]);
         assert_eq!(parse_indices("0", 3), vec![0, 1, 2]);
+        assert_eq!(split_qty_across_indices(8, 4), vec![2, 2, 2, 2]);
+        assert_eq!(split_qty_across_indices(10, 4), vec![3, 3, 2, 2]);
     }
 
     #[test]
-    fn reorder_ext_int_works() {
-        let pts = vec![(0, 0), (1, 1), (2, 2), (3, 3), (4, 4)];
-        let ext = reorder_versus(pts.clone(), "EXT-INT");
-        assert_eq!(ext, vec![(0, 0), (4, 4), (1, 1), (3, 3), (2, 2)]);
-        let int = reorder_versus(pts, "INT-EXT");
-        assert_eq!(int, vec![(2, 2), (3, 3), (1, 1), (4, 4), (0, 0)]);
+    fn parse_vector_keys_supports_ranges_and_lists() {
+        assert_eq!(parse_vector_keys("M-N"), vec!["M", "N"]);
+        assert_eq!(parse_vector_keys("A,C,E"), vec!["A", "C", "E"]);
+        assert_eq!(parse_vector_keys("Q"), vec!["Q"]);
     }
 
     #[test]
-    fn side_resolution_clockwise() {
-        assert_eq!(resolve_csv_side(Side4::TopLeft, "FRONT-LEFT"), Side4::TopLeft);
-        assert_eq!(resolve_csv_side(Side4::TopLeft, "FRONT-RIGHT"), Side4::TopRight);
-        assert_eq!(resolve_csv_side(Side4::TopLeft, "BACK-RIGHT"), Side4::BottomRight);
-        assert_eq!(resolve_csv_side(Side4::TopLeft, "BACK-LEFT"), Side4::BottomLeft);
+    fn aliases_cover_common_csv_short_names() {
+        assert_eq!(unit_aliases("SBarb"), &["SuperBarbarian"]);
+        assert_eq!(unit_aliases("SkSpell"), &["SkeletonSpell"]);
+        assert_eq!(unit_aliases("ESpell"), &["EarthquakeSpell"]);
+        assert_eq!(unit_aliases("StoneS"), &["StoneSlammer"]);
+        assert_eq!(unit_aliases("BattleB"), &["BattleBlimp"]);
+        assert_eq!(unit_aliases("FlameF"), &["FlameFlinger"]);
+        assert_eq!(unit_aliases("Duke"), &["DragonDuke"]);
+        assert_eq!(unit_aliases("MinionP"), &["MinionPrince"]);
+    }
+
+    #[test]
+    fn dry_run_skips_building_targets_honestly() {
+        let csv = parse_attack_csv_str(
+            "SIDE|0|0|0|0|0|0|0|TOP-LEFT|\n\
+             MAKE|Q|FRONT-LEFT|10|1|EXT-INT|0|0||\n\
+             MAKE|B|RIGHT-FRONT|1|0|IGNORE|0|0|EAGLE|\n",
+        )
+        .unwrap();
+        let plan = plan_csv_dry_run(&csv, (99, 903, 59, 672), Side4::TopLeft, None, CSV_DEPLOY_BOUNDS);
+        assert_eq!(plan.ok_count, 1);
+        assert_eq!(plan.skipped_count, 1);
+        assert_eq!(
+            plan.vectors[1].skip_reason.as_deref(),
+            Some("building_target_unsupported:EAGLE")
+        );
     }
 }

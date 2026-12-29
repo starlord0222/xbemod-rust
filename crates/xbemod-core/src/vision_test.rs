@@ -5712,3 +5712,337 @@ pub async fn test_capital_open_builder_menu(bot: &mut crate::Bot, dry_run: bool)
     ))
 }
 
+/// Vision Tester: dry-run preview of an Attack CSV script over the current battle screenshot.
+/// Draws village diamond, `deploy_bounds`, and every `MAKE` vector (`+` outward green, `0` aqua,
+/// `-` inward spell magenta) to `Logs/attack_crops/csv_preview_overlay.png`.
+pub async fn test_csv_attack_preview(bot: &mut crate::Bot) -> Result<String> {
+    let (csv_path, used_fallback_path) = match bot
+        .config
+        .attack
+        .csv_file
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(p) => (std::path::PathBuf::from(p), false),
+        None => (
+            std::path::PathBuf::from("CSV/attack/xbebenkMod-EdragLoon.csv"),
+            true,
+        ),
+    };
+
+    if !csv_path.exists() {
+        anyhow::bail!(
+            "CSV file not found: {} (set attack.csv_file or place sample CSV/attack/xbebenkMod-EdragLoon.csv)",
+            csv_path.display()
+        );
+    }
+
+    let csv = crate::attack_csv::parse_attack_csv(&csv_path)?;
+    if !bot.screenshot_path.as_os_str().is_empty() {
+        bot.emulator.take_screenshot(&bot.screenshot_path).await?;
+    }
+    let screen = bot.capture.capture(None).await?;
+
+    let dbg_dir = xbemod_common::logs_path("attack_crops");
+    let _ = std::fs::create_dir_all(&dbg_dir);
+    let _ = screen.save(dbg_dir.join("csv_preview_raw.png"));
+
+    let vs = crate::village::size::get_village_size_with_scope(
+        &screen,
+        crate::village::scenery::ScanScope::AllSceneries,
+    );
+    let diamond_fallback = vs.diamond.is_none();
+    let diamond = vs.diamond.unwrap_or((99, 903, 59, 672));
+    let bounds = crate::attack::csv::CSV_DEPLOY_BOUNDS;
+    let main_side = crate::attack::csv::resolve_main_side(&csv.side.forced_side);
+    let plan = crate::attack::csv::plan_csv_dry_run(&csv, diamond, main_side, None, bounds);
+    let tile_px = plan.tile_px;
+
+    let mut overlay = screen.clone();
+
+    // Draw village diamond (cyan)
+    let (dl, dr, dt, db) = diamond;
+    let mid_x = (dl + dr) / 2;
+    let mid_y = (dt + db) / 2;
+    let cyan = (0, 220, 255, 255);
+    crate::helpers::pixels::draw_line(&mut overlay, (dl, mid_y), (mid_x, dt), cyan, 2);
+    crate::helpers::pixels::draw_line(&mut overlay, (mid_x, dt), (dr, mid_y), cyan, 2);
+    crate::helpers::pixels::draw_line(&mut overlay, (dr, mid_y), (mid_x, db), cyan, 2);
+    crate::helpers::pixels::draw_line(&mut overlay, (mid_x, db), (dl, mid_y), cyan, 2);
+
+    // Draw safe deploy_bounds (yellow)
+    let bw = (bounds.1 - bounds.0).max(1) as u32;
+    let bh = (bounds.3 - bounds.2).max(1) as u32;
+    crate::helpers::pixels::draw_rect(
+        &mut overlay,
+        bounds.0,
+        bounds.2,
+        bw,
+        bh,
+        (255, 220, 0, 255),
+        2,
+    );
+
+    // Draw planned MAKE vectors
+    let mut skip_list: Vec<String> = Vec::new();
+    for v in &plan.vectors {
+        if let Some(reason) = &v.skip_reason {
+            skip_list.push(format!("{}:{}", v.vector, reason));
+            tracing::debug!(
+                "CSVPreview MAKE line {} '{}': SKIP reason={} side={}",
+                v.line_no,
+                v.vector,
+                reason,
+                v.side_raw
+            );
+            continue;
+        }
+        let color = if v.add_tiles > 0 {
+            (40, 255, 90, 255)
+        } else if v.add_tiles == 0 {
+            (0, 255, 220, 255)
+        } else {
+            (255, 70, 255, 255)
+        };
+        for pair in v.points.windows(2) {
+            crate::helpers::pixels::draw_line(&mut overlay, pair[0], pair[1], color, 2);
+        }
+        for (idx, &(px, py)) in v.points.iter().enumerate() {
+            crate::helpers::pixels::draw_rect(&mut overlay, px - 2, py - 2, 5, 5, color, 2);
+            if idx == 0 {
+                crate::helpers::pixels::draw_rect(
+                    &mut overlay,
+                    px - 4,
+                    py - 4,
+                    9,
+                    9,
+                    (255, 255, 255, 255),
+                    1,
+                );
+                let lbl = format!("{}{:+}", v.vector, v.add_tiles);
+                crate::helpers::pixels::draw_text_5x7(
+                    &mut overlay,
+                    (px + 6).clamp(2, 1020),
+                    (py - 6).clamp(2, 740),
+                    &lbl,
+                    1,
+                    color,
+                );
+            }
+        }
+        tracing::debug!(
+            "CSVPreview MAKE line {} '{}': OK slice={:?} add_tiles={} versus={} pts={} first={:?} last={:?}",
+            v.line_no,
+            v.vector,
+            v.slice8.map(|s| s.as_str()),
+            v.add_tiles,
+            v.versus,
+            v.points.len(),
+            v.points.first(),
+            v.points.last()
+        );
+    }
+
+    // Map built vector name -> points so we can draw actual DROP tap markers
+    let mut vec_map: std::collections::HashMap<String, &Vec<(i32, i32)>> =
+        std::collections::HashMap::new();
+    for v in &plan.vectors {
+        if v.skip_reason.is_none() {
+            vec_map.insert(v.vector.clone(), &v.points);
+        }
+    }
+
+    // Track per-pixel label stack count so overlapping drops (e.g. Q10 heroes) stay readable
+    let mut label_stack: std::collections::HashMap<(i32, i32), i32> =
+        std::collections::HashMap::new();
+    let mut drawn_drops: usize = 0;
+
+    // Draw & log simulated DROP plan
+    for d in &csv.drop {
+        let low = d.troop_name.to_ascii_lowercase();
+        let alias = if low == "remain" {
+            "REMAIN_ALL_TROOPS".to_string()
+        } else {
+            let a = crate::attack::csv::unit_aliases(&d.troop_name);
+            if a.is_empty() {
+                "unmapped".to_string()
+            } else {
+                a.join("/")
+            }
+        };
+
+        let is_spell = low.contains("spell");
+        let is_hero = matches!(
+            low.as_str(),
+            "king" | "queen" | "warden" | "champion" | "minionp" | "prince" | "duke"
+        );
+        let is_siege_or_cc = matches!(
+            low.as_str(),
+            "castle"
+                | "clancastle"
+                | "cc"
+                | "wallw"
+                | "battleb"
+                | "stones"
+                | "siegeb"
+                | "logl"
+                | "flamef"
+                | "battled"
+                | "troopl"
+                | "skyw"
+        );
+        let marker_color = if is_spell {
+            (255, 230, 0, 255)
+        } else if is_hero {
+            (0, 255, 255, 255)
+        } else if is_siege_or_cc {
+            (255, 140, 0, 255)
+        } else {
+            (120, 255, 120, 255)
+        };
+        let short_tag = if low == "remain" {
+            "REM".to_string()
+        } else {
+            d.troop_name.chars().take(3).collect::<String>().to_ascii_uppercase()
+        };
+
+        let vec_keys = crate::attack::csv::parse_vector_keys(&d.vector);
+        for vkey in &vec_keys {
+            let Some(pts) = vec_map.get(vkey) else {
+                continue;
+            };
+            let indices = crate::attack::csv::parse_indices(&d.index, pts.len());
+            for pt_idx in indices {
+                let (px, py) = pts[pt_idx];
+                drawn_drops += 1;
+                if is_spell {
+                    crate::helpers::pixels::draw_rect(
+                        &mut overlay,
+                        px - 8,
+                        py - 8,
+                        17,
+                        17,
+                        marker_color,
+                        2,
+                    );
+                    crate::helpers::pixels::draw_rect(
+                        &mut overlay,
+                        px - 3,
+                        py - 3,
+                        7,
+                        7,
+                        (255, 255, 255, 255),
+                        1,
+                    );
+                } else {
+                    crate::helpers::pixels::draw_rect(
+                        &mut overlay,
+                        px - 5,
+                        py - 5,
+                        11,
+                        11,
+                        marker_color,
+                        2,
+                    );
+                }
+                let bucket = (px / 14, py / 14);
+                let stack = *label_stack.get(&bucket).unwrap_or(&0);
+                label_stack.insert(bucket, stack + 1);
+                // Keep dense troop lines compact: label only first 4 stacked tags per bucket
+                if stack < 4 {
+                    let lbl = format!("{}{}:{}", vkey, pt_idx + 1, short_tag);
+                    let lx = (px + 10).clamp(4, 1010);
+                    let ly = (py - 8 + stack * 10).clamp(32, 725);
+                    crate::helpers::pixels::draw_text_5x7(
+                        &mut overlay,
+                        lx + 1,
+                        ly + 1,
+                        &lbl,
+                        1,
+                        (0, 0, 0, 255),
+                    );
+                    crate::helpers::pixels::draw_text_5x7(
+                        &mut overlay,
+                        lx,
+                        ly,
+                        &lbl,
+                        1,
+                        marker_color,
+                    );
+                }
+            }
+        }
+
+        tracing::debug!(
+            "CSVPreview DROP line {}: vec={} idx={} qty={} troop={} ({}) dd={} dc={} sa={}",
+            d.line_no,
+            d.vector,
+            d.index,
+            d.qty_spec,
+            d.troop_name,
+            alias,
+            d.delay_drop,
+            d.delay_change,
+            d.sleep_after
+        );
+    }
+
+    let file_name = csv_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("csv");
+    let header = format!(
+        "CSV {} | side={} | ok={} skip={} drops={} | tile={:.1} bot={}",
+        file_name,
+        main_side.as_str(),
+        plan.ok_count,
+        plan.skipped_count,
+        drawn_drops,
+        tile_px,
+        bounds.3
+    );
+    // Solid dark strip behind header so text never collides with enemy name
+    for hy in 6..30 {
+        crate::helpers::pixels::draw_line(&mut overlay, (8, hy), (1070, hy), (0, 0, 0, 255), 1);
+    }
+    crate::helpers::pixels::draw_text_5x7(&mut overlay, 14, 11, &header, 2, (255, 255, 255, 255));
+    let _ = overlay.save(dbg_dir.join("csv_preview_overlay.png"));
+
+    tracing::info!(
+        "CSVPreview: file={} (fallback={}) scenery={} (diamond_fallback={}) diamond={:?} bounds={:?} tile_px={:.2} forced='{}' main_side={} make_ok={} make_skip={} drops={} waits={} ignored_legacy={} warnings={}",
+        csv_path.display(),
+        used_fallback_path,
+        vs.scenery,
+        diamond_fallback,
+        diamond,
+        bounds,
+        tile_px,
+        csv.side.forced_side,
+        main_side.as_str(),
+        plan.ok_count,
+        plan.skipped_count,
+        csv.drop.len(),
+        csv.wait.len(),
+        csv.ignored_legacy_lines,
+        csv.parse_warnings.len()
+    );
+
+    Ok(format!(
+        "CSV={} ({}) | scenery={}{} | side={} (forced='{}') | MAKE ok={} skip={} [{}] | DROP={} WAIT={} | tile={:.2} bounds={:?} | saved Logs/attack_crops/csv_preview_overlay.png",
+        file_name,
+        if used_fallback_path { "sample" } else { "config" },
+        vs.scenery,
+        if diamond_fallback { "(FALLBACK)" } else { "" },
+        main_side.as_str(),
+        csv.side.forced_side,
+        plan.ok_count,
+        plan.skipped_count,
+        skip_list.join(", "),
+        csv.drop.len(),
+        csv.wait.len(),
+        tile_px,
+        bounds
+    ))
+}
+
