@@ -16,7 +16,7 @@ Ringkasan fitur dari referensi `xbeMOD v1.2.6[#140]` (MyBot v7.9.9) yang disepak
 - [x] **Sell Magic Items (di `MagicItemWindow`)**: Modal seluruh template magic item, jual langsung dari `MagicItemWindow` (bukan dari Daily Bonus) untuk menambah gems dan membersihkan tombol boost hero/troop saat attack.
 - [ ] **Auto Request Specific Troop**: Edit isi slot request Clan Castle (Troop/Spell/Siege + qty) langsung di popup request CoC.
 - [ ] **Hero Preference (Main Village)**: Pilih hero yang diinginkan; pengecekan & perubahan dilakukan di `ArmyOverview` sebelum berangkat attack.
-- [ ] **Siege Preference (Main Village)**: Cek Siege di attack bar; jika tidak sesuai preference, switch ke Siege pilihan.
+- [x] **Siege Preference (Main Village)**: Cek Siege di attack bar; jika tidak sesuai preference, switch ke Siege pilihan.
 - [ ] **Auto Upgrade — Books & Pet Potion**:
   - [ ] `Book of Fighting` (`> X days`)
   - [ ] `Book of Spell` (`> X days`)
@@ -34,7 +34,7 @@ Ringkasan fitur dari referensi `xbeMOD v1.2.6[#140]` (MyBot v7.9.9) yang disepak
 - [ ] **Collect Event (`Cookie`, dll.)**: Tunggu event aktif untuk probe & template.
 - [ ] **Enable Hero Journey**: Collect reward dari tab reward Hero Hall.
 - [ ] **Join Tournament Match (`But No Attack`)**: Masuk match tournament tanpa melakukan serangan penuh.
-- [x] **Attack CSV**: Standalone parser, 8-slice geometry, zoom-aware `diamond/22` scale, multi-slot drain, `RECALC`, targeted `MAKE ... BUILDING`, `HeroAbilityScheduler`, Smart E-Drag Rage cluster adjust, dan Vision Tester preview/execute.
+- [x] **Attack CSV**: Standalone parser, 8-slice geometry, zoom-aware `diamond/22` scale, multi-slot drain, targeted `MAKE ... BUILDING`, `HeroAbilityScheduler`, Smart E-Drag Rage cluster adjust, universal 2-pass leftover sweep, dan Vision Tester preview/execute.
 - [ ] **Builder Base — `Enable Custom Army` & `Attack Side`**: Sementara gunakan alur attack standar saat ini.
 
 ## 4. Masih Dipertimbangkan
