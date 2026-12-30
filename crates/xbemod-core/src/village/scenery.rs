@@ -20,7 +20,7 @@ pub struct SceneryRef {
 }
 
 pub const VILLAGE_REF_SIZE: &[SceneryRef] = &[
-    SceneryRef { code: "DS", name: "Classic", stone2tree_dist: 692.03, diamond_left: 120, diamond_right: 942, diamond_top: 61, diamond_bottom: 678, calibrated_1080: true },
+    SceneryRef { code: "DS", name: "Classic", stone2tree_dist: 679.61, diamond_left: 131, diamond_right: 953, diamond_top: 54, diamond_bottom: 677, calibrated_1080: true },
     SceneryRef { code: "DM", name: "Classic Meteor", stone2tree_dist: 732.01, diamond_left: 119, diamond_right: 961, diamond_top: 41, diamond_bottom: 669, calibrated_1080: true },
     SceneryRef { code: "CS", name: "Classic Skeleton", stone2tree_dist: 729.81, diamond_left: 109, diamond_right: 942, diamond_top: 49, diamond_bottom: 677, calibrated_1080: true },
     SceneryRef { code: "JS", name: "Jungle", stone2tree_dist: 655.46, diamond_left: 131, diamond_right: 955, diamond_top: 47, diamond_bottom: 666, calibrated_1080: true },
@@ -48,7 +48,7 @@ pub const VILLAGE_REF_SIZE: &[SceneryRef] = &[
     SceneryRef { code: "DE", name: "Dragon Escape", stone2tree_dist: 763.63, diamond_left: 119, diamond_right: 961, diamond_top: 41, diamond_bottom: 669, calibrated_1080: true },
     SceneryRef { code: "10", name: "10th Clasivery", stone2tree_dist: 663.67, diamond_left: 119, diamond_right: 961, diamond_top: 40, diamond_bottom: 669, calibrated_1080: true },
     SceneryRef { code: "CF", name: "Clash Fest", stone2tree_dist: 645.82, diamond_left: 119, diamond_right: 961, diamond_top: 40, diamond_bottom: 669, calibrated_1080: true },
-    SceneryRef { code: "SP", name: "Spooky", stone2tree_dist: 663.80, diamond_left: 119, diamond_right: 961, diamond_top: 40, diamond_bottom: 669, calibrated_1080: true },
+    SceneryRef { code: "SP", name: "Spooky", stone2tree_dist: 763.74, diamond_left: 142, diamond_right: 957, diamond_top: 57, diamond_bottom: 669, calibrated_1080: true },
     SceneryRef { code: "W1", name: "Scenery1", stone2tree_dist: 631.32, diamond_left: 119, diamond_right: 960, diamond_top: 56, diamond_bottom: 678, calibrated_1080: true },
     SceneryRef { code: "W2", name: "Scenery2", stone2tree_dist: 648.19, diamond_left: 152, diamond_right: 924, diamond_top: 71, diamond_bottom: 647, calibrated_1080: true },
     SceneryRef { code: "W3", name: "Scenery3", stone2tree_dist: 657.60, diamond_left: 142, diamond_right: 940, diamond_top: 71, diamond_bottom: 665, calibrated_1080: true },
