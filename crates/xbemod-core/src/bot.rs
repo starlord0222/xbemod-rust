@@ -1920,17 +1920,23 @@ impl Bot {
             }
             crate::capital::CapitalRoutineOutcome::RaidNeedsStart { report } => {
                 self.record_capital_outcome("NeedsStart", None, report.as_ref(), None);
-                let detail = xbemod_common::tr_fmt(
-                    "notify.capital_needs_start_detail",
-                    &[("report", &fmt_report(&report))],
-                );
-                self.notifier.notify_manual_action(
-                    xbemod_common::tr("notify.capital_needs_start_title"),
-                    &detail,
-                    Some(format!("capital_needs_start_{}", acc_slot)),
-                    Duration::from_secs(6 * 3600),
-                    None,
-                );
+                if crate::capital::is_raid_weekend_notify_day() {
+                    let detail = xbemod_common::tr_fmt(
+                        "notify.capital_needs_start_detail",
+                        &[("report", &fmt_report(&report))],
+                    );
+                    self.notifier.notify_manual_action(
+                        xbemod_common::tr("notify.capital_needs_start_title"),
+                        &detail,
+                        Some(format!("capital_needs_start_{}", acc_slot)),
+                        Duration::from_secs(6 * 3600),
+                        None,
+                    );
+                } else {
+                    tracing::info!(
+                        "Capital routine: RaidNeedsStart outside Fri-Sun weekend; suppressing Discord alert"
+                    );
+                }
             }
             crate::capital::CapitalRoutineOutcome::NoSuperMiner { battles_run, report } => {
                 self.record_capital_outcome("NoMiner", None, report.as_ref(), None);

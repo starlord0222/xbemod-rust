@@ -2159,9 +2159,65 @@ pub async fn run_capital_routine(bot: &mut Bot) -> Result<CapitalRoutineOutcome>
     })
 }
 
+#[inline]
+pub(crate) fn is_fri_sat_sun(day_of_week: u16) -> bool {
+    matches!(day_of_week, 0 | 5 | 6)
+}
+
+#[cfg(windows)]
+fn local_day_of_week() -> u16 {
+    #[repr(C)]
+    struct SystemTimeWin {
+        w_year: u16,
+        w_month: u16,
+        w_day_of_week: u16,
+        w_day: u16,
+        w_hour: u16,
+        w_minute: u16,
+        w_second: u16,
+        w_milliseconds: u16,
+    }
+    extern "system" {
+        fn GetLocalTime(lp_system_time: *mut SystemTimeWin);
+    }
+    let mut st = SystemTimeWin {
+        w_year: 0,
+        w_month: 0,
+        w_day_of_week: 0,
+        w_day: 0,
+        w_hour: 0,
+        w_minute: 0,
+        w_second: 0,
+        w_milliseconds: 0,
+    };
+    unsafe { GetLocalTime(&mut st) };
+    st.w_day_of_week
+}
+
+#[cfg(not(windows))]
+fn local_day_of_week() -> u16 {
+    1
+}
+
+/// Returns `true` when local PC weekday is Friday (`5`), Saturday (`6`), or Sunday (`0`).
+pub fn is_raid_weekend_notify_day() -> bool {
+    is_fri_sat_sun(local_day_of_week())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weekend_notify_day_matches_fri_sat_sun_only() {
+        assert!(is_fri_sat_sun(0)); // Sunday
+        assert!(!is_fri_sat_sun(1)); // Monday
+        assert!(!is_fri_sat_sun(2)); // Tuesday
+        assert!(!is_fri_sat_sun(3)); // Wednesday
+        assert!(!is_fri_sat_sun(4)); // Thursday
+        assert!(is_fri_sat_sun(5)); // Friday
+        assert!(is_fri_sat_sun(6)); // Saturday
+    }
 
     #[test]
     fn parse_destruction_pct_accepts_0_to_100_only() {
