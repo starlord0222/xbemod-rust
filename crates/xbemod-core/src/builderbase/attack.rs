@@ -1308,6 +1308,9 @@ pub async fn run_builder_base_attack_loop(
                 )
                 .await;
             }
+            if bot.config.donate.request_enabled || bot.config.donate.donate_enabled {
+                crate::donate::maybe_run_chat_routine(bot).await?;
+            }
         }
     }
 

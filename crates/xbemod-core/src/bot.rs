@@ -222,6 +222,8 @@ pub struct Bot {
     visit_attacks_done: u8,
     last_log_cleanup: Instant,
     obstacle_stuck_restarts: u8,
+    /// Re-entrancy guard while running clan chat Donate/Request routine.
+    pub(crate) in_chat_routine: bool,
     /// Discord webhook notifier (non-blocking, with cooldowns).
     pub notifier: crate::notify::Notifier,
     last_loot_summary_notify: Option<Instant>,
@@ -493,6 +495,7 @@ impl Bot {
             visit_attacks_done: 0,
             last_log_cleanup: Instant::now(),
             obstacle_stuck_restarts: 0,
+            in_chat_routine: false,
             notifier,
             last_loot_summary_notify: None,
             stop_reason: None,
@@ -504,6 +507,17 @@ impl Bot {
     }
 
     /// Ensure emulator and game are both running, focused, and on a usable screen.
+    /// Opportunistic chat badge check + donate/request combo on MainScreen (Normal or BuilderBase).
+    pub(crate) async fn maybe_check_chat_on_main_screen(&mut self) -> Result<()> {
+        if self.in_chat_routine {
+            return Ok(());
+        }
+        if !self.config.donate.request_enabled && !self.config.donate.donate_enabled {
+            return Ok(());
+        }
+        crate::donate::maybe_run_chat_routine(self).await
+    }
+
     pub async fn ensure_ready(&mut self) -> Result<()> {
         self.emulator.ensure_ready().await?;
 
@@ -2698,6 +2712,10 @@ impl Bot {
                 return Ok(cont);
             }
         }
+        self.maybe_check_chat_on_main_screen().await?;
+        if let Some(cont) = self.check_abort() {
+            return Ok(cont);
+        }
 
         // 7. Post-attack village checks (Daily Bonus, Achievements, Free Magic Items, Clan Capital Gold, Clear Obstacles)
         self.check_daily_bonus().await?;
@@ -2706,6 +2724,10 @@ impl Bot {
         self.collect_clan_capital_gold().await?;
         self.check_trader().await?;
         self.check_clear_obstacles().await?;
+        self.maybe_check_chat_on_main_screen().await?;
+        if let Some(cont) = self.check_abort() {
+            return Ok(cont);
+        }
 
         // 8. Check Wall Upgrade (duluan) lalu Auto-Upgrade terpadu (jalan jika baru selesai attack atau cooldown due)
         let upgrade_due = self
@@ -2739,6 +2761,11 @@ impl Bot {
             halted = still_halted;
         }
 
+        self.maybe_check_chat_on_main_screen().await?;
+        if let Some(cont) = self.check_abort() {
+            return Ok(cont);
+        }
+
         // 8b. Clan Games routine (skip reopening if a challenge is active or switch already requested)
         if !self.cg_active_bb_challenge
             && !self.cg_active_mv_challenge
@@ -2754,6 +2781,10 @@ impl Bot {
 
         // 9. Builder Base routine
         self.builderbase_routine().await?;
+        self.maybe_check_chat_on_main_screen().await?;
+        if let Some(cont) = self.check_abort() {
+            return Ok(cont);
+        }
 
         // 9b. Clan Capital Raid routine
         self.capital_attack_routine().await?;

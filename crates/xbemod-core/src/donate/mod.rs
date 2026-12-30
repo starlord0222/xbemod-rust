@@ -968,19 +968,24 @@ fn resolve_elixir_for_donate(
     screen_opt: Option<&Image>,
 ) -> Option<u64> {
     if let Some(screen) = screen_opt {
-        let vcfg = crate::village::report::VillageConfig::default();
-        let read = {
-            let ocr = bot.auto_upgrade_ocr.borrow();
-            crate::village::report::read_main_elixir_from_image(
-                screen,
-                &ocr,
-                &vcfg,
-                &bot.screen_cfg,
-            )
-        };
-        if let Some(el) = read {
-            bot.update_cached_elixir(el);
-            return Some(el);
+        let analyzer = ColorAnalyzer::new();
+        let is_normal = crate::screen::check_main_screen(&analyzer, screen, &bot.screen_cfg)
+            == Some(crate::screen::MainKind::Normal);
+        if is_normal {
+            let vcfg = crate::village::report::VillageConfig::default();
+            let read = {
+                let ocr = bot.auto_upgrade_ocr.borrow();
+                crate::village::report::read_main_elixir_from_image(
+                    screen,
+                    &ocr,
+                    &vcfg,
+                    &bot.screen_cfg,
+                )
+            };
+            if let Some(el) = read {
+                bot.update_cached_elixir(el);
+                return Some(el);
+            }
         }
     }
     bot.last_village_report.as_ref().map(|r| r.elixir)
@@ -1018,11 +1023,23 @@ pub async fn run_donate_cc(bot: &mut Bot) -> Result<usize> {
 /// - If badge is present & Elixir allows -> donate first, then request if due.
 /// - Otherwise if request is due -> request first, then donate if Elixir allows.
 pub async fn maybe_run_chat_routine(bot: &mut Bot) -> Result<()> {
+    if bot.in_chat_routine {
+        return Ok(());
+    }
     let donate_cfg = bot.config.donate.clone();
     if !donate_cfg.request_enabled && !donate_cfg.donate_enabled {
         return Ok(());
     }
+    bot.in_chat_routine = true;
+    let res = maybe_run_chat_routine_inner(bot, &donate_cfg).await;
+    bot.in_chat_routine = false;
+    res
+}
 
+async fn maybe_run_chat_routine_inner(
+    bot: &mut Bot,
+    donate_cfg: &xbemod_common::config::DonateConfig,
+) -> Result<()> {
     let request_due = donate_cfg.request_enabled
         && bot
             .last_request
@@ -1035,14 +1052,24 @@ pub async fn maybe_run_chat_routine(bot: &mut Bot) -> Result<()> {
         None
     };
 
+    let main_kind = main_screen_opt.as_ref().and_then(|s| {
+        let analyzer = ColorAnalyzer::new();
+        crate::screen::check_main_screen(&analyzer, s, &bot.screen_cfg)
+    });
+    if donate_cfg.donate_enabled && main_kind.is_none() {
+        tracing::debug!("donate: skip badge check (screen is not MainScreen Normal/BuilderBase)");
+        return Ok(());
+    }
+
     let mut donate_allowed = donate_cfg.donate_enabled;
     if donate_allowed && donate_cfg.min_elixir_to_donate > 0 {
         if let Some(el) = resolve_elixir_for_donate(bot, main_screen_opt.as_ref()) {
             if el < donate_cfg.min_elixir_to_donate {
                 tracing::info!(
-                    "donate: skipping donate because Elixir ({}) < min_elixir_to_donate ({})",
+                    "donate: skipping donate because Elixir ({}) < min_elixir_to_donate ({}) [kind={:?}]",
                     el,
-                    donate_cfg.min_elixir_to_donate
+                    donate_cfg.min_elixir_to_donate,
+                    main_kind
                 );
                 donate_allowed = false;
             }
@@ -1062,13 +1089,17 @@ pub async fn maybe_run_chat_routine(bot: &mut Bot) -> Result<()> {
         .unwrap_or(false);
     let raw_badge = badge_state == Some(true);
     if raw_badge && badge_cooldown && !request_due {
-        tracing::debug!("donate: red badge active but 60s empty-donate cooldown active, skip");
+        tracing::debug!(
+            "donate: red badge active on {:?} but 60s empty-donate cooldown active, skip",
+            main_kind
+        );
         return Ok(());
     }
     let has_badge = raw_badge && !badge_cooldown;
     if has_badge {
         tracing::info!(
-            "donate: new chat red badge detected on MainScreen -> prioritizing donatecc"
+            "donate: new chat red badge detected on {:?} -> prioritizing donatecc",
+            main_kind
         );
     }
 
