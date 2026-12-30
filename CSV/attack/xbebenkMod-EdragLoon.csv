@@ -70,6 +70,7 @@ DROP  |B          |1          |1          |FSpell     |0          |50-70      |3
 DROP  |D          |9          |1          |Champion   |0          |50-70      |150-200    |           |           |           |      	  |
 DROP  |K          |1          |1          |FSpell     |0          |50-70      |1000-1500  |INFERNO    |           |           |           |
 DROP  |P          |1          |1          |FSpell     |0          |50-70      |1000-1500  |TOWNHALL   |           |           |           |
+WAIT  |3000       |           |           |           |           |           |           |           |           |           |           |
 DROP  |U          |1          |1          |RSpell     |0          |50-70      |500        |           |           |           |           |
 DROP  |U          |5          |1          |RSpell     |0          |50-70      |500        |           |           |           |           |
 DROP  |V          |4          |1          |RSpell     |0          |50-70      |2000       |           |           |           |           |
