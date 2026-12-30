@@ -667,7 +667,7 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
     let mut last_confirm_tap = tokio::time::Instant::now();
     let mut main_screen_streak = 0usize;
     let mut last_step: Option<ScreenStep> = None;
-    let mut last_frame: Option<Image> = None;
+    let mut last_frame: Option<Image>;
 
     loop {
         deadline += check_control().await?;
