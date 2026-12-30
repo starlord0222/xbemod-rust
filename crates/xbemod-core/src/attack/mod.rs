@@ -7,6 +7,7 @@ pub mod report;
 pub mod roi;
 pub mod runner;
 pub mod search;
+pub mod siege;
 pub mod smart_farm;
 pub mod spells;
 
@@ -20,4 +21,5 @@ pub use search::{
     click_next_base, end_battle_and_return_home, enter_search, matches_search_filters,
     end_battle_and_return_home_with_report, read_enemy_loot, read_return_home_loot, read_win_bonus, run_village_search, ReturnHomeReportLoot,
 };
+pub use siege::{ensure_preferred_siege, SiegeSwitchOutcome, SIEGE_CATALOG};
 pub use smart_farm::{inspect_battle_ebo, inspect_smartfarm_plan, run_smart_farm, BattleEboSnapshot, SmartFarmInspectReport};

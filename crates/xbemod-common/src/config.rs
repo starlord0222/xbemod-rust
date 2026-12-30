@@ -356,6 +356,9 @@ pub struct AttackConfig {
     pub csv_file: Option<String>,
     /// Enable emergency 46-49% Lightning rescue zap when stuck at 0 stars.
     pub smart_zap: bool,
+    /// Preferred Siege Machine stem to switch to before MV attack deploy (`""` = Auto / no switch).
+    #[serde(default)]
+    pub preferred_siege: String,
     /// Fallback delay (seconds) after hero drop if hero name is unknown.
     pub hero_ability_delay_secs: u64,
     /// Per-hero ability activation delays (seconds after each hero is dropped).
@@ -374,6 +377,7 @@ impl Default for AttackConfig {
             strategy: "SmartFarm".to_string(),
             csv_file: None,
             smart_zap: false,
+            preferred_siege: String::new(),
             hero_ability_delay_secs: 12,
             hero_delays: HeroAbilityDelays::default(),
             use_saved_army: false,

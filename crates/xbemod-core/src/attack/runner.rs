@@ -57,6 +57,61 @@ pub async fn run_attack_cycle(bot: &mut Bot) -> Result<Option<AttackSummary>> {
 
             wait_until_boost_buttons_gone(bot, Some(&img)).await?;
             crate::control::check_control().await?;
+            let preferred_siege = bot.config.attack.preferred_siege.clone();
+            if !preferred_siege.trim().is_empty() {
+                match crate::attack::siege::ensure_preferred_siege(
+                    bot,
+                    &bar,
+                    &preferred_siege,
+                    false,
+                )
+                .await
+                {
+                    Ok(crate::attack::siege::SiegeSwitchOutcome::Switched { from, to, conf }) => {
+                        tracing::info!(
+                            "Siege switched {:?} -> {} (conf={:.3}); rescanning AttackBar",
+                            from,
+                            to,
+                            conf
+                        );
+                        if let Ok(fresh) = capture_screen(
+                            &*bot.emulator,
+                            &mut *bot.capture,
+                            &bot.screenshot_path,
+                        )
+                        .await
+                        {
+                            let ocr = bot.auto_upgrade_ocr.borrow();
+                            let new_bar = scan_attack_bar(
+                                &fresh,
+                                &ocr,
+                                &bot.attack_roi,
+                                &bot.attack_assets,
+                                save_debug,
+                            );
+                            crate::attack::siege::apply_switched_siege_to_bar(
+                                &mut bar,
+                                &new_bar,
+                                &to,
+                            );
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        let is_stopped = e.chain().any(|cause| {
+                            cause
+                                .downcast_ref::<xbemod_common::XbeModError>()
+                                .map(crate::control::is_stopped_xbemod_error)
+                                .unwrap_or(false)
+                        });
+                        if is_stopped {
+                            return Err(e);
+                        }
+                        tracing::warn!("Siege preference check failed ({:#}); continuing attack", e);
+                    }
+                }
+                crate::control::check_control().await?;
+            }
             let strategy = bot.config.attack.strategy.clone();
             tracing::warn!(
                 "Initiating {} attack ([G]:{} [E]:{} [D]:{})",

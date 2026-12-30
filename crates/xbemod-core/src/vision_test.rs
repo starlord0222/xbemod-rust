@@ -6122,6 +6122,43 @@ pub async fn test_csv_attack_execute(bot: &mut crate::Bot) -> Result<String> {
     let scanned_slots = bar.slots.len();
     let scanned_units = bar.total_remaining();
     crate::attack::search::wait_until_boost_buttons_gone(bot, Some(&img)).await?;
+    let preferred_siege = bot.config.attack.preferred_siege.clone();
+    if !preferred_siege.trim().is_empty() {
+        match crate::attack::siege::ensure_preferred_siege(bot, &bar, &preferred_siege, false).await
+        {
+            Ok(crate::attack::siege::SiegeSwitchOutcome::Switched { from, to, conf }) => {
+                tracing::info!(
+                    "VisionTester CSVExecute: siege switched {:?} -> {} (conf={:.3}); rescanning AttackBar",
+                    from,
+                    to,
+                    conf
+                );
+                if let Ok(fresh) = crate::screen::capture_screen(
+                    &*bot.emulator,
+                    &mut *bot.capture,
+                    &bot.screenshot_path,
+                )
+                .await
+                {
+                    let ocr = bot.auto_upgrade_ocr.borrow();
+                    let new_bar = crate::attack::bar::scan_attack_bar(
+                        &fresh,
+                        &ocr,
+                        &bot.attack_roi,
+                        &bot.attack_assets,
+                        true,
+                    );
+                    crate::attack::siege::apply_switched_siege_to_bar(&mut bar, &new_bar, &to);
+                }
+            }
+            Ok(other) => {
+                tracing::info!("VisionTester CSVExecute: siege outcome={:?}", other);
+            }
+            Err(e) => {
+                tracing::warn!("VisionTester CSVExecute: siege switch failed ({:#})", e);
+            }
+        }
+    }
 
     tracing::info!(
         "VisionTester CSVExecute: file={} (fallback={}) slots={} units={} steps={}",

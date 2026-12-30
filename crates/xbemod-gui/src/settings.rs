@@ -1884,6 +1884,53 @@ impl ConfigApp {
                 ui.separator();
                 ui.add_space(6.0);
 
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(xbemod_common::tr("settings.strategy.preferred_siege"))
+                            .strong()
+                            .color(TEXT_SECONDARY),
+                    );
+                    let current_label = xbemod_core::attack::siege::SIEGE_CATALOG
+                        .iter()
+                        .find(|(stem, _)| {
+                            stem.eq_ignore_ascii_case(s.config.attack.preferred_siege.trim())
+                        })
+                        .map(|(_, label)| label.to_string())
+                        .unwrap_or_else(|| {
+                            xbemod_common::tr("settings.strategy.preferred_siege_auto").to_string()
+                        });
+                    egui::ComboBox::from_id_source("preferred_siege_combo")
+                        .selected_text(current_label)
+                        .width(190.0)
+                        .show_ui(ui, |ui| {
+                            if ui
+                                .selectable_label(
+                                    s.config.attack.preferred_siege.trim().is_empty(),
+                                    xbemod_common::tr("settings.strategy.preferred_siege_auto"),
+                                )
+                                .clicked()
+                            {
+                                s.config.attack.preferred_siege.clear();
+                            }
+                            for &(stem, label) in xbemod_core::attack::siege::SIEGE_CATALOG {
+                                let selected =
+                                    s.config.attack.preferred_siege.eq_ignore_ascii_case(stem);
+                                if ui.selectable_label(selected, label).clicked() {
+                                    s.config.attack.preferred_siege = stem.to_string();
+                                }
+                            }
+                        });
+                });
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(xbemod_common::tr("settings.strategy.preferred_siege_desc"))
+                            .small()
+                            .color(TEXT_MUTED),
+                    )
+                    .wrap(),
+                );
+
+                ui.add_space(6.0);
                 widgets::toggle_switch(
                     ui,
                     &mut s.config.attack.smart_zap,
