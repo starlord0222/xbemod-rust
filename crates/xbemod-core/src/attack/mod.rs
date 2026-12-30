@@ -2,6 +2,7 @@
 
 pub mod bar;
 pub mod csv;
+pub mod deploy;
 pub mod models;
 pub mod report;
 pub mod roi;

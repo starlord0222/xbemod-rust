@@ -9,7 +9,7 @@
 
 use super::roi::{asset_paths, BuilderBaseRoiConfig};
 use crate::attack::bar::AttackBarAssets;
-use crate::attack::smart_farm::{edge_from_diamond, interpolate_deploy_points, Side4};
+use crate::attack::deploy::{edge_from_diamond, interpolate_deploy_points, Side4};
 use crate::bot::Bot;
 use crate::control::{check_control, sleep_control};
 use crate::helpers::click::{rand_range, tap, tap_rect_random};

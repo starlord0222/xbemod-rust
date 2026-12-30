@@ -3,8 +3,9 @@
 //! Intentionally keeps its own geometry, 8-slice mapping, and drop planning helpers
 //! so SmartFarm code is never disturbed.
 
+use crate::attack::deploy::{sweep_leftover_troops, Side4};
 use crate::attack::models::{AttackBar, AttackSlot, AttackSummary, LootInfo, UnitKind};
-use crate::attack::smart_farm::{monitor_battle_until_end, Side4};
+use crate::attack::smart_farm::monitor_battle_until_end;
 use crate::attack::spells::scan_static_heavy_defenses;
 use crate::attack_csv::{parse_u64_range, AttackCsv, CsvStep, DropCommand, MakeCommand};
 use crate::bot::Bot;
@@ -1783,36 +1784,6 @@ async fn execute_drop(
         return Ok((0, false));
     }
 
-    if cmd.troop_name.eq_ignore_ascii_case("REMAIN") {
-        let mut total_deployed = 0u32;
-        for pos in 0..bar.slots.len() {
-            if bar.slots[pos].kind != UnitKind::Troop || bar.slots[pos].amount == 0 {
-                continue;
-            }
-            let avail = bar.slots[pos].amount.max(1);
-            let (dep, ended) = execute_drop_multi_slot(
-                bot,
-                cmd,
-                &vec_keys,
-                vectors,
-                diamond,
-                bar,
-                Some(pos),
-                avail,
-                last_selected_slot,
-                heroes,
-                rage_seq,
-                save_rage_overlays,
-            )
-            .await?;
-            total_deployed += dep;
-            if ended {
-                return Ok((total_deployed, true));
-            }
-        }
-        return Ok((total_deployed, false));
-    }
-
     let total_qty = parse_qty(&cmd.qty_spec);
     execute_drop_multi_slot(
         bot,
@@ -1851,7 +1822,7 @@ fn clear_old_csv_rage_overlays() {
     }
 }
 
-/// Execute a parsed CSV attack script (`MAKE`, `DROP`, `WAIT`, `RECALC`) then monitor battle until ReturnHome.
+/// Execute a parsed CSV attack script (`MAKE`, `DROP`, `WAIT`) + universal leftover sweep then monitor battle until ReturnHome.
 pub async fn run_csv_attack(
     bot: &mut Bot,
     csv: &AttackCsv,
@@ -1896,6 +1867,8 @@ pub async fn run_csv_attack_with_debug(
     let mut heroes = HeroAbilityScheduler::new();
     let mut units_deployed = 0u32;
     let mut rage_seq = 0u32;
+    let mut battle_ended_early = false;
+    let mut last_card_check = Instant::now();
 
     for step in &csv.steps {
         check_control().await?;
@@ -1950,6 +1923,7 @@ pub async fn run_csv_attack_with_debug(
                 .await?;
                 units_deployed += dep;
                 if ended {
+                    battle_ended_early = true;
                     break;
                 }
             }
@@ -1972,35 +1946,33 @@ pub async fn run_csv_attack_with_debug(
                     )
                     .await?
                     {
+                        battle_ended_early = true;
                         break;
                     }
                 }
             }
-            CsvStep::Recalc => {
-                let fresh =
-                    capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
-                let save_debug = xbemod_common::save_debug_images(bot.config.advanced.debug_images);
-                let new_bar = {
-                    let ocr = bot.auto_upgrade_ocr.borrow();
-                    crate::attack::bar::scan_attack_bar(
-                        &fresh,
-                        &ocr,
-                        &bot.attack_roi,
-                        &bot.attack_assets,
-                        save_debug,
-                    )
-                };
-                tracing::info!(
-                    "CSV RECALC: rescanned AttackBar slots={} total_remaining={}",
-                    new_bar.slots.len(),
-                    new_bar.total_remaining()
-                );
-                *bar = new_bar;
-                last_selected_slot = None;
-            }
         }
         heroes
             .activate_due(bot, "CSV step", &mut last_selected_slot)
+            .await;
+    }
+
+    if !battle_ended_early {
+        let swept = sweep_leftover_troops(
+            bot,
+            bar,
+            diamond,
+            main_side,
+            None,
+            &mut last_card_check,
+        )
+        .await?;
+        if swept > 0 {
+            units_deployed += swept;
+            last_selected_slot = None;
+        }
+        heroes
+            .activate_due(bot, "CSV Leftover", &mut last_selected_slot)
             .await;
     }
 

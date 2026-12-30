@@ -1,8 +1,8 @@
 //! CSV attack script parser (standalone, SmartFarm-independent).
 //!
-//! Supported directives: NOTE, SIDE, SIDEB, MAKE, DROP, WAIT, RECALC.
-//! Legacy directives (TRAIN, CCREQ, REDLN, DRPLN) are gracefully skipped and counted
-//! in `ignored_legacy_lines` so older CSV scripts still load cleanly.
+//! Supported directives: NOTE, SIDE, SIDEB, MAKE, DROP, WAIT.
+//! Legacy directives (TRAIN, CCREQ, REDLN, DRPLN, RECALC, DROP|...|REMAIN) are gracefully
+//! skipped and counted in `ignored_legacy_lines` so older CSV scripts still load cleanly.
 
 use std::path::Path;
 use xbemod_common::{Result, XbeModError};
@@ -13,7 +13,6 @@ pub enum CsvStep {
     Make(MakeCommand),
     Drop(DropCommand),
     Wait(WaitCommand),
-    Recalc,
 }
 
 /// Parsed CSV attack script.
@@ -25,9 +24,9 @@ pub struct AttackCsv {
     pub make: Vec<MakeCommand>,
     pub drop: Vec<DropCommand>,
     pub wait: Vec<WaitCommand>,
-    /// Preserves exact line order across MAKE, DROP, WAIT, and RECALC directives.
+    /// Preserves exact line order across MAKE, DROP, and WAIT directives.
     pub steps: Vec<CsvStep>,
-    /// Number of skipped legacy lines (TRAIN, CCREQ, REDLN, DRPLN).
+    /// Number of skipped legacy lines (TRAIN, CCREQ, REDLN, DRPLN, RECALC, DROP|...|REMAIN).
     pub ignored_legacy_lines: usize,
     /// Non-fatal parse warnings (malformed rows / unknown tags).
     pub parse_warnings: Vec<String>,
@@ -73,7 +72,7 @@ pub struct MakeCommand {
     pub target_building: Option<String>,
 }
 
-/// DROP command: deploy troops/spells/heroes/siege/REMAIN along vector(s).
+/// DROP command: deploy troops/spells/heroes/siege along vector(s).
 #[derive(Debug, Clone)]
 pub struct DropCommand {
     pub line_no: usize,
@@ -200,7 +199,7 @@ pub fn parse_attack_csv_str(contents: &str) -> Result<AttackCsv> {
             "NOTE" => {
                 csv.notes.push(rest.trim().to_string());
             }
-            "TRAIN" | "CCREQ" | "REDLN" | "DRPLN" => {
+            "TRAIN" | "CCREQ" | "REDLN" | "DRPLN" | "RECALC" => {
                 csv.ignored_legacy_lines += 1;
             }
             "SIDE" => parse_side_line(rest, &mut csv.side),
@@ -212,16 +211,17 @@ pub fn parse_attack_csv_str(contents: &str) -> Result<AttackCsv> {
             }
             "DROP" => {
                 let cmd = parse_drop_line(line_no, rest);
-                csv.drop.push(cmd.clone());
-                csv.steps.push(CsvStep::Drop(cmd));
+                if cmd.troop_name.eq_ignore_ascii_case("REMAIN") {
+                    csv.ignored_legacy_lines += 1;
+                } else {
+                    csv.drop.push(cmd.clone());
+                    csv.steps.push(CsvStep::Drop(cmd));
+                }
             }
             "WAIT" => {
                 let cmd = parse_wait_line(line_no, rest);
                 csv.wait.push(cmd.clone());
                 csv.steps.push(CsvStep::Wait(cmd));
-            }
-            "RECALC" => {
-                csv.steps.push(CsvStep::Recalc);
             }
             other => {
                 csv.parse_warnings
@@ -367,7 +367,7 @@ RECALC|
 ";
         let csv = parse_attack_csv_str(contents).unwrap();
         assert_eq!(csv.notes.len(), 1);
-        assert_eq!(csv.ignored_legacy_lines, 4);
+        assert_eq!(csv.ignored_legacy_lines, 6);
         assert!(csv.parse_warnings.is_empty(), "{:?}", csv.parse_warnings);
         assert_eq!(csv.side.depo_dark, 8);
         assert_eq!(csv.side.townhall_offset, -15);
@@ -376,16 +376,13 @@ RECALC|
         assert_eq!(csv.sideb.airdefense, 8);
         assert_eq!(csv.make[0].vector, "O");
         assert_eq!(csv.make[0].add_tiles, -12);
-        assert_eq!(csv.drop[0].qty_spec, "6-8");
-        assert_eq!(csv.drop[0].troop_name, "REMAIN");
+        assert!(csv.drop.is_empty());
         assert_eq!(csv.wait[0].ms_spec, "500-600");
         assert_eq!(csv.wait[0].break_cond.as_deref(), Some("TH"));
         assert_eq!(parse_u64_range(&csv.wait[0].ms_spec), (500, 600));
-        assert_eq!(csv.steps.len(), 4);
+        assert_eq!(csv.steps.len(), 2);
         assert!(matches!(csv.steps[0], CsvStep::Make(_)));
-        assert!(matches!(csv.steps[1], CsvStep::Drop(_)));
-        assert!(matches!(csv.steps[2], CsvStep::Wait(_)));
-        assert!(matches!(csv.steps[3], CsvStep::Recalc));
+        assert!(matches!(csv.steps[1], CsvStep::Wait(_)));
     }
 
     #[test]
