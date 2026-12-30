@@ -262,6 +262,67 @@ impl CanvasState {
                     draw_diamond_overlay(&painter, &to_screen, (dl, dr, dt, db), egui::Stroke::new(2.0_f32, egui::Color32::GREEN));
                 }
 
+                if let Some(ref vs) = scenery.last_vision {
+                    let is_fallback = vs.scenery == "DS_FALLBACK";
+                    if let Some((dl, dr, dt, db)) = vs.diamond {
+                        if is_fallback {
+                            let fb_col = egui::Color32::from_rgb(255, 90, 90);
+                            draw_diamond_overlay(&painter, &to_screen, (dl, dr, dt, db), egui::Stroke::new(2.0_f32, fb_col));
+                            let top_pt = to_screen(((dl + dr) as f32) * 0.5, dt as f32) - egui::vec2(70.0, 18.0);
+                            draw_label_badge(&painter, top_pt, "VISION: DS_FALLBACK (stone < 0.85)".to_string(), fb_col);
+                        } else {
+                            let exp = expand_diamond_tiles((dl, dr, dt, db), 1.5);
+                            draw_diamond_overlay(
+                                &painter,
+                                &to_screen,
+                                exp,
+                                egui::Stroke::new(1.5_f32, egui::Color32::from_rgba_unmultiplied(0, 255, 255, 200)),
+                            );
+                            let inner_col = egui::Color32::from_rgb(255, 180, 0);
+                            draw_diamond_overlay(&painter, &to_screen, (dl, dr, dt, db), egui::Stroke::new(2.0_f32, inner_col));
+                            let top_pt = to_screen(((dl + dr) as f32) * 0.5, dt as f32) - egui::vec2(90.0, 18.0);
+                            draw_label_badge(
+                                &painter,
+                                top_pt,
+                                format!("VISION {} | size={:.1} zoom={:.3}", vs.scenery, vs.size, vs.zoom),
+                                inner_col,
+                            );
+                        }
+                    }
+
+                    if !is_fallback {
+                        let stone_col = egui::Color32::from_rgb(255, 0, 255);
+                        let sc = to_screen(vs.stone.x as f32 + 0.5, vs.stone.y as f32 + 0.5);
+                        let sr_box = to_screen_rect(vs.stone.x - 12, vs.stone.y - 12, 24, 24);
+                        painter.rect_stroke(sr_box, 0.0, egui::Stroke::new(2.0_f32, stone_col));
+                        painter.circle_stroke(sc, 6.0, egui::Stroke::new(1.5_f32, stone_col));
+                        draw_label_badge(
+                            &painter,
+                            sr_box.min - egui::vec2(0.0, 16.0),
+                            format!("VIS STONE {} {:.2}", vs.scenery, vs.stone.confidence),
+                            stone_col,
+                        );
+
+                        if !vs.tree.template.is_empty() {
+                            let tree_col = egui::Color32::from_rgb(255, 255, 0);
+                            let tc = to_screen(vs.tree.x as f32 + 0.5, vs.tree.y as f32 + 0.5);
+                            let tr_box = to_screen_rect(vs.tree.x - 12, vs.tree.y - 12, 24, 24);
+                            painter.rect_stroke(tr_box, 0.0, egui::Stroke::new(2.0_f32, tree_col));
+                            painter.circle_stroke(tc, 6.0, egui::Stroke::new(1.5_f32, tree_col));
+                            painter.line_segment(
+                                [sc, tc],
+                                egui::Stroke::new(1.5_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 0, 180)),
+                            );
+                            draw_label_badge(
+                                &painter,
+                                tr_box.min - egui::vec2(0.0, 16.0),
+                                format!("VIS TREE {:.2}", vs.tree.confidence),
+                                tree_col,
+                            );
+                        }
+                    }
+                }
+
                 // Live hover ghost marker for active step
                 if !space_down {
                     if let Some((hx, hy)) = self.hover_px {
@@ -409,4 +470,11 @@ fn draw_diamond_overlay(
     for w in pts.windows(2) {
         painter.line_segment([w[0], w[1]], stroke);
     }
+}
+
+fn draw_label_badge(painter: &egui::Painter, pos: egui::Pos2, text: String, color: egui::Color32) {
+    let galley = painter.layout_no_wrap(text, egui::FontId::monospace(11.0), color);
+    let bg_rect = egui::Rect::from_min_size(pos, galley.size()).expand2(egui::vec2(4.0, 2.0));
+    painter.rect_filled(bg_rect, 2.0, egui::Color32::from_rgba_unmultiplied(12, 14, 18, 210));
+    painter.galley(pos, galley, color);
 }

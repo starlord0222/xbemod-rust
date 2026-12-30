@@ -92,6 +92,7 @@ impl DevStudioApp {
         self.current_image = Some(img);
         self.source_label = label;
         self.scenery.preview_dirty = true;
+        self.scenery.last_vision = None;
         self.roi.preview_dirty = true;
         self.roi.ncc_matches.clear();
     }
@@ -697,14 +698,19 @@ impl DevStudioApp {
         ui.monospace(format!("Dist: {} (ref {})", dist_txt, ref_dist_txt));
 
         ui.separator();
-        if ui
-            .add_enabled(self.current_image.is_some(), egui::Button::new("Test Live Vision (xbemod-vision)"))
-            .clicked()
-        {
-            if let Some(ref img) = self.current_image {
-                self.status_log = self.scenery.test_live_vision(img);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(self.current_image.is_some(), egui::Button::new("Test Live Vision (xbemod-vision)"))
+                .clicked()
+            {
+                if let Some(ref img) = self.current_image {
+                    self.status_log = self.scenery.test_live_vision(img);
+                }
             }
-        }
+            if self.scenery.last_vision.is_some() && ui.button("Clear Vision").clicked() {
+                self.scenery.last_vision = None;
+            }
+        });
         let can_save = self.current_image.is_some() && self.scenery.selected_entry().is_some();
         if ui
             .add_enabled(can_save, egui::Button::new("Save Templates + Update scenery.rs"))

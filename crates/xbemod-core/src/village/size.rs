@@ -184,6 +184,10 @@ fn resolved_ref_pos(scenery: &str, raw_ref: Option<(i32, i32)>) -> Option<(i32, 
 }
 
 pub fn inspect_enemy_base_size(screen: &Image) -> String {
+    inspect_enemy_base_size_detail(screen).1
+}
+
+pub fn inspect_enemy_base_size_detail(screen: &Image) -> (VillageSizeResult, String) {
     let vs = get_village_size_with_scope(screen, ScanScope::AllSceneries);
     if vs.tree.template.is_empty() || vs.scenery == "DS_FALLBACK" {
         save_village_debug_image(screen, &vs);
@@ -204,7 +208,7 @@ pub fn inspect_enemy_base_size(screen: &Image) -> String {
 
     if !vs.tree.template.is_empty() && vs.scenery != "DS_FALLBACK" {
         let tag = format_scenery_tag(&vs.scenery);
-        return format!(
+        let msg = format!(
             "EnemySize -> OK {} | stone ref {} -> found ({},{}) [{:.3}] | tree ref {} -> found ({},{}) [{:.3}] | villagesize={:.2} (ref={:.2}, zoom={:.3}) | diamond={:?} deploy={:?} | top_stones={:?} | saved Logs/village_crops/village_debug.png",
             tag,
             fmt_opt_pos(stone_ref),
@@ -222,6 +226,7 @@ pub fn inspect_enemy_base_size(screen: &Image) -> String {
             deploy_diamond,
             top_desc
         );
+        return (vs, msg);
     }
 
     if vs.scenery != "DS_FALLBACK" {
@@ -231,7 +236,7 @@ pub fn inspect_enemy_base_size(screen: &Image) -> String {
             Some((tx, ty, conf, exp, sc)) => format!("{:.3}/{:.2}@({},{}) scale={:.2}", conf, exp, tx, ty, sc),
             None => "NONE".to_string(),
         };
-        return format!(
+        let msg = format!(
             "EnemySize -> TREE_MISS {} | stone ref {} -> found ({},{}) [{:.3}] | tree_probe={} | villagesize=ref({:.2}) | diamond={:?} deploy={:?} | top_stones={:?} | saved Logs/village_crops/village_debug.png",
             tag,
             fmt_opt_pos(stone_ref),
@@ -244,6 +249,7 @@ pub fn inspect_enemy_base_size(screen: &Image) -> String {
             deploy_diamond,
             top_desc
         );
+        return (vs, msg);
     }
 
     let first_tree_probe = if let Some((st, _)) = top_stones.first() {
@@ -256,10 +262,11 @@ pub fn inspect_enemy_base_size(screen: &Image) -> String {
         "NONE".to_string()
     };
 
-    format!(
+    let msg = format!(
         "EnemySize -> DS_FALLBACK (stone < 0.85) | villagesize=fallback({:.2}) | top_stones={:?} | best_tree_probe={} | saved Logs/village_crops/village_debug.png",
         vs.size, top_desc, first_tree_probe
-    )
+    );
+    (vs, msg)
 }
 
 /// Gambar garis belah ketupat DiamondInner (hijau), deploy area 1.5 tile (biru muda),

@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use xbemod_core::village::objects::{STONE_REGION, TREE_REGION};
+use xbemod_core::village::size::VillageSizeResult;
 use xbemod_vision::{Image, Template, TemplateMatcher};
 
 #[derive(Debug, Clone)]
@@ -84,6 +85,7 @@ pub struct SceneryState {
     pub loupe_tex: Option<egui::TextureHandle>,
     pub last_hover_px: Option<(i32, i32)>,
     pub preview_dirty: bool,
+    pub last_vision: Option<VillageSizeResult>,
 }
 
 impl Default for SceneryState {
@@ -112,6 +114,7 @@ impl Default for SceneryState {
             loupe_tex: None,
             last_hover_px: None,
             preview_dirty: false,
+            last_vision: None,
         };
         s.reload_sceneries();
         s
@@ -273,6 +276,7 @@ impl SceneryState {
         self.loupe_tex = None;
         self.last_hover_px = None;
         self.preview_dirty = false;
+        self.last_vision = None;
     }
 
     pub fn diamond(&self) -> Option<(i32, i32, i32, i32)> {
@@ -351,7 +355,7 @@ impl SceneryState {
         }
     }
 
-    pub fn test_live_vision(&self, img: &Image) -> String {
+    pub fn test_live_vision(&mut self, img: &Image) -> String {
         let mut lines = Vec::new();
         if let Some((sx, sy)) = self.stone {
             let crop = crop_centered(img, sx, sy, self.stone_w, self.stone_h);
@@ -395,7 +399,8 @@ impl SceneryState {
                 lines.push(format!("Tree crop self-NCC in TREE_REGION: {:?}", top));
             }
         }
-        let enemy_diag = xbemod_core::village::size::inspect_enemy_base_size(img);
+        let (vs, enemy_diag) = xbemod_core::village::size::inspect_enemy_base_size_detail(img);
+        self.last_vision = Some(vs);
         lines.push(enemy_diag);
         lines.join("\n")
     }
