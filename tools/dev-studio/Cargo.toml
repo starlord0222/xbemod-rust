@@ -1,0 +1,21 @@
+[package]
+name = "dev-studio"
+version.workspace = true
+description = "Developer visual calibration & vision inspection studio for xbemod-rust"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+image = { workspace = true }
+tokio = { workspace = true }
+xbemod-common = { path = "../../crates/xbemod-common" }
+xbemod-vision = { path = "../../crates/xbemod-vision" }
+xbemod-emulator = { path = "../../crates/xbemod-emulator" }
+xbemod-core = { path = "../../crates/xbemod-core" }
+
+[[bin]]
+name = "dev-studio"
+path = "src/main.rs"

@@ -3,6 +3,16 @@
 Catatan rilis di sini otomatis dipakai sebagai bagian **Highlights** saat membuat GitHub Release lewat tag `v*` (disertai daftar commit otomatis per kategori).
 
 ## [Unreleased]
+- **Dev Studio Tool (`tools/dev-studio/`, `tools/dev-studio.bat`, `Cargo.toml`)**: Menambahkan tool desktop developer mandiri berbasis `eframe`/`egui` + `xbemod-vision` (zoom `0.4x..16x`, pan, pixel grid `>= 5x`, crosshair hover guide, dan keyboard nudge `1px`/`5px`). Dilengkapi 3 tab utama:
+  1. *Scenery Calibrator*: dropdown scenery A–Z dengan pencarian instan, live hover preview stone/tree/loupe, prefill ref diamond, live testing `xbemod-vision` (skor self-NCC & `inspect_enemy_base_size`), ekspor crop PNG, pembaruan otomatis baris `scenery.rs`, dan tombol test audit cargo.
+  2. *ROI & Template Lab*: drag seleksi kotak ROI `(x,y,w,h)` / bounds, picker `PixelPoint::rgb(...)`, live template matching self-NCC ke seluruh layar, ekspor crop PNG, dan live preview mask warna (RGB tolerance / White Digits).
+  3. *Building Scanner*: pemindaian read-only langsung dari disk (hot-reload template baru) untuk template `airdef`, `freeze`, `smartfarm`, `townhall`, serta tombol pengujian detector pertahanan bot utama live.
+- **Search Robustness, Reward Chain Wait, & Error Screenshot Fix (`crates/xbemod-core/src/attack/search.rs`, `crates/xbemod-core/src/screen.rs`, `crates/xbemod-core/src/village/report.rs`, `crates/xbemod-core/src/bot.rs`)**:
+  - `search.rs`: Menambahkan retry tap tombol `Attack!` di `ArmyOverviewWindow` (maks 3x, interval `>= 3.5s`) dan tombol `OK` di `OkCancelPage` (maks 2x); menambahkan deteksi *fast-fail* jika layar mendadak mental ke `MainScreen` setelah tap `Attack!` (keluar dalam 1.5–2s tanpa menunggu timeout 45s); mencatat log `INFO` setiap transisi status layar; serta menyimpan frame timeout exact ke `Logs/vision_debug/enter_search_timeout_<ts>.png` dan menyinkronkannya ke `bot.screenshot_path`.
+  - `screen.rs`: Memperpanjang jeda konfirmasi `MainScreen` dari `900ms` menjadi `2200ms` khusus setelah rangkaian reward popup pasca-serangan (`ChestPage`, `StarBonusPage`, `SnackPack`) agar bot tidak terkecoh jeda transisi popup beruntun.
+  - `village/report.rs`: Mencegah `report.ok = true` palsu ketika semua nilai resource terbaca `0` pada pembacaan laporan penuh.
+  - `bot.rs`: Mengambil frame terkini via `capture.capture()` untuk memperbarui file `self.screenshot_path` saat terjadi `Main Loop Error` pada mode memory-capture sehingga notifikasi Discord selalu menampilkan screenshot aktual.
+- **Recalibration Scenery Classic (DS) (`crates/xbemod-core/src/village/scenery.rs`, `assets/templates/villagesize/{stone,tree}/`)**: Mengalibrasi ulang koordinat Stone `(186, 482)` dan Tree `(713, 86)` serta Diamond `(146, 936, 63, 658)` untuk scenery Classic (`DS`).
 
 ## [0.5.8]
 - **Russian UI & Log Translation (`crates/xbemod-common/locales/ru.toml`, `crates/xbemod-common/src/i18n.rs`)**: Menambahkan dukungan bahasa antarmuka & log aktivitas Bahasa Rusia (`UiLanguage::Ru` / `"ru"` / `"Русский"`), lengkap dengan verifikasi key & placeholder serta 3 key Siege Preference terbaru. Terima kasih kepada [@Hit1ove](https://github.com/Hit1ove) atas kontribusi terjemahannya ([#4](https://github.com/xbebenk/xbemod-rust/issues/4)).

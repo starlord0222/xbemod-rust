@@ -20,13 +20,13 @@ pub struct SceneryRef {
 }
 
 pub const VILLAGE_REF_SIZE: &[SceneryRef] = &[
-    SceneryRef { code: "DS", name: "Classic", stone2tree_dist: 679.61, diamond_left: 131, diamond_right: 953, diamond_top: 54, diamond_bottom: 677, calibrated_1080: true },
+    SceneryRef { code: "DS", name: "Classic", stone2tree_dist: 659.20, diamond_left: 149, diamond_right: 928, diamond_top: 70, diamond_bottom: 656, calibrated_1080: true },
     SceneryRef { code: "DM", name: "Classic Meteor", stone2tree_dist: 732.01, diamond_left: 119, diamond_right: 961, diamond_top: 41, diamond_bottom: 669, calibrated_1080: true },
     SceneryRef { code: "CS", name: "Classic Skeleton", stone2tree_dist: 729.81, diamond_left: 109, diamond_right: 942, diamond_top: 49, diamond_bottom: 677, calibrated_1080: true },
     SceneryRef { code: "JS", name: "Jungle", stone2tree_dist: 655.46, diamond_left: 131, diamond_right: 955, diamond_top: 47, diamond_bottom: 666, calibrated_1080: true },
     SceneryRef { code: "MS", name: "Magic", stone2tree_dist: 643.62, diamond_left: 119, diamond_right: 961, diamond_top: 40, diamond_bottom: 669, calibrated_1080: true },
-    SceneryRef { code: "BL", name: "BuilderBase Lower", stone2tree_dist: 758.89, diamond_left: 154, diamond_right: 917, diamond_top: 69, diamond_bottom: 638, calibrated_1080: true },
-    SceneryRef { code: "BH", name: "BuilderBase Higher", stone2tree_dist: 689.77, diamond_left: 190, diamond_right: 947, diamond_top: 74, diamond_bottom: 635, calibrated_1080: true },
+    SceneryRef { code: "BL", name: "BuilderBase Lower", stone2tree_dist: 747.56, diamond_left: 162, diamond_right: 901, diamond_top: 80, diamond_bottom: 630, calibrated_1080: true },
+    SceneryRef { code: "BH", name: "BuilderBase Higher", stone2tree_dist: 636.81, diamond_left: 204, diamond_right: 976, diamond_top: 65, diamond_bottom: 639, calibrated_1080: true },
     SceneryRef { code: "CC", name: "Clashy Construction", stone2tree_dist: 654.84, diamond_left: 131, diamond_right: 956, diamond_top: 46, diamond_bottom: 667, calibrated_1080: true },
     SceneryRef { code: "PC", name: "Pirate", stone2tree_dist: 626.54, diamond_left: 129, diamond_right: 955, diamond_top: 47, diamond_bottom: 668, calibrated_1080: true },
     SceneryRef { code: "TW", name: "Toy Workshop", stone2tree_dist: 679.17, diamond_left: 119, diamond_right: 961, diamond_top: 43, diamond_bottom: 669, calibrated_1080: true },

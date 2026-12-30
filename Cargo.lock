@@ -1150,6 +1150,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dev-studio"
+version = "0.5.8"
+dependencies = [
+ "anyhow",
+ "eframe",
+ "egui",
+ "image",
+ "tokio",
+ "xbemod-common",
+ "xbemod-core",
+ "xbemod-emulator",
+ "xbemod-vision",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

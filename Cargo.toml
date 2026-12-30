@@ -9,6 +9,7 @@ members = [
     "crates/xbemod",
     "xtask",
     "tools/ocr-symbol-converter",
+    "tools/dev-studio",
 ]
 default-members = ["crates/xbemod"]
 
