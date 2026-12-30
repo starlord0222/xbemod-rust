@@ -3712,6 +3712,7 @@ pub async fn wait_main_screen_kind(
     let mut deadline = tokio::time::Instant::now() + timeout;
     let interval = Duration::from_millis(900);
     let mut saw_non_main = false;
+    let mut saw_reward_chain = false;
     let mut saved_unknown_problem_crop = false;
     let mut obstacle_attempts = 0usize;
     let mut unknown_streak = 0usize;
@@ -3727,7 +3728,12 @@ pub async fn wait_main_screen_kind(
         if let ScreenCheck::Main(mut kind) = check {
             unknown_streak = 0;
             if saw_non_main {
-                deadline += crate::control::sleep_control(Duration::from_millis(900)).await?;
+                let confirm_wait = if saw_reward_chain {
+                    Duration::from_millis(2200)
+                } else {
+                    Duration::from_millis(900)
+                };
+                deadline += crate::control::sleep_control(confirm_wait).await?;
                 let confirm_img = capture_screen(emulator, capture, screenshot_path).await?;
                 match check_screen(&analyzer, &confirm_img, cfg) {
                     ScreenCheck::Main(confirmed_kind) => {
@@ -3738,6 +3744,16 @@ pub async fn wait_main_screen_kind(
                             "MainScreen appeared briefly then covered by {:?}; dismissing first...",
                             confirm_step
                         );
+                        if matches!(
+                            confirm_step,
+                            ScreenStep::ChestPage
+                                | ScreenStep::ChestPageCollect
+                                | ScreenStep::StarBonusPage
+                                | ScreenStep::SnackPack
+                                | ScreenStep::SnackPackCollect
+                        ) {
+                            saw_reward_chain = true;
+                        }
                         if matches!(
                             confirm_step,
                             ScreenStep::Logo | ScreenStep::Loading | ScreenStep::LiveReplay
@@ -3843,6 +3859,16 @@ pub async fn wait_main_screen_kind(
                         }
                     }
                 } else {
+                    if matches!(
+                        step,
+                        ScreenStep::ChestPage
+                            | ScreenStep::ChestPageCollect
+                            | ScreenStep::StarBonusPage
+                            | ScreenStep::SnackPack
+                            | ScreenStep::SnackPackCollect
+                    ) {
+                        saw_reward_chain = true;
+                    }
                     saved_unknown_problem_crop = false;
                     let acted = dismiss_screen_step_with_image(emulator, step, Some(&img), cfg).await?;
                     if !(step == ScreenStep::BattleCardChoice && !acted) {

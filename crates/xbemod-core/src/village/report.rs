@@ -333,6 +333,8 @@ pub async fn run_village_report(
         (0, 0)
     };
 
+    let resources_ok =
+        !(want("gold") && want("elixir") && gold == 0 && elixir == 0 && dark == 0 && gems == 0);
     let report = VillageReport {
         gold,
         elixir,
@@ -340,7 +342,7 @@ pub async fn run_village_report(
         gems,
         free_builders,
         total_builders,
-        ok: total_builders > 0,
+        ok: total_builders > 0 && resources_ok,
     };
 
     tracing::info!(

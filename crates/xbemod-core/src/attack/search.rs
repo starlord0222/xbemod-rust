@@ -661,13 +661,23 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
     // 3. Handle ArmyOverviewWindow / OkCancelPage (Break Shield) / direct AttackPage
     let timeout = Duration::from_secs(bot.attack_roi.attack_page_timeout_secs);
     let mut deadline = tokio::time::Instant::now() + timeout;
-    let mut clicked_overview = false;
-    let mut clicked_confirm = false;
+    let mut overview_taps = 0usize;
+    let mut last_overview_tap = tokio::time::Instant::now();
+    let mut confirm_taps = 0usize;
+    let mut last_confirm_tap = tokio::time::Instant::now();
+    let mut main_screen_streak = 0usize;
+    let mut last_step: Option<ScreenStep> = None;
+    let mut last_frame: Option<Image> = None;
 
     loop {
         deadline += check_control().await?;
         let frame = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
         let cur = detect_screen(&analyzer, &frame, &bot.screen_cfg);
+        if Some(cur) != last_step {
+            tracing::info!("Search: screen transition {:?} -> {:?}", last_step, cur);
+            last_step = Some(cur);
+        }
+        last_frame = Some(frame);
 
         match cur {
             ScreenStep::AttackPage => {
@@ -675,7 +685,8 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
                 return Ok(());
             }
             ScreenStep::ArmyOverviewWindow => {
-                if !clicked_overview {
+                main_screen_streak = 0;
+                if overview_taps == 0 {
                     tracing::info!("Search: ArmyOverviewWindow detected, checking Request CC...");
                     let req_sent = match crate::donate::try_request_cc_in_army_overview(bot).await {
                         Ok(s) => s,
@@ -742,59 +753,112 @@ pub async fn enter_search(bot: &mut Bot) -> Result<()> {
                             }
                         }
                     }
-                    tracing::info!("Search: ArmyOverviewWindow -> tap Attack!");
+                    tracing::info!("Search: ArmyOverviewWindow -> tap Attack! (#1)");
                     tap_rect_random(&*bot.emulator, bot.attack_roi.army_overview_attack_btn).await?;
-                    clicked_overview = true;
+                    overview_taps = 1;
+                    last_overview_tap = tokio::time::Instant::now();
+                    sleep_control(Duration::from_millis(600)).await?;
+                    continue;
+                } else if overview_taps < 3 && last_overview_tap.elapsed() >= Duration::from_millis(3500) {
+                    overview_taps += 1;
+                    last_overview_tap = tokio::time::Instant::now();
+                    tracing::info!(
+                        "Search: still on ArmyOverviewWindow after {}s, retrying tap Attack! (#{}/3)...",
+                        last_overview_tap.elapsed().as_secs(),
+                        overview_taps
+                    );
+                    tap_rect_random(&*bot.emulator, bot.attack_roi.army_overview_attack_btn).await?;
                     sleep_control(Duration::from_millis(600)).await?;
                     continue;
                 }
             }
             ScreenStep::StartAttackWindow => {
+                main_screen_streak = 0;
                 tracing::info!("Search: StartAttackWindow detected, tapping confirm!");
                 tap_rect_random(&*bot.emulator, bot.attack_roi.army_overview_attack_btn).await?;
                 sleep_control(Duration::from_millis(600)).await?;
                 continue;
             }
             ScreenStep::OkCancelPage => {
-                if !clicked_confirm {
-                    tracing::info!("Search: OkCancelPage (Break Shield?) detected, tapping OK");
+                main_screen_streak = 0;
+                if confirm_taps == 0 {
+                    tracing::info!("Search: OkCancelPage (Break Shield?) detected, tapping OK (#1)");
                     tap_rect_random(&*bot.emulator, bot.attack_roi.confirm_attack_ok_btn).await?;
-                    clicked_confirm = true;
+                    confirm_taps = 1;
+                    last_confirm_tap = tokio::time::Instant::now();
+                    sleep_control(Duration::from_millis(600)).await?;
+                    continue;
+                } else if confirm_taps < 2 && last_confirm_tap.elapsed() >= Duration::from_millis(3500) {
+                    confirm_taps += 1;
+                    last_confirm_tap = tokio::time::Instant::now();
+                    tracing::info!("Search: still on OkCancelPage, retrying tap OK (#{}/2)...", confirm_taps);
+                    tap_rect_random(&*bot.emulator, bot.attack_roi.confirm_attack_ok_btn).await?;
                     sleep_control(Duration::from_millis(600)).await?;
                     continue;
                 }
             }
+            ScreenStep::MainScreen => {
+                if overview_taps > 0 {
+                    main_screen_streak += 1;
+                    if main_screen_streak >= 3 {
+                        let _ = save_timeout_frame(bot, last_frame.as_ref(), "main_screen_kick");
+                        bail!("enter_search: CoC returned unexpectedly to MainScreen after tapping Attack (streak={})", main_screen_streak);
+                    }
+                }
+            }
             ScreenStep::MultiplayerWindow => {
-                // Jika ArmyOverviewWindow belum terkalibrasi, pixel MultiplayerWindow tidak lagi aktif;
-                // jika masih di MultiplayerWindow setelah tap Find Match, coba tap ulang sekali.
+                main_screen_streak = 0;
                 tracing::debug!("Search: still on MultiplayerWindow, waiting for transition...");
             }
             ScreenStep::Unknown => {
-                // Ketika ArmyOverviewWindow belum dikalibrasi di screen.rs, ia terdeteksi Unknown:
-                // setelah Find a Match ditap, kirim tap ke army_overview_attack_btn sekali jika belum.
-                if !clicked_overview && !bot.screen_cfg.army_overview_window[0].is_calibrated() {
+                main_screen_streak = 0;
+                if overview_taps == 0 && !bot.screen_cfg.army_overview_window[0].is_calibrated() {
                     tracing::debug!(
                         "Search: Unknown screen (ArmyOverview not calibrated?), tapping army_overview_attack_btn placeholder"
                     );
                     tap_rect_random(&*bot.emulator, bot.attack_roi.army_overview_attack_btn).await?;
-                    clicked_overview = true;
+                    overview_taps = 1;
+                    last_overview_tap = tokio::time::Instant::now();
                     sleep_control(Duration::from_millis(800)).await?;
                     continue;
                 }
             }
             other => {
+                main_screen_streak = 0;
                 tracing::debug!("Search: waiting for AttackPage (current={:?})", other);
             }
         }
 
         if tokio::time::Instant::now() >= deadline {
+            let saved_path = save_timeout_frame(bot, last_frame.as_ref(), "enter_search_timeout");
             bail!(
-                "enter_search: timeout {}s menunggu AttackPage",
-                timeout.as_secs()
+                "enter_search: timeout {}s waiting for AttackPage (last_step={:?}, overview_taps={}, confirm_taps={}, frame={})",
+                timeout.as_secs(),
+                last_step,
+                overview_taps,
+                confirm_taps,
+                saved_path.unwrap_or_else(|| "none".into())
             );
         }
         deadline += sleep_control(Duration::from_millis(500)).await?;
     }
+}
+
+fn save_timeout_frame(bot: &Bot, frame: Option<&Image>, label: &str) -> Option<String> {
+    let img = frame?;
+    let dir = xbemod_common::logs_path("vision_debug");
+    let _ = std::fs::create_dir_all(&dir);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let fname = format!("{}_{}.png", label, ts);
+    let p = dir.join(fname);
+    let _ = img.save(&p);
+    if !bot.screenshot_path.as_os_str().is_empty() {
+        let _ = img.save(&bot.screenshot_path);
+    }
+    Some(p.display().to_string())
 }
 
 /// Tap Next on `AttackPage` and wait until the next opponent village loads.

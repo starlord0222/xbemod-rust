@@ -2462,6 +2462,11 @@ impl Bot {
                         break;
                     }
                     tracing::error!("Error in main loop iteration: {e:#}");
+                    if !self.screenshot_path.as_os_str().is_empty() {
+                        if let Ok(fresh) = self.capture.capture(None).await {
+                            let _ = fresh.save(&self.screenshot_path);
+                        }
+                    }
                     let shot = (!self.screenshot_path.as_os_str().is_empty())
                         .then(|| self.screenshot_path.clone());
                     self.notifier.notify_error(
