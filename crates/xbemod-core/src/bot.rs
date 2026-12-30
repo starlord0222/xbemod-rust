@@ -1141,11 +1141,30 @@ impl Bot {
         }
 
         if self.config.village.sell_magic_items {
-            // Temporarily disabled from live loop until detail-modal close X + cur/max OCR are fixed.
             tracing::info!(
-                "FirstCheck: Sell Magic Items temporarily disabled in live loop (selected={})",
+                "FirstCheck: running Sell Magic Items (selected={})",
                 self.config.village.sell_magic_items_list.len()
             );
+            match crate::village::magic_items::sell_magic_items(self).await {
+                Ok(sold) => {
+                    tracing::info!("FirstCheck: Sell Magic Items done (sold={})", sold);
+                }
+                Err(e) => {
+                    let is_obstacle_stuck = e.chain().any(|cause| {
+                        cause
+                            .downcast_ref::<xbemod_common::XbeModError>()
+                            .map(crate::screen::is_obstacle_stuck_xbemod_error)
+                            .unwrap_or(false)
+                    });
+                    if is_obstacle_stuck {
+                        return Err(e);
+                    }
+                    tracing::warn!("FirstCheck: Sell Magic Items failed ({:#})", e);
+                }
+            }
+            if let Some(cont) = self.check_abort() {
+                return Ok((false, false, Some(cont)));
+            }
         }
 
         self.set_telemetry_step(xbemod_common::tr("step.first_check_report"));
@@ -1155,6 +1174,15 @@ impl Bot {
         )
         .await
         {
+            let is_obstacle_stuck = e.chain().any(|cause| {
+                cause
+                    .downcast_ref::<xbemod_common::XbeModError>()
+                    .map(crate::screen::is_obstacle_stuck_xbemod_error)
+                    .unwrap_or(false)
+            });
+            if is_obstacle_stuck {
+                return Err(e);
+            }
             tracing::warn!("FirstCheck: failed to detect own TH ({})", e);
         }
         let report = self.read_village_report().await?;
