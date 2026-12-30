@@ -56,6 +56,10 @@ cargo run --release -- --profile MyVillage run
 - **[docs/README.md](docs/README.md)** & **[docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)** — Architecture and internal notes
 
 
+## Translations & Credits
+
+- **Russian (`ru`)**: [@Hit1ove](https://github.com/Hit1ove) ([Issue #4](https://github.com/xbebenk/xbemod-rust/issues/4))
+
 ## License & Disclaimer
 
 Licensed under **`GPL-3.0-or-later`** — see [`LICENSE`](LICENSE). Distributed binaries or forks must keep source code open under the same license and retain original copyright notices.

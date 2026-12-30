@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 const EN_TOML: &str = include_str!("../locales/en.toml");
 const ID_TOML: &str = include_str!("../locales/id.toml");
+const RU_TOML: &str = include_str!("../locales/ru.toml");
 
 /// Supported UI & activity log languages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -20,17 +21,19 @@ pub enum UiLanguage {
     #[default]
     En = 0,
     Id = 1,
+    Ru = 2,
 }
 
 impl UiLanguage {
     /// All available languages in selector display order.
-    pub const ALL: &'static [UiLanguage] = &[UiLanguage::En, UiLanguage::Id];
+    pub const ALL: &'static [UiLanguage] = &[UiLanguage::En, UiLanguage::Id, UiLanguage::Ru];
 
     /// Short ISO-like code persisted in `config.toml`.
     pub const fn code(self) -> &'static str {
         match self {
             UiLanguage::En => "en",
             UiLanguage::Id => "id",
+            UiLanguage::Ru => "ru",
         }
     }
 
@@ -39,16 +42,18 @@ impl UiLanguage {
         match self {
             UiLanguage::En => "English",
             UiLanguage::Id => "Bahasa Indonesia",
+            UiLanguage::Ru => "Русский",
         }
     }
 
     /// Parse a language code or name, falling back to English (`En`) when unknown.
     pub fn from_code(raw: &str) -> Self {
-        let normalized = raw.trim().to_ascii_lowercase();
+        let normalized = raw.trim().to_lowercase();
         match normalized.as_str() {
             "id" | "id-id" | "id_id" | "ind" | "indonesia" | "indonesian" | "bahasa indonesia" => {
                 UiLanguage::Id
             }
+            "ru" | "ru-ru" | "ru_ru" | "rus" | "russian" | "русский" => UiLanguage::Ru,
             _ => UiLanguage::En,
         }
     }
@@ -56,6 +61,7 @@ impl UiLanguage {
     const fn from_u8(v: u8) -> Self {
         match v {
             1 => UiLanguage::Id,
+            2 => UiLanguage::Ru,
             _ => UiLanguage::En,
         }
     }
@@ -97,6 +103,7 @@ pub fn set_current_language(lang: UiLanguage) {
 struct LocaleBundles {
     en: HashMap<String, String>,
     id: HashMap<String, String>,
+    ru: HashMap<String, String>,
 }
 
 static BUNDLES: OnceLock<LocaleBundles> = OnceLock::new();
@@ -136,6 +143,7 @@ fn bundles() -> &'static LocaleBundles {
     BUNDLES.get_or_init(|| LocaleBundles {
         en: parse_locale_toml(EN_TOML, "en.toml"),
         id: parse_locale_toml(ID_TOML, "id.toml"),
+        ru: parse_locale_toml(RU_TOML, "ru.toml"),
     })
 }
 
@@ -146,6 +154,7 @@ pub fn tr_lang(lang: UiLanguage, key: &'static str) -> &'static str {
     let map = match lang {
         UiLanguage::En => &b.en,
         UiLanguage::Id => &b.id,
+        UiLanguage::Ru => &b.ru,
     };
     if let Some(found) = map.get(key) {
         return found.as_str();
@@ -208,6 +217,7 @@ mod tests {
         let b = bundles();
         let en_keys: BTreeSet<&str> = b.en.keys().map(String::as_str).collect();
         let id_keys: BTreeSet<&str> = b.id.keys().map(String::as_str).collect();
+        let ru_keys: BTreeSet<&str> = b.ru.keys().map(String::as_str).collect();
 
         let missing_in_id: Vec<&str> = en_keys.difference(&id_keys).copied().collect();
         let extra_in_id: Vec<&str> = id_keys.difference(&en_keys).copied().collect();
@@ -218,11 +228,23 @@ mod tests {
             extra_in_id
         );
 
+        let missing_in_ru: Vec<&str> = en_keys.difference(&ru_keys).copied().collect();
+        let extra_in_ru: Vec<&str> = ru_keys.difference(&en_keys).copied().collect();
+        assert!(
+            missing_in_ru.is_empty() && extra_in_ru.is_empty(),
+            "Russian locale key mismatch! missing_in_ru={:?}, extra_in_ru={:?}",
+            missing_in_ru,
+            extra_in_ru
+        );
+
         for (k, v) in &b.en {
             assert!(!v.trim().is_empty(), "Empty English translation for '{}'", k);
         }
         for (k, v) in &b.id {
             assert!(!v.trim().is_empty(), "Empty Indonesian translation for '{}'", k);
+        }
+        for (k, v) in &b.ru {
+            assert!(!v.trim().is_empty(), "Empty Russian translation for '{}'", k);
         }
     }
 
@@ -231,12 +253,19 @@ mod tests {
         let b = bundles();
         for (k, en_val) in &b.en {
             let id_val = &b.id[k];
+            let ru_val = &b.ru[k];
             let en_ph = extract_placeholders(en_val);
             let id_ph = extract_placeholders(id_val);
+            let ru_ph = extract_placeholders(ru_val);
             assert_eq!(
                 en_ph, id_ph,
                 "Placeholder mismatch for key '{}': en={:?}, id={:?}",
                 k, en_ph, id_ph
+            );
+            assert_eq!(
+                en_ph, ru_ph,
+                "Russian placeholder mismatch for key '{}': en={:?}, ru={:?}",
+                k, en_ph, ru_ph
             );
         }
     }
@@ -245,6 +274,7 @@ mod tests {
     fn tr_lang_and_fallback_work() {
         assert_eq!(tr_lang(UiLanguage::En, "settings.general.ui_language"), "UI Language");
         assert_eq!(tr_lang(UiLanguage::Id, "settings.general.ui_language"), "Bahasa UI");
+        assert!(!tr_lang(UiLanguage::Ru, "settings.general.ui_language").is_empty());
         assert_eq!(tr_lang(UiLanguage::Id, "nonexistent.key"), "nonexistent.key");
 
         let prev = current_language();
@@ -273,6 +303,8 @@ mod tests {
         assert_eq!(UiLanguage::from_code("en"), UiLanguage::En);
         assert_eq!(UiLanguage::from_code("id"), UiLanguage::Id);
         assert_eq!(UiLanguage::from_code("ID-ID"), UiLanguage::Id);
+        assert_eq!(UiLanguage::from_code("ru"), UiLanguage::Ru);
+        assert_eq!(UiLanguage::from_code("RU-RU"), UiLanguage::Ru);
         assert_eq!(UiLanguage::from_code("fr"), UiLanguage::En);
 
         #[derive(Serialize, Deserialize)]
