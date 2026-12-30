@@ -19,9 +19,9 @@ MAKE  |M          |FRONT-LEFT |10         |1          |INT-EXT    |0          |0
 MAKE  |N          |FRONT-RIGHT|10         |1          |INT-EXT    |0          |0          |           |           |           |           |
 MAKE  |O          |FRONT-LEFT |10         |-8         |INT-EXT    |3          |2          |           |           |           |           |
 MAKE  |S          |FRONT-LEFT |10         |-8         |INT-EXT    |3          |2          |           |           |           |           |
-MAKE  |T          |FRONT-RIGHT|10         |-7         |INT-EXT    |2          |2          |           |           |           |           |
+MAKE  |T          |FRONT-RIGHT|10         |-9         |INT-EXT    |2          |2          |           |           |           |           |
 MAKE  |U          |FRONT-LEFT |10         |-15        |INT-EXT    |2          |2          |           |           |           |           |
-MAKE  |V          |FRONT-RIGHT|10         |-14        |INT-EXT    |1          |2          |           |           |           |           |
+MAKE  |V          |FRONT-RIGHT|10         |-16        |INT-EXT    |1          |2          |           |           |           |           |
 MAKE  |C          |LEFT-FRONT |10         |1          |EXT-INT    |0          |0          |           |           |           |           |
 MAKE  |D          |RIGHT-FRONT|10         |1          |EXT-INT    |0          |0          |           |           |           |           |
 MAKE  |W          |LEFT-FRONT |1          |0          |IGNORE     |0          |0          |INFERNO    |           |           |           |
@@ -60,13 +60,11 @@ DROP  |Q          |10         |1          |BattleB    |0          |50-70      |1
 DROP  |Q          |10         |1          |SkyW       |0          |50-70      |100        |           |           |           |           |
 DROP  |Q          |10         |1          |Castle     |0          |50-70      |100        |           |           |           |           |
 DROP  |B          |1          |1          |FSpell     |0          |50-70      |100        |EAGLE      |           |           |           |
-WAIT  |6000       |           |           |           |           |           |           |           |           |           |           |
+WAIT  |8000       |           |           |           |           |           |           |           |           |           |           |
 DROP  |O          |5          |1          |RSpell     |0          |50-70      |500        |           |           |           |           |
 DROP  |S          |1          |1          |RSpell     |0          |50-70      |500        |           |           |           |           |
 DROP  |T          |4          |1          |RSpell     |0          |50-70      |500        |           |           |           |           |
-DROP  |Q          |10         |1          |Warden     |50-70      |50-70      |100        |           |           |           |           |
 DROP  |B          |1          |1          |FSpell     |0          |50-70      |3000-4500  |EAGLE      |           |           |           |
-DROP  |D          |9          |1          |Champion   |0          |50-70      |150-200    |           |           |           |      	  |
 DROP  |K          |1          |1          |FSpell     |0          |50-70      |1000-1500  |INFERNO    |           |           |           |
 DROP  |P          |1          |1          |FSpell     |0          |50-70      |1000-1500  |TOWNHALL   |           |           |           |
 WAIT  |3000       |           |           |           |           |           |           |           |           |           |           |
