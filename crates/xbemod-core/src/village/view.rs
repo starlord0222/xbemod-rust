@@ -49,6 +49,31 @@ pub async fn converge_view(
     zmax: f32,
     dry_run: bool,
 ) -> anyhow::Result<CenterResult> {
+    converge_view_inner(bot, max_iters, tol, zmin, zmax, dry_run, true).await
+}
+
+/// Same as [`converge_view`], but stays on the current Builder Base stage (`BH`/`BL`)
+/// without tapping `middle_builder_tunnel` back to `BL`.
+pub async fn converge_view_keep_stage(
+    bot: &mut crate::bot::Bot,
+    max_iters: usize,
+    tol: i32,
+    zmin: f32,
+    zmax: f32,
+    dry_run: bool,
+) -> anyhow::Result<CenterResult> {
+    converge_view_inner(bot, max_iters, tol, zmin, zmax, dry_run, false).await
+}
+
+async fn converge_view_inner(
+    bot: &mut crate::bot::Bot,
+    max_iters: usize,
+    tol: i32,
+    zmin: f32,
+    zmax: f32,
+    dry_run: bool,
+    allow_bb_tunnel_return: bool,
+) -> anyhow::Result<CenterResult> {
     let mut last = CenterResult::default();
     let mut prev_drag_from: Option<(i32, i32)> = None;
     let mut centered_tree_misses = 0usize;
@@ -104,7 +129,7 @@ pub async fn converge_view(
         let is_builder =
             check_main_screen(&analyzer, &screen, &bot.screen_cfg) == Some(MainKind::Builder);
 
-        if is_builder && tunnel_taps < 2 {
+        if allow_bb_tunnel_return && is_builder && tunnel_taps < 2 {
             if let Some(m) =
                 crate::screen::detect_middle_builder_tunnel(&screen, &bot.screen_cfg)
             {

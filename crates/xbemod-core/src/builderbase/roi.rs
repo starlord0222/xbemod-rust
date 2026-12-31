@@ -14,6 +14,12 @@ pub mod asset_paths {
     pub const BOAT_TO_MAIN: &str = "assets/templates/builderbase/boat_to_main.png";
     pub const BOAT_TO_MAIN_PREFIX: &str = "boat_to_main";
 
+    pub const TUNNEL_TO_HIGHER_PREFIX: &str = "tunnel_to_higher";
+    pub const TUNNEL_TO_LOWER_PREFIX: &str = "tunnel_to_lower";
+
+    pub const TUNNEL_TO_HIGHER_RECT: super::Rect = (0, 24, 490, 221);
+    pub const TUNNEL_TO_LOWER_RECT: super::Rect = (541, 395, 539, 254);
+
     pub const CLOCK_TOWER: &str = "assets/templates/builderbase/clock_tower.png";
     pub const CLOCK_TOWER_BOOST_FREE: &str =
         "assets/templates/builderbase/clock_tower_boost_free.png";

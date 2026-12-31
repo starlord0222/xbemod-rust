@@ -22,7 +22,7 @@ use crate::village::obstacles::{
 };
 use crate::village::scenery::is_inside_diamond;
 use crate::village::size::get_village_size;
-use crate::village::view::converge_view;
+use crate::village::view::converge_view_keep_stage;
 use anyhow::Result;
 use std::path::Path;
 use std::time::Duration;
@@ -413,7 +413,8 @@ pub async fn clear_bb_obstacles(bot: &mut Bot) -> Result<u32> {
     Ok(removed)
 }
 
-/// Scan (and optionally remove) Builder Base obstacles with Shovel (`stash_button`) protection.
+/// Scan (and optionally remove) Builder Base obstacles across BOTH stages (`BL` <-> `BH`)
+/// when live, with Shovel (`stash_button`) & OCR name guards. Dry-run scans current stage only.
 pub async fn clear_bb_obstacles_with_options(
     bot: &mut Bot,
     opts: BbObstacleClearOptions,
@@ -421,6 +422,47 @@ pub async fn clear_bb_obstacles_with_options(
     if !opts.clear_normal && !opts.clear_stone {
         return Ok((0, "bb_obstacles: both normal and stone disabled".to_string()));
     }
+
+    if opts.dry_run {
+        let (removed, _stage, msg) = clear_bb_obstacles_single_stage(bot, &opts, opts.max_per_run).await?;
+        return Ok((removed, msg));
+    }
+
+    let (r1, stage1, msg1) = clear_bb_obstacles_single_stage(bot, &opts, opts.max_per_run).await?;
+    let Some(s1) = stage1 else {
+        return Ok((r1, msg1));
+    };
+
+    let mut total_removed = r1;
+    let mut parts = vec![msg1];
+    let rem_budget = opts.max_per_run.saturating_sub(r1 as usize);
+    let other_stage = if s1 == "BL" { "BH" } else { "BL" };
+
+    if rem_budget > 0 {
+        tracing::info!(
+            "bb_obstacles: finished stage {} (removed={}, rem_budget={}) -> switching to {}",
+            s1, r1, rem_budget, other_stage
+        );
+        if crate::builderbase::switch_bb_stage(bot, other_stage, Duration::from_secs(12)).await? {
+            let (r2, _stage2, msg2) = clear_bb_obstacles_single_stage(bot, &opts, rem_budget).await?;
+            total_removed += r2;
+            parts.push(msg2);
+            if other_stage == "BH" {
+                let _ = crate::builderbase::switch_bb_stage(bot, "BL", Duration::from_secs(12)).await?;
+            }
+        } else {
+            parts.push(format!("switch_to_{}=failed", other_stage));
+        }
+    }
+
+    Ok((total_removed, parts.join(" | ")))
+}
+
+async fn clear_bb_obstacles_single_stage(
+    bot: &mut Bot,
+    opts: &BbObstacleClearOptions,
+    max_per_run: usize,
+) -> Result<(u32, Option<String>, String)> {
 
     let analyzer = ColorAnalyzer::new();
     let initial_screen = capture_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
@@ -437,12 +479,12 @@ pub async fn clear_bb_obstacles_with_options(
         if kind != MainKind::Builder {
             let msg = format!("bb_obstacles: not on Builder Base MainScreen (got {:?})", kind);
             tracing::warn!("{}", msg);
-            return Ok((0, msg));
+            return Ok((0, None, msg));
         }
     }
 
     let screen = if !opts.dry_run {
-        let conv = converge_view(bot, 6, 25, 0.9, 1.2, false).await?;
+        let conv = converge_view_keep_stage(bot, 6, 25, 0.9, 1.2, false).await?;
         if !conv.scenery.is_empty() {
             tracing::info!("bb_obstacles: converge_view scenery={}", conv.scenery);
         }
@@ -480,7 +522,7 @@ pub async fn clear_bb_obstacles_with_options(
             bb_gold, bb_elixir, MIN_OBSTACLE_REMOVE_RESOURCE
         );
         tracing::info!("{}", msg);
-        return Ok((0, msg));
+        return Ok((0, None, msg));
     }
 
     let vs = get_village_size(&screen);
@@ -490,7 +532,7 @@ pub async fn clear_bb_obstacles_with_options(
             vs.scenery
         );
         tracing::warn!("{}", msg);
-        return Ok((0, msg));
+        return Ok((0, None, msg));
     };
     if resolve_stage_dirs(&vs.scenery).is_none() {
         let msg = format!(
@@ -498,16 +540,16 @@ pub async fn clear_bb_obstacles_with_options(
             vs.scenery
         );
         tracing::warn!("{}", msg);
-        return Ok((0, msg));
+        return Ok((0, None, msg));
     }
 
-    let Some(scan) = scan_bb_obstacles(&screen, &vs.scenery, diamond, &opts) else {
+    let Some(scan) = scan_bb_obstacles(&screen, &vs.scenery, diamond, opts) else {
         let msg = format!(
             "bb_obstacles: invalid scan ROI (stage={} diamond={:?} margin={}x{})",
             vs.scenery, diamond, opts.margin_x, opts.margin_y
         );
         tracing::warn!("{}", msg);
-        return Ok((0, msg));
+        return Ok((0, None, msg));
     };
 
     let ov_saved = if opts.save_overlay {
@@ -562,7 +604,7 @@ pub async fn clear_bb_obstacles_with_options(
             near_summary,
             ov_note
         );
-        return Ok((0, msg));
+        return Ok((0, Some(scan.stage.clone()), msg));
     }
 
     let remove_btns = BbRemoveButtonSet::load();
@@ -575,11 +617,12 @@ pub async fn clear_bb_obstacles_with_options(
 
     let mut removed = 0u32;
     let mut stash_cancel = 0u32;
+    let mut name_mismatch = 0u32;
     let mut low_res_skipped = 0u32;
     let mut missed_remove = 0u32;
     let mut saved_rem_ov = false;
 
-    for (idx, hit) in scan.safe_hits.iter().take(opts.max_per_run).enumerate() {
+    for (idx, hit) in scan.safe_hits.iter().take(max_per_run).enumerate() {
         check_control().await?;
         tracing::info!(
             "bb_obstacles: tap #{}/{} [{}]{} at ({},{}) conf={:.2}",
@@ -621,6 +664,40 @@ pub async fn clear_bb_obstacles_with_options(
             sleep_control(CLICK_AWAY_DELAY).await?;
             continue;
         }
+
+        let (obj_name, obj_conf, obj_filtered) = {
+            let mut ocr = bot.auto_upgrade_ocr.borrow_mut();
+            crate::village::obstacles::read_selected_object_name(&after, &mut ocr)
+        };
+        if !crate::village::obstacles::is_valid_selected_obstacle_name(&obj_name) {
+            tracing::warn!(
+                "bb_obstacles: NAME_REJECTED for {} at ({},{}) | ocr={:?} (norm={}, conf={:.2}) -> CANCEL remove!",
+                hit.template,
+                hit.cx,
+                hit.cy,
+                obj_name,
+                crate::village::obstacles::normalize_ocr_name(&obj_name),
+                obj_conf
+            );
+            if opts.save_overlay {
+                crate::village::obstacles::save_name_mismatch_debug(
+                    "builderbase_crops",
+                    "bb_obstacle_name_mismatch",
+                    &after,
+                    &obj_filtered,
+                );
+            }
+            name_mismatch += 1;
+            let (dx, dy) = outer_diamond_top(scan.outer_diamond);
+            tracing::info!("bb_obstacles: dismiss at outer_diamond top ({},{})", dx, dy);
+            bot.emulator.tap(dx, dy).await?;
+            sleep_control(CLICK_AWAY_DELAY).await?;
+            continue;
+        }
+        tracing::info!(
+            "bb_obstacles: name verified {} -> {:?} (conf={:.2})",
+            hit.template, obj_name, obj_conf
+        );
 
         // BB obstacles can cost either Builder Elixir or Builder Gold depending on obstacle type.
         let remove_hit = match hit.category {
@@ -714,10 +791,11 @@ pub async fn clear_bb_obstacles_with_options(
         ""
     };
     let msg = format!(
-        "bb_obstacles [LIVE]: stage={} removed={} stash_cancel={} res_skip={} no_btn={} edge_skip={} (safe={}){}{}",
+        "bb_obstacles [LIVE]: stage={} removed={} stash_cancel={} name_skip={} res_skip={} no_btn={} edge_skip={} (safe={}){}{}",
         scan.stage,
         removed,
         stash_cancel,
+        name_mismatch,
         low_res_skipped,
         missed_remove,
         scan.edge_skipped.len(),
@@ -726,7 +804,7 @@ pub async fn clear_bb_obstacles_with_options(
         rem_note
     );
     tracing::info!("{}", msg);
-    Ok((removed, msg))
+    Ok((removed, Some(scan.stage.clone()), msg))
 }
 
 #[cfg(test)]

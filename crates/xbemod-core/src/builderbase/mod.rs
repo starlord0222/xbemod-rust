@@ -507,6 +507,139 @@ pub async fn switch_to_main_village(bot: &mut Bot, timeout: Duration) -> Result<
     switch_island_via_boat(bot, &roi, MainKind::Builder, MainKind::Normal, timeout).await
 }
 
+pub const BB_TUNNEL_MIN_CONF: f32 = 0.80;
+
+/// Detect BB cave/tunnel button (`tunnel_to_higher*.png` or `tunnel_to_lower*.png`) in its calibrated ROI.
+/// Returns `Some((center_x, center_y, confidence, template_name))` on match.
+pub fn detect_bb_tunnel(
+    screen: &Image,
+    target_stage: &str,
+    min_confidence: f32,
+) -> Option<(i32, i32, f32, String)> {
+    let (prefix, search_rect) = match target_stage {
+        "BH" => (asset_paths::TUNNEL_TO_HIGHER_PREFIX, asset_paths::TUNNEL_TO_HIGHER_RECT),
+        "BL" => (asset_paths::TUNNEL_TO_LOWER_PREFIX, asset_paths::TUNNEL_TO_LOWER_RECT),
+        _ => return None,
+    };
+    let bounds = rect_bounds(search_rect);
+    let template_paths = list_boat_templates(prefix);
+    let matcher = TemplateMatcher {
+        min_confidence,
+        scales: vec![0.95, 1.0, 1.05],
+        ..Default::default()
+    };
+
+    let mut best: Option<(String, Match)> = None;
+    let mut hits_summary: Vec<String> = Vec::new();
+    let mut load_failed = 0usize;
+
+    for tmpl_path in &template_paths {
+        match Template::load(Path::new(tmpl_path)) {
+            Ok(tmpl) => {
+                if let Some(m) = matcher.find_best_region(screen, &tmpl, bounds) {
+                    hits_summary.push(format!("{}={:.3}", short_template_name(tmpl_path), m.confidence));
+                    if best.as_ref().map_or(true, |(_, bm)| m.confidence > bm.confidence) {
+                        best = Some((tmpl_path.clone(), m));
+                    }
+                }
+            }
+            Err(_) => {
+                load_failed += 1;
+            }
+        }
+    }
+
+    if let Some((matched_path, m)) = best {
+        let (cx, cy) = m.center();
+        let name = short_template_name(&matched_path).to_string();
+        tracing::info!(
+            "BB Tunnel [->{}] HIT scanned={} load_err={} hits=[{}] best={} xy=({},{}) center=({},{}) conf={:.3} roi={:?}",
+            target_stage,
+            template_paths.len(),
+            load_failed,
+            hits_summary.join(", "),
+            name,
+            m.x,
+            m.y,
+            cx,
+            cy,
+            m.confidence,
+            search_rect
+        );
+        Some((cx, cy, m.confidence, name))
+    } else {
+        tracing::warn!(
+            "BB Tunnel [->{}] MISS scanned={} load_err={} roi={:?} min_conf={:.2}",
+            target_stage,
+            template_paths.len(),
+            load_failed,
+            search_rect,
+            min_confidence
+        );
+        None
+    }
+}
+
+/// Switch Builder Base stage between Lower (`"BL"`) and Higher (`"BH"`) via the cave tunnel.
+pub async fn switch_bb_stage(bot: &mut Bot, target_stage: &str, timeout: Duration) -> Result<bool> {
+    if target_stage != "BL" && target_stage != "BH" {
+        return Ok(false);
+    }
+
+    let mut screen = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+    let cur = crate::village::size::get_village_size(&screen);
+    if cur.scenery == target_stage {
+        return Ok(true);
+    }
+
+    let mut hit = detect_bb_tunnel(&screen, target_stage, BB_TUNNEL_MIN_CONF);
+    if hit.is_none() {
+        tracing::info!(
+            "BB Tunnel [->{}] not found on current frame (stage={}) -> converging camera & rescanning",
+            target_stage, cur.scenery
+        );
+        let _ = crate::village::view::converge_view_keep_stage(bot, 6, 25, 0.9, 1.2, false).await?;
+        screen = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+        let re_cur = crate::village::size::get_village_size(&screen);
+        if re_cur.scenery == target_stage {
+            return Ok(true);
+        }
+        hit = detect_bb_tunnel(&screen, target_stage, BB_TUNNEL_MIN_CONF);
+    }
+
+    let Some((cx, cy, conf, tmpl_name)) = hit else {
+        tracing::warn!("BB Tunnel [->{}] aborted: tunnel template not detected", target_stage);
+        return Ok(false);
+    };
+
+    tracing::info!(
+        "BB Tunnel [->{}] tapping {} at ({},{}) conf={:.3}",
+        target_stage, tmpl_name, cx, cy, conf
+    );
+    bot.emulator.tap(cx, cy).await?;
+    crate::control::sleep_control(Duration::from_secs(3)).await?;
+
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        crate::control::check_control().await?;
+        let frame = grab_screen(&*bot.emulator, &mut *bot.capture, &bot.screenshot_path).await?;
+        let vs = crate::village::size::get_village_size(&frame);
+        if vs.scenery == target_stage {
+            tracing::info!("BB Tunnel: switched to stage '{}' -> converging camera", target_stage);
+            let _ = crate::village::view::converge_view_keep_stage(bot, 6, 25, 0.9, 1.2, false).await?;
+            return Ok(true);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            tracing::warn!(
+                "BB Tunnel [->{}] timeout waiting for stage '{}' (last scenery='{}')",
+                target_stage, target_stage, vs.scenery
+            );
+            return Ok(false);
+        }
+        crate::control::sleep_control(Duration::from_millis(450)).await?;
+    }
+}
+
 /// Check whether `builderbase_routine` should run in this cycle.
 /// - Multi-account (`switch_accounts.len() > 1`): once per account visit per cycle.
 /// - Single-account: respects `config.village.builder_base_interval_secs`.

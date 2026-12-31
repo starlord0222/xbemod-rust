@@ -5754,7 +5754,7 @@ impl ConfigApp {
                                 false,
                                 "Running Test Converge...",
                                 |mut b| async move {
-                                    let res = xbemod_core::village::view::converge_view(
+                                    let res = xbemod_core::village::view::converge_view_keep_stage(
                                         &mut b, 6, 25, 0.9, 1.2, false,
                                     )
                                     .await?;

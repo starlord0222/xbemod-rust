@@ -26,7 +26,7 @@ pub const VILLAGE_REF_SIZE: &[SceneryRef] = &[
     SceneryRef { code: "JS", name: "Jungle", stone2tree_dist: 655.46, diamond_left: 131, diamond_right: 955, diamond_top: 47, diamond_bottom: 666, calibrated_1080: true },
     SceneryRef { code: "MS", name: "Magic", stone2tree_dist: 643.62, diamond_left: 119, diamond_right: 961, diamond_top: 40, diamond_bottom: 669, calibrated_1080: true },
     SceneryRef { code: "BL", name: "BuilderBase Lower", stone2tree_dist: 747.56, diamond_left: 162, diamond_right: 901, diamond_top: 80, diamond_bottom: 630, calibrated_1080: true },
-    SceneryRef { code: "BH", name: "BuilderBase Higher", stone2tree_dist: 636.81, diamond_left: 204, diamond_right: 976, diamond_top: 65, diamond_bottom: 639, calibrated_1080: true },
+    SceneryRef { code: "BH", name: "BuilderBase Higher", stone2tree_dist: 675.95, diamond_left: 165, diamond_right: 907, diamond_top: 68, diamond_bottom: 618, calibrated_1080: true },
     SceneryRef { code: "CC", name: "Clashy Construction", stone2tree_dist: 654.84, diamond_left: 131, diamond_right: 956, diamond_top: 46, diamond_bottom: 667, calibrated_1080: true },
     SceneryRef { code: "PC", name: "Pirate", stone2tree_dist: 626.54, diamond_left: 129, diamond_right: 955, diamond_top: 47, diamond_bottom: 668, calibrated_1080: true },
     SceneryRef { code: "TW", name: "Toy Workshop", stone2tree_dist: 679.17, diamond_left: 119, diamond_right: 961, diamond_top: 43, diamond_bottom: 669, calibrated_1080: true },

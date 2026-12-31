@@ -84,11 +84,103 @@ pub fn obstacle_resource_guard(
     }
 }
 
-/// Ensure `"coc-ms"` and `"coc-Builders"` OCR fonts are loaded on `bot.auto_upgrade_ocr`
-/// before reading HUD Gold/Elixir for the 500k obstacle guard (MV & BB).
+pub const OBSTACLE_NAME_OCR_FONT: &str = "coc-Buildings";
+pub const OBSTACLE_NAME_ROI_XYWH: (i32, i32, u32, u32) = (300, 531, 480, 27);
+pub const OBSTACLE_NAME_TARGET_RGB: [u8; 3] = [0xFF, 0xFF, 0xB7];
+pub const OBSTACLE_NAME_TARGET_TOL: u8 = 20;
+pub const OBSTACLE_NAME_OUTLINE_MAX_RGB: u8 = 120;
+pub const OBSTACLE_NAME_MIN_AREA: usize = 6;
+pub const OBSTACLE_NAME_MIN_CONF: f32 = 0.80;
+
+/// Read the selected object title banner using the `coc-Buildings` preset (`#FFFFB7` + outline).
+/// Returns `(raw_text, avg_confidence, filtered_crop)`.
+pub fn read_selected_object_name(
+    screen: &Image,
+    ocr: &mut xbemod_vision::SymbolOcr,
+) -> (String, f32, xbemod_vision::ImageBuf) {
+    let (rx, ry, rw, rh) = OBSTACLE_NAME_ROI_XYWH;
+    let iw = screen.width() as i32;
+    let ih = screen.height() as i32;
+    let x = rx.clamp(0, (iw - 1).max(0)) as u32;
+    let y = ry.clamp(0, (ih - 1).max(0)) as u32;
+    let w = (rw as i32).min(iw - x as i32).max(1) as u32;
+    let h = (rh as i32).min(ih - y as i32).max(1) as u32;
+    let crop = image::imageops::crop_imm(screen, x, y, w, h).to_image();
+    let filtered = xbemod_vision::ocr::isolate_target_color(
+        &crop,
+        OBSTACLE_NAME_TARGET_RGB,
+        OBSTACLE_NAME_TARGET_TOL,
+        OBSTACLE_NAME_MIN_AREA,
+        true,
+        OBSTACLE_NAME_OUTLINE_MAX_RGB,
+    );
+
+    if !ocr.fonts.contains_key(OBSTACLE_NAME_OCR_FONT) {
+        tracing::warn!("obstacles: OCR font '{}' not loaded", OBSTACLE_NAME_OCR_FONT);
+        return (String::new(), 0.0, filtered);
+    }
+
+    let prev_conf = ocr.min_confidence;
+    let prev_invert = ocr.invert;
+    ocr.min_confidence = OBSTACLE_NAME_MIN_CONF;
+    ocr.invert = false;
+    let res = ocr.recognize(&filtered, OBSTACLE_NAME_OCR_FONT);
+    ocr.min_confidence = prev_conf;
+    ocr.invert = prev_invert;
+
+    match res {
+        Ok(r) => (r.text, r.confidence, filtered),
+        Err(e) => {
+            tracing::warn!("obstacles: name OCR error: {}", e);
+            (String::new(), 0.0, filtered)
+        }
+    }
+}
+
+/// Normalize OCR banner text (lowercase ASCII alphanumeric only).
+pub fn normalize_ocr_name(ocr_text: &str) -> String {
+    ocr_text
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Reject buildings (`(Level ...)`) and unreadable/empty OCR text (`< 3` alnum chars).
+/// All real obstacles in Main Village and Builder Base have no level suffix.
+pub fn is_valid_selected_obstacle_name(ocr_text: &str) -> bool {
+    let act = normalize_ocr_name(ocr_text);
+    act.len() >= 3 && !act.contains("level")
+}
+
+/// Save raw + filtered banner crop when OCR name verification rejects a click.
+pub(crate) fn save_name_mismatch_debug(
+    subdir: &str,
+    prefix: &str,
+    screen: &Image,
+    filtered: &xbemod_vision::ImageBuf,
+) {
+    let dir = xbemod_common::logs_path(subdir);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let (rx, ry, rw, rh) = OBSTACLE_NAME_ROI_XYWH;
+    let iw = screen.width() as i32;
+    let ih = screen.height() as i32;
+    let x = rx.clamp(0, (iw - 1).max(0)) as u32;
+    let y = ry.clamp(0, (ih - 1).max(0)) as u32;
+    let w = (rw as i32).min(iw - x as i32).max(1) as u32;
+    let h = (rh as i32).min(ih - y as i32).max(1) as u32;
+    let raw_crop = image::imageops::crop_imm(screen, x, y, w, h).to_image();
+    let _ = raw_crop.save(dir.join(format!("{}_raw.png", prefix)));
+    let _ = filtered.save(dir.join(format!("{}_filtered.png", prefix)));
+}
+
+/// Ensure `"coc-ms"`, `"coc-Builders"`, and `"coc-Buildings"` OCR fonts are loaded on
+/// `bot.auto_upgrade_ocr` before obstacle resource & name checks (MV & BB).
 pub(crate) fn ensure_obstacle_ocr_fonts(bot: &Bot) {
     let mut ocr = bot.auto_upgrade_ocr.borrow_mut();
-    for font_name in ["coc-ms", "coc-Builders"] {
+    for font_name in ["coc-ms", "coc-Builders", OBSTACLE_NAME_OCR_FONT] {
         if !ocr.fonts.contains_key(font_name) {
             let dir = Path::new("assets").join("ocr_symbols").join(font_name);
             if xbemod_vision::assets::is_dir(&dir) {
@@ -742,6 +834,7 @@ pub async fn clear_obstacles_with_options(
 
     let mut removed = 0u32;
     let mut stashed_skipped = 0u32;
+    let mut name_mismatch = 0u32;
     let mut low_res_skipped = 0u32;
     let mut missed_remove = 0u32;
     let mut saved_rem_ov = false;
@@ -788,6 +881,33 @@ pub async fn clear_obstacles_with_options(
             continue;
         }
 
+        let (obj_name, obj_conf, obj_filtered) = {
+            let mut ocr = bot.auto_upgrade_ocr.borrow_mut();
+            read_selected_object_name(&after, &mut ocr)
+        };
+        if !is_valid_selected_obstacle_name(&obj_name) {
+            tracing::warn!(
+                "obstacles: NAME_REJECTED for {} at ({},{}) | ocr={:?} (norm={}, conf={:.2}) -> aborting remove & click_away",
+                hit.template,
+                hit.cx,
+                hit.cy,
+                obj_name,
+                normalize_ocr_name(&obj_name),
+                obj_conf
+            );
+            if save_ov {
+                save_name_mismatch_debug("village_crops", "obstacle_name_mismatch", &after, &obj_filtered);
+            }
+            name_mismatch += 1;
+            click_away(&*bot.emulator).await?;
+            sleep_control(CLICK_AWAY_DELAY).await?;
+            continue;
+        }
+        tracing::info!(
+            "obstacles: name verified {} -> {:?} (conf={:.2})",
+            hit.template, obj_name, obj_conf
+        );
+
         let remove_hit = match hit.category {
             ObstacleCategory::Stone => remove_btns
                 .gold
@@ -799,7 +919,17 @@ pub async fn clear_obstacles_with_options(
                         .as_ref()
                         .and_then(|t| match_remove_btn(&cache, t, "elix_remove", REMOVE_BTN_MIN_CONF))
                 }),
-            ObstacleCategory::Normal | ObstacleCategory::Event => remove_btns
+            ObstacleCategory::Event => remove_btns
+                .elix
+                .as_ref()
+                .and_then(|t| match_remove_btn(&cache, t, "elix_remove", REMOVE_BTN_MIN_CONF))
+                .or_else(|| {
+                    remove_btns
+                        .gold
+                        .as_ref()
+                        .and_then(|t| match_remove_btn(&cache, t, "gold_remove", REMOVE_BTN_MIN_CONF))
+                }),
+            ObstacleCategory::Normal => remove_btns
                 .elix
                 .as_ref()
                 .and_then(|t| match_remove_btn(&cache, t, "elix_remove", REMOVE_BTN_MIN_CONF)),
@@ -873,9 +1003,10 @@ pub async fn clear_obstacles_with_options(
         ""
     };
     let msg = format!(
-        "obstacles [LIVE]: removed={} stash_cancel={} res_skip={} no_btn={} edge_skip={} (safe={}){}{}",
+        "obstacles [LIVE]: removed={} stash_cancel={} name_skip={} res_skip={} no_btn={} edge_skip={} (safe={}){}{}",
         removed,
         stashed_skipped,
+        name_mismatch,
         low_res_skipped,
         missed_remove,
         scan.edge_hits.len(),
@@ -965,5 +1096,22 @@ mod tests {
             ),
             (350, 560, 720, 660)
         );
+    }
+
+    #[test]
+    fn valid_obstacle_name_blocks_buildings_and_empty_ocr() {
+        assert!(is_valid_selected_obstacle_name("2026ClashmasTree"));
+        assert!(is_valid_selected_obstacle_name("14thAnniversaryCake"));
+        assert!(is_valid_selected_obstacle_name("Bush"));
+        assert!(is_valid_selected_obstacle_name("Tree"));
+        assert!(is_valid_selected_obstacle_name("SmallRoot"));
+        assert!(is_valid_selected_obstacle_name("Stone"));
+
+        assert!(!is_valid_selected_obstacle_name("BombTower(Level11)"));
+        assert!(!is_valid_selected_obstacle_name("GoldMine(Level15)"));
+        assert!(!is_valid_selected_obstacle_name("Wall(Level16)"));
+        assert!(!is_valid_selected_obstacle_name("?"));
+        assert!(!is_valid_selected_obstacle_name("??"));
+        assert!(!is_valid_selected_obstacle_name(""));
     }
 }
