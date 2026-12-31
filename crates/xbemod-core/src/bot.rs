@@ -420,6 +420,9 @@ impl Bot {
             }
             map
         };
+        let mut screen_cfg = CoCScreenConfig::default();
+        screen_cfg.problem_another_device_wait_secs =
+            config.advanced.another_device_wait_minutes.saturating_mul(60);
         let mut bot = Self {
             profile,
             config,
@@ -433,7 +436,7 @@ impl Bot {
             last_preview: None,
             package,
             screenshot_path: PathBuf::new(),
-            screen_cfg: CoCScreenConfig::default(),
+            screen_cfg,
             auto_upgrade_ocr: RefCell::new(SymbolOcr::new()),
             auto_upgrade_roi: crate::auto_upgrade::roi::AutoUpgradeRoiConfig::default(),
             auto_upgrade_assets: crate::auto_upgrade::assets::AutoUpgradeAssets::default(),

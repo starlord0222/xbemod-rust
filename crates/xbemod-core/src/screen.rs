@@ -1340,6 +1340,7 @@ pub fn classify_problem_kind_in_dir(
     };
 
     let mut best: Option<(ProblemKind, String, f32)> = None;
+    let mut best_priority: Option<(ProblemKind, String, f32)> = None;
     for path in files {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
@@ -1370,9 +1371,26 @@ pub fn classify_problem_kind_in_dir(
                 .unwrap_or(stem)
                 .to_string();
             if best.as_ref().map_or(true, |b| m.confidence > b.2) {
-                best = Some((kind, name, m.confidence));
+                best = Some((kind, name.clone(), m.confidence));
+            }
+            // Specific popups ("Another device", "Update") share the "Connection lost" header
+            // or dark frame, so keep the highest matching priority template separately.
+            if matches!(kind, ProblemKind::AnotherDevice | ProblemKind::Update)
+                && m.confidence >= cfg.problem_match_confidence
+                && best_priority.as_ref().map_or(true, |b| m.confidence > b.2)
+            {
+                best_priority = Some((kind, name, m.confidence));
             }
         }
+    }
+
+    if let Some((kind, name, conf)) = best_priority {
+        return ProblemClassification {
+            kind,
+            matched_template: Some(name.clone()),
+            confidence: conf,
+            best_candidate: Some((name, conf)),
+        };
     }
 
     match best {
@@ -1449,10 +1467,11 @@ async fn handle_problem_popup(
         ProblemKind::AnotherDevice => {
             let wait_secs = cfg.problem_another_device_wait_secs;
             tracing::warn!(
-                "Problem popup: AnotherDevice (tmpl={:?}, conf={:.2}); waiting {}s before clicking reconnect...",
+                "Problem popup: AnotherDevice (tmpl={:?}, conf={:.2}); waiting {}s ({:.1} min) before clicking reconnect...",
                 cls.matched_template,
                 cls.confidence,
-                wait_secs
+                wait_secs,
+                wait_secs as f32 / 60.0
             );
             let started = tokio::time::Instant::now();
             if wait_secs > 0 {

@@ -1583,6 +1583,23 @@ pub(crate) async fn monitor_battle_with_spells(
                     break;
                 }
             }
+            ScreenStep::Problem => {
+                tracing::warn!("Battle monitor: Problem popup detected -> handling before continuing");
+                crate::screen::dismiss_screen_step_with_image(
+                    &*bot.emulator,
+                    ScreenStep::Problem,
+                    Some(&img),
+                    &bot.screen_cfg,
+                )
+                .await?;
+                won = if last_stars >= 1 || last_pct.is_some_and(|p| p >= 50) {
+                    Some(true)
+                } else {
+                    None
+                };
+                end_reason = "Problem".to_string();
+                break;
+            }
             other => {
                 tracing::debug!("Battle monitor: screen={:?}", other);
             }

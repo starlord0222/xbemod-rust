@@ -1199,6 +1199,13 @@ pub struct AdvancedConfig {
     pub debug_images: bool,
     pub headless: bool,
     pub multi_instance: bool,
+    /// Minutes to wait before clicking RELOAD on "Another device is connecting" (0 = reload immediately).
+    #[serde(default = "default_another_device_wait_minutes")]
+    pub another_device_wait_minutes: u64,
+}
+
+fn default_another_device_wait_minutes() -> u64 {
+    5
 }
 
 impl Default for AdvancedConfig {
@@ -1208,6 +1215,7 @@ impl Default for AdvancedConfig {
             debug_images: false,
             headless: false,
             multi_instance: true,
+            another_device_wait_minutes: default_another_device_wait_minutes(),
         }
     }
 }

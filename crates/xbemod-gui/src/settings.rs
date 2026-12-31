@@ -2463,6 +2463,21 @@ impl ConfigApp {
                     &mut s.config.advanced.multi_instance,
                     xbemod_common::tr("settings.advanced.multi_instance"),
                 );
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Another device reload wait:")
+                            .color(TEXT_SECONDARY),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut s.config.advanced.another_device_wait_minutes)
+                            .range(0..=120)
+                            .suffix(" min"),
+                    )
+                    .on_hover_text(
+                        "Minutes to wait before clicking RELOAD when \"Another device is connecting\" appears (0 = reload immediately).",
+                    );
+                });
                 ui.add_space(6.0);
                 ui.separator();
                 ui.add_space(4.0);
