@@ -13,7 +13,9 @@ use clap::{Args, Parser, Subcommand};
 use std::future::Future;
 use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tracing_appender::rolling;
 use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 use xbemod_common::{list_profiles, Profile};
@@ -84,6 +86,12 @@ enum Commands {
         /// Open the GUI config window.
         #[arg(long)]
         gui: bool,
+        /// Disable automatic restart when the headless bot stops unexpectedly.
+        #[arg(long)]
+        no_auto_restart: bool,
+        /// Seconds to wait before auto-restarting in headless mode.
+        #[arg(long, default_value_t = 15)]
+        restart_delay_secs: u64,
     },
     /// Open the GUI config window only.
     Gui,
@@ -230,9 +238,9 @@ fn main() -> Result<()> {
 
     let is_gui = matches!(
         cli.command,
-        None | Some(Commands::Gui) | Some(Commands::Run { gui: true })
+        None | Some(Commands::Gui) | Some(Commands::Run { gui: true, .. })
     );
-    let is_headless = matches!(cli.command, Some(Commands::Run { gui: false }));
+    let is_headless = matches!(cli.command, Some(Commands::Run { gui: false, .. }));
 
     let mut gui_startup = if is_gui {
         Some(xbemod_common::resolve_or_auto_create_gui_profile(
@@ -605,14 +613,20 @@ fn main() -> Result<()> {
             Ok(())
         }
         Commands::Gui => run_gui(gui_startup.take().expect("gui startup resolved")),
-        Commands::Run { gui: true } => {
+        Commands::Run { gui: true, .. } => {
             run_gui(gui_startup.take().expect("gui startup resolved"))
         }
-        Commands::Run { gui: false } => block_on_async(run_headless(
+        Commands::Run {
+            gui: false,
+            no_auto_restart,
+            restart_delay_secs,
+        } => block_on_async(run_headless(
             cli.profile,
             cli.profiles_dir,
             cli.instance,
             headless_profile_lock.take().expect("headless lock resolved"),
+            !no_auto_restart,
+            restart_delay_secs,
         )),
         Commands::ListInstances => {
             block_on_async(list_instances(cli.profile, cli.profiles_dir, cli.instance))
@@ -1083,12 +1097,27 @@ async fn doctor(profile_name: String, profiles_dir: PathBuf) -> Result<()> {
     Ok(())
 }
 
+/// Sleep `delay` in short slices; returns `false` if `user_stop` becomes true.
+async fn sleep_until_user_stop(delay: Duration, user_stop: &Arc<AtomicBool>) -> bool {
+    let deadline = tokio::time::Instant::now() + delay;
+    while tokio::time::Instant::now() < deadline {
+        if user_stop.load(Ordering::SeqCst) {
+            return false;
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        tokio::time::sleep(remaining.min(Duration::from_millis(250))).await;
+    }
+    !user_stop.load(Ordering::SeqCst)
+}
+
 /// Run the bot headless.
 async fn run_headless(
     profile_name: String,
     profiles_dir: PathBuf,
     instance_override: Option<String>,
     _profile_lock: xbemod_common::InstanceLockGuard,
+    auto_restart: bool,
+    restart_delay_secs: u64,
 ) -> Result<()> {
     let pre_prof = Profile::load(profiles_dir.join(&profile_name))?;
     let eff_emu = pre_prof.config.general.emulator.clone();
@@ -1104,34 +1133,6 @@ async fn run_headless(
             )
         })?;
 
-    tracing::info!("Starting headless bot for profile '{}'", profile_name);
-    let mut bot = crate::setup::setup_bot(profile_name.clone(), profiles_dir.clone(), instance_override.clone()).await?;
-
-    tracing::info!(
-        "Instance {:?} running at {}",
-        bot.emulator.instance_index(),
-        bot.emulator.serial()
-    );
-
-    match bot.emulator.detect_info().await {
-        Ok(Some(s)) => {
-            tracing::info!(
-                "Emulator settings: version={} renderer={:?} resolution={}x{}@{}dpi mode={} adb={}",
-                s.version,
-                s.renderer,
-                s.resolution_width,
-                s.resolution_height,
-                s.resolution_dpi,
-                s.resolution_mode,
-                if s.adb_serial.is_empty() { "<none>" } else { &s.adb_serial }
-            );
-        }
-        Ok(None) => {}
-        Err(e) => tracing::warn!("Could not detect emulator settings: {}", e),
-    }
-
-    tracing::info!("Game '{}' is running and in foreground", bot.package);
-
     let mumu_target = crate::setup::resolve_target(
         profile_name.clone(),
         profiles_dir.clone(),
@@ -1145,31 +1146,127 @@ async fn run_headless(
     });
 
     let control = Arc::new(Mutex::new(RunState::Running));
+    let user_stop = Arc::new(AtomicBool::new(false));
     spawn_cli_commands(
         Arc::clone(&control),
+        Arc::clone(&user_stop),
         tokio::runtime::Handle::current(),
         mumu_target,
     );
     let ctrl_c_control = Arc::clone(&control);
+    let ctrl_c_user_stop = Arc::clone(&user_stop);
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
             tracing::info!("Ctrl+C received, stopping bot...");
+            ctrl_c_user_stop.store(true, Ordering::SeqCst);
             if let Ok(mut state) = ctrl_c_control.lock() {
                 *state = RunState::Stopped;
             }
         }
     });
 
-    bot.control = control;
-    bot.run().await?;
+    let mut attempt: u32 = 0;
+    let restart_delay = Duration::from_secs(restart_delay_secs.max(1));
 
-    Ok(())
+    loop {
+        if user_stop.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        if let Ok(mut state) = control.lock() {
+            *state = RunState::Running;
+        }
+        if attempt == 0 {
+            tracing::info!(
+                "Starting headless bot for profile '{}' (auto_restart={}, delay={}s)",
+                profile_name,
+                auto_restart,
+                restart_delay.as_secs()
+            );
+        } else {
+            tracing::info!(
+                "Restarting headless bot for profile '{}' (attempt #{})",
+                profile_name,
+                attempt
+            );
+        }
+
+        let outcome = async {
+            let mut bot = crate::setup::setup_bot(
+                profile_name.clone(),
+                profiles_dir.clone(),
+                instance_override.clone(),
+            )
+            .await?;
+
+            tracing::info!(
+                "Instance {:?} running at {}",
+                bot.emulator.instance_index(),
+                bot.emulator.serial()
+            );
+
+            match bot.emulator.detect_info().await {
+                Ok(Some(s)) => {
+                    tracing::info!(
+                        "Emulator settings: version={} renderer={:?} resolution={}x{}@{}dpi mode={} adb={}",
+                        s.version,
+                        s.renderer,
+                        s.resolution_width,
+                        s.resolution_height,
+                        s.resolution_dpi,
+                        s.resolution_mode,
+                        if s.adb_serial.is_empty() { "<none>" } else { &s.adb_serial }
+                    );
+                }
+                Ok(None) => {}
+                Err(e) => tracing::warn!("Could not detect emulator settings: {}", e),
+            }
+
+            tracing::info!("Game '{}' is running and in foreground", bot.package);
+            bot.control = Arc::clone(&control);
+            bot.user_stop = Some(Arc::clone(&user_stop));
+            let res = bot.run().await;
+            Ok::<_, anyhow::Error>((bot.should_auto_restart(), res))
+        }
+        .await;
+
+        match outcome {
+            Ok((restart_allowed, Ok(()))) => {
+                if !auto_restart || !restart_allowed || user_stop.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+                tracing::warn!("Headless bot stopped unexpectedly.");
+            }
+            Ok((restart_allowed, Err(e))) => {
+                tracing::error!("Headless bot error: {e:#}");
+                if !auto_restart || !restart_allowed || user_stop.load(Ordering::SeqCst) {
+                    return Err(e);
+                }
+            }
+            Err(e) => {
+                tracing::error!("Headless setup failed: {e:#}");
+                if !auto_restart || user_stop.load(Ordering::SeqCst) {
+                    return Err(e);
+                }
+            }
+        }
+
+        attempt += 1;
+        tracing::warn!(
+            "Headless auto-restart #{} in {}s (Ctrl+C or /stop to cancel)...",
+            attempt,
+            restart_delay.as_secs()
+        );
+        if !sleep_until_user_stop(restart_delay, &user_stop).await {
+            return Ok(());
+        }
+    }
 }
 
 /// Spawn a thread that reads interactive commands from stdin and applies them
 /// to the shared bot control state.
 fn spawn_cli_commands(
     control: Arc<Mutex<RunState>>,
+    user_stop: Arc<AtomicBool>,
     rt_handle: tokio::runtime::Handle,
     mumu_target: Option<(xbemod_emulator::MuMuPaths, u32)>,
 ) {
@@ -1208,6 +1305,7 @@ fn spawn_cli_commands(
                     println!("[cmd] bot paused");
                 }
                 "stop" | "quit" => {
+                    user_stop.store(true, Ordering::SeqCst);
                     if let Ok(mut state) = control.lock() {
                         *state = RunState::Stopped;
                     }

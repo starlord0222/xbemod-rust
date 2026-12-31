@@ -1489,6 +1489,36 @@ impl eframe::App for ConfigApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(desired_title));
         }
         self.poll_bg_messages();
+        if self.running {
+            if let Some(state) = self
+                .bot_control
+                .as_ref()
+                .and_then(|c| c.lock().ok().map(|g| *g))
+            {
+                match state {
+                    RunState::Paused if !self.paused => {
+                        self.paused = true;
+                        self.emu.status = "Bot paused.".to_string();
+                        self.set_config_status("Bot is Paused", false);
+                        self.add_log("INFO", "Bot paused remotely.");
+                    }
+                    RunState::Running if self.paused => {
+                        self.paused = false;
+                        self.emu.status = "Bot resumed.".to_string();
+                        self.set_config_status("Bot is Running", false);
+                        self.add_log("INFO", "Bot resumed remotely.");
+                    }
+                    RunState::Stopped if !self.stopping => {
+                        self.stopping = true;
+                        self.paused = false;
+                        self.emu.status = xbemod_common::tr("status.stopping_bot").to_string();
+                        self.set_config_status(xbemod_common::tr("header.status_stopping"), false);
+                        self.add_log("INFO", "Stop requested remotely (waiting for active step to exit)...");
+                    }
+                    _ => {}
+                }
+            }
+        }
         self.update_checker.maybe_start_initial(ctx);
         self.update_checker.poll();
         self.poll_tray_events(ctx);

@@ -4,7 +4,7 @@
 //! port collisions. Writes a discovery manifest to `%LOCALAPPDATA%\xbemod-stats\instances\`
 //! and deletes it cleanly when dropped. Zero external web framework dependencies.
 
-use crate::bot::BotTelemetry;
+use crate::bot::{BotTelemetry, RunState};
 use image::codecs::jpeg::JpegEncoder;
 use image::ExtendedColorType;
 use serde::Serialize;
@@ -65,6 +65,8 @@ impl StatsServerGuard {
     pub fn start(
         telemetry: Arc<Mutex<BotTelemetry>>,
         meta: Arc<Mutex<LiveBotMeta>>,
+        control: Arc<Mutex<RunState>>,
+        user_stop: Option<Arc<AtomicBool>>,
         adb_serial: &str,
     ) -> std::io::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -84,7 +86,14 @@ impl StatsServerGuard {
                             let _ = stream.set_nonblocking(false);
                             let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                             let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-                            handle_connection(stream, port, &telemetry, &meta);
+                            handle_connection(
+                                stream,
+                                port,
+                                &telemetry,
+                                &meta,
+                                &control,
+                                user_stop.as_ref(),
+                            );
                         }
                         Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                             thread::sleep(Duration::from_millis(50));
@@ -391,29 +400,155 @@ fn write_response(
     let _ = stream.flush();
 }
 
+fn read_http_request(stream: &mut TcpStream) -> Option<(String, String, Vec<u8>)> {
+    let mut buf = Vec::with_capacity(2048);
+    let mut chunk = [0u8; 2048];
+    let header_end = loop {
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos;
+        }
+        if buf.len() >= 16 * 1024 {
+            return None;
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return None,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        }
+    };
+    let header_text = String::from_utf8_lossy(&buf[..header_end]);
+    let mut parts = header_text.lines().next().unwrap_or_default().split_whitespace();
+    let method = parts.next().unwrap_or_default().to_string();
+    let raw_path = parts.next().unwrap_or_default();
+    let path = raw_path.split('?').next().unwrap_or(raw_path).to_string();
+
+    let content_length = header_text
+        .lines()
+        .skip(1)
+        .find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            k.trim()
+                .eq_ignore_ascii_case("content-length")
+                .then(|| v.trim().parse::<usize>().ok())?
+        })
+        .unwrap_or(0)
+        .min(64 * 1024);
+
+    let body_start = header_end + 4;
+    while buf.len().saturating_sub(body_start) < content_length {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        }
+    }
+    let body = buf[body_start..buf.len().min(body_start + content_length)].to_vec();
+    Some((method, path, body))
+}
+
+fn handle_control(
+    stream: &mut TcpStream,
+    body: &[u8],
+    meta: &Arc<Mutex<LiveBotMeta>>,
+    control: &Arc<Mutex<RunState>>,
+    user_stop: Option<&Arc<AtomicBool>>,
+) {
+    let parsed: serde_json::Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(_) => {
+            write_response(
+                stream,
+                "400 Bad Request",
+                "application/json",
+                br#"{"ok":false,"error":"Invalid JSON body"}"#,
+                &[],
+            );
+            return;
+        }
+    };
+    let action = parsed.get("action").and_then(|v| v.as_str()).unwrap_or("");
+    let next_state = match action {
+        "pause" => (RunState::Paused, "paused"),
+        "resume" => (RunState::Running, "running"),
+        "stop" => (RunState::Stopped, "stopping"),
+        _ => {
+            write_response(
+                stream,
+                "400 Bad Request",
+                "application/json",
+                br#"{"ok":false,"error":"action must be pause, resume, or stop"}"#,
+                &[],
+            );
+            return;
+        }
+    };
+
+    {
+        let mut ctrl = match control.lock() {
+            Ok(g) => g,
+            Err(_) => {
+                write_response(
+                    stream,
+                    "500 Internal Server Error",
+                    "application/json",
+                    br#"{"ok":false,"error":"Control lock poisoned"}"#,
+                    &[],
+                );
+                return;
+            }
+        };
+        if *ctrl == RunState::Stopped && next_state.0 != RunState::Stopped {
+            write_response(
+                stream,
+                "409 Conflict",
+                "application/json",
+                br#"{"ok":false,"error":"Bot is already stopped"}"#,
+                &[],
+            );
+            return;
+        }
+        if next_state.0 == RunState::Stopped {
+            if let Some(flag) = user_stop {
+                flag.store(true, Ordering::SeqCst);
+            }
+        }
+        *ctrl = next_state.0;
+    }
+
+    if let Ok(mut m) = meta.lock() {
+        m.run_state = next_state.1.to_string();
+    }
+    tracing::info!("Remote control action received: {}", action);
+    let resp = json!({
+        "ok": true,
+        "action": action,
+        "run_state": next_state.1,
+    })
+    .to_string();
+    write_response(stream, "200 OK", "application/json", resp.as_bytes(), &[]);
+}
+
 fn handle_connection(
     mut stream: TcpStream,
     port: u16,
     telemetry: &Arc<Mutex<BotTelemetry>>,
     meta: &Arc<Mutex<LiveBotMeta>>,
+    control: &Arc<Mutex<RunState>>,
+    user_stop: Option<&Arc<AtomicBool>>,
 ) {
-    let mut buf = [0u8; 2048];
-    let n = match stream.read(&mut buf) {
-        Ok(n) if n > 0 => n,
-        _ => return,
+    let Some((method, path, body)) = read_http_request(&mut stream) else {
+        return;
     };
-    let req = String::from_utf8_lossy(&buf[..n]);
-    let mut parts = req.lines().next().unwrap_or_default().split_whitespace();
-    let method = parts.next().unwrap_or_default();
-    let raw_path = parts.next().unwrap_or_default();
-    let path = raw_path.split('?').next().unwrap_or(raw_path);
+
+    if method == "POST" && path == "/api/control" {
+        handle_control(&mut stream, &body, meta, control, user_stop);
+        return;
+    }
 
     if method != "GET" {
         write_response(&mut stream, "405 Method Not Allowed", "text/plain", b"Method Not Allowed", &[]);
         return;
     }
 
-    match path {
+    match path.as_str() {
         "/api/live" => {
             let body = build_live_json(port, telemetry, meta);
             write_response(&mut stream, "200 OK", "application/json", body.as_bytes(), &[]);
@@ -435,6 +570,9 @@ fn handle_connection(
         "/health" => {
             write_response(&mut stream, "200 OK", "application/json", br#"{"ok":true}"#, &[]);
         }
+        "/api/control" => {
+            write_response(&mut stream, "405 Method Not Allowed", "text/plain", b"Method Not Allowed", &[]);
+        }
         _ => {
             write_response(&mut stream, "404 Not Found", "text/plain", b"Not Found", &[]);
         }
@@ -452,6 +590,20 @@ mod tests {
         let mut out = Vec::new();
         s.read_to_end(&mut out).unwrap();
         out
+    }
+
+    fn http_post(port: u16, path: &str, body: &str) -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        let req = format!(
+            "POST {} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            path,
+            body.len(),
+            body
+        );
+        s.write_all(req.as_bytes()).unwrap();
+        let mut out = Vec::new();
+        s.read_to_end(&mut out).unwrap();
+        String::from_utf8(out).unwrap()
     }
 
     #[test]
@@ -472,9 +624,17 @@ mod tests {
             started_at: "2026-12-31 22:00:00".to_string(),
             ..Default::default()
         }));
+        let control = Arc::new(Mutex::new(RunState::Running));
+        let user_stop = Arc::new(AtomicBool::new(false));
 
-        let guard = StatsServerGuard::start(Arc::clone(&telemetry), Arc::clone(&meta), "127.0.0.1:5555")
-            .expect("start stats server");
+        let guard = StatsServerGuard::start(
+            Arc::clone(&telemetry),
+            Arc::clone(&meta),
+            Arc::clone(&control),
+            Some(Arc::clone(&user_stop)),
+            "127.0.0.1:5555",
+        )
+        .expect("start stats server");
         let port = guard.port();
         let manifest_path = guard.manifest_path.clone().expect("manifest path");
         assert!(manifest_path.exists());
@@ -495,6 +655,29 @@ mod tests {
         assert!(head.contains("200 OK"));
         assert!(head.contains("image/jpeg"));
         assert!(head.contains("X-Preview-Seq: 3"));
+
+        let bad = http_post(port, "/api/control", r#"{"action":"bogus"}"#);
+        assert!(bad.contains("400 Bad Request"));
+
+        let paused = http_post(port, "/api/control", r#"{"action":"pause"}"#);
+        assert!(paused.contains("200 OK"));
+        assert_eq!(*control.lock().unwrap(), RunState::Paused);
+        assert_eq!(meta.lock().unwrap().run_state, "paused");
+        assert!(!user_stop.load(Ordering::SeqCst));
+
+        let resumed = http_post(port, "/api/control", r#"{"action":"resume"}"#);
+        assert!(resumed.contains("200 OK"));
+        assert_eq!(*control.lock().unwrap(), RunState::Running);
+        assert_eq!(meta.lock().unwrap().run_state, "running");
+
+        let stopped = http_post(port, "/api/control", r#"{"action":"stop"}"#);
+        assert!(stopped.contains("200 OK"));
+        assert_eq!(*control.lock().unwrap(), RunState::Stopped);
+        assert_eq!(meta.lock().unwrap().run_state, "stopping");
+        assert!(user_stop.load(Ordering::SeqCst));
+
+        let conflict = http_post(port, "/api/control", r#"{"action":"resume"}"#);
+        assert!(conflict.contains("409 Conflict"));
 
         drop(guard);
         assert!(!manifest_path.exists());

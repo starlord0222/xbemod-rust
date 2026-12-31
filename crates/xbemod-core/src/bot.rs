@@ -229,6 +229,8 @@ pub struct Bot {
     last_loot_summary_notify: Option<Instant>,
     stop_reason: Option<String>,
     stop_is_fatal: bool,
+    auto_restart_blocked: bool,
+    pub user_stop: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub pending_attack_screenshot: Option<PathBuf>,
     stats_store: Option<crate::stats_store::StatsStore>,
     stats_session_id: Option<i64>,
@@ -236,6 +238,23 @@ pub struct Bot {
 }
 
 impl Bot {
+    pub fn should_auto_restart(&self) -> bool {
+        if self.auto_restart_blocked {
+            return false;
+        }
+        if self
+            .user_stop
+            .as_ref()
+            .is_some_and(|f| f.load(std::sync::atomic::Ordering::SeqCst))
+        {
+            return false;
+        }
+        if self.stop_reason.is_some() && !self.stop_is_fatal {
+            return false;
+        }
+        true
+    }
+
     #[inline]
     fn run_state(&self) -> RunState {
         self.control
@@ -505,6 +524,8 @@ impl Bot {
             last_loot_summary_notify: None,
             stop_reason: None,
             stop_is_fatal: false,
+            auto_restart_blocked: false,
+            user_stop: None,
             pending_attack_screenshot: None,
             stats_store: None,
             stats_session_id: None,
@@ -2390,6 +2411,7 @@ impl Bot {
         self.last_loot_summary_notify = Some(Instant::now());
         self.stop_reason = None;
         self.stop_is_fatal = false;
+        self.auto_restart_blocked = false;
         let acc_label = self
             .switch_accounts
             .get(self.account_cursor)
@@ -2462,6 +2484,8 @@ impl Bot {
         let _stats_server_guard = crate::stats_server::StatsServerGuard::start(
             Arc::clone(&self.telemetry),
             Arc::clone(&self.stats_meta),
+            Arc::clone(&self.control),
+            self.user_stop.clone(),
             self.emulator.serial(),
         )
         .map_err(|e| tracing::warn!("Failed to start live stats HTTP server: {}", e))
@@ -2600,6 +2624,7 @@ impl Bot {
                         self.stop_reason =
                             Some(xbemod_common::tr("notify.update_required_reason").to_string());
                         self.stop_is_fatal = true;
+                        self.auto_restart_blocked = true;
                         let shot = (!self.screenshot_path.as_os_str().is_empty())
                             .then(|| self.screenshot_path.clone());
                         self.notifier.notify_error(
