@@ -2,7 +2,7 @@
 
 Catatan rilis di sini otomatis dipakai sebagai bagian **Highlights** saat membuat GitHub Release lewat tag `v*` (disertai daftar commit otomatis per kategori).
 
-## [Unreleased]
+## [0.5.9]
 - **Builder Base 2-Stage Obstacles (`BL` <-> `BH`), `converge_view_keep_stage`, & Rekalibrasi `BH` (`crates/xbemod-core/src/builderbase/{mod,obstacles,roi}.rs`, `crates/xbemod-core/src/village/{view,scenery}.rs`, `crates/xbemod-gui/src/app.rs`, `assets/templates/builderbase/tunnel_to_*.png`, `assets/templates/villagesize/{stone,tree}/`)**:
   - Menambahkan detektor & switcher stage Builder Base (`detect_bb_tunnel` & `switch_bb_stage`) dengan auto-load `tunnel_to_higher*.png` di ROI `(0, 24, 490, 221)` dan `tunnel_to_lower*.png` di ROI `(541, 395, 539, 254)` (delay animasi `3s` + polling `450ms` timeout `12s`), sehingga `clear_bb_obstacles_with_options` otomatis menyapu stage awal lalu berpindah ke stage pasangan (`BL` <-> `BH`) selama sisa budget > 0 dan kembali ke `BL` (teruji live: `removed=9/9` di `BH` & sukses pulang ke `BL`).
   - Memisahkan `converge_view_keep_stage` (`allow_bb_tunnel_return = false`) pada `village/view.rs` dan memakainya pada tombol Vision Tester `Test Converge` di `app.rs` agar pengujian converge di `BH` tidak memulangkan kamera ke `BL`.
