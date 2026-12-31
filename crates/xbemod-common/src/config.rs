@@ -46,6 +46,9 @@ impl Default for BotConfig {
     }
 }
 
+/// Maximum supported Supercell ID account slot index for rotation.
+pub const MAX_SWITCH_ACCOUNTS: u32 = 32;
+
 /// General settings shared across all modules.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -72,13 +75,13 @@ pub struct GeneralConfig {
     pub package_name: String,
     /// Touch input backend: "minitouch" or "legacy_adb".
     pub input_mode: InputMode,
-    /// Ordered list of Supercell ID account slots (1..=16) for rotation.
+    /// Ordered list of Supercell ID account slots (1..=32) for rotation.
     /// Empty or single item disables account switching.
     pub switch_accounts: Vec<u32>,
-    /// Optional Supercell ID slot (1..=16) to switch to once at bot startup
+    /// Optional Supercell ID slot (1..=32) to switch to once at bot startup
     /// before running the first routine (`None` = stay on current account).
     pub start_account: Option<u32>,
-    /// Optional human-readable names per Supercell ID slot (`"1".."16"` -> `"Main TH16"`).
+    /// Optional human-readable names per Supercell ID slot (`"1".."32"` -> `"Main TH16"`).
     /// String keys keep TOML serialization compatible and deterministic.
     pub account_names: std::collections::BTreeMap<String, String>,
     /// Cached/persisted Town Hall level per Supercell ID slot (`"1".."16"` -> `1..=19`).
@@ -1257,8 +1260,12 @@ pub fn validate_config(config: &BotConfig) -> anyhow::Result<()> {
     }
     let mut seen_accounts = std::collections::HashSet::new();
     for &acc in &config.general.switch_accounts {
-        if !(1..=16).contains(&acc) {
-            anyhow::bail!("switch_accounts entries must be between 1 and 16 (got {})", acc);
+        if !(1..=MAX_SWITCH_ACCOUNTS).contains(&acc) {
+            anyhow::bail!(
+                "switch_accounts entries must be between 1 and {} (got {})",
+                MAX_SWITCH_ACCOUNTS,
+                acc
+            );
         }
         if !seen_accounts.insert(acc) {
             anyhow::bail!("switch_accounts must not contain duplicate account {}", acc);
@@ -1271,8 +1278,12 @@ pub fn validate_config(config: &BotConfig) -> anyhow::Result<()> {
         );
     }
     if let Some(acc) = config.general.start_account {
-        if !(1..=16).contains(&acc) {
-            anyhow::bail!("start_account must be between 1 and 16 (got {})", acc);
+        if !(1..=MAX_SWITCH_ACCOUNTS).contains(&acc) {
+            anyhow::bail!(
+                "start_account must be between 1 and {} (got {})",
+                MAX_SWITCH_ACCOUNTS,
+                acc
+            );
         }
     }
     Ok(())

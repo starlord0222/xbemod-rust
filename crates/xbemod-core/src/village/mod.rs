@@ -250,7 +250,7 @@ pub async fn manage_shield(_bot: &mut Bot) -> Result<()> {
 }
 
 const ACCOUNT_MIN: u32 = 1;
-const ACCOUNT_MAX: u32 = 16;
+const ACCOUNT_MAX: u32 = xbemod_common::MAX_SWITCH_ACCOUNTS;
 
 const WAIT_PIXEL_TIMEOUT: Duration = Duration::from_secs(8);
 const POST_SWITCH_WAIT: Duration = Duration::from_secs(10);
@@ -259,7 +259,7 @@ const POST_SWITCH_WAIT: Duration = Duration::from_secs(10);
 const PIXEL_ACCOUNT_LIST_TOP: (u32, u32) = (885, 363);
 const COLOR_ACCOUNT_LIST_TOP: [u8; 3] = [0xF2, 0xF2, 0xF2];
 const ACCOUNT_LIST_TOP_TOLERANCE: u8 = 10;
-const ACCOUNT_LIST_MAX_DRAGS: usize = 5;
+const ACCOUNT_LIST_MAX_DRAGS: usize = 14;
 
 // Koordinat swipe list akun (1080x760).
 // Kalibrasi PAGE_DRAG_START_Y / PAGE_DRAG_END_Y / PAGE_DRAG_DURATION_MS
@@ -376,7 +376,7 @@ fn account_splitter_index(account_number: u32) -> usize {
     ((account_number - 1) % 3) as usize
 }
 
-/// Switch to a different Clash of Clans account (1-16).
+/// Switch to a different Clash of Clans account (1-32).
 pub async fn switch_account(bot: &mut Bot, account_number: u32) -> Result<()> {
     anyhow::ensure!(
         (ACCOUNT_MIN..=ACCOUNT_MAX).contains(&account_number),
@@ -522,5 +522,7 @@ mod tests {
         assert_eq!((account_page_index(4), account_splitter_index(4)), (1, 0));
         assert_eq!((account_page_index(5), account_splitter_index(5)), (1, 1));
         assert_eq!((account_page_index(16), account_splitter_index(16)), (5, 0));
+        assert_eq!((account_page_index(30), account_splitter_index(30)), (9, 2));
+        assert_eq!((account_page_index(32), account_splitter_index(32)), (10, 1));
     }
 }

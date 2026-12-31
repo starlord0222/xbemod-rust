@@ -1307,7 +1307,7 @@ impl ConfigApp {
                         None => xbemod_common::tr("settings.accounts.start_current").to_string(),
                     };
                     let choices: Vec<u32> = if s.config.general.switch_accounts.is_empty() {
-                        (1..=16).collect()
+                        (1..=xbemod_common::MAX_SWITCH_ACCOUNTS).collect()
                     } else {
                         s.config.general.switch_accounts.clone()
                     };
@@ -1342,7 +1342,7 @@ impl ConfigApp {
                 ui.add_space(10.0);
 
                 // Action bar: + Add Account & Clear
-                let next_free_slot = (1..=16)
+                let next_free_slot = (1..=xbemod_common::MAX_SWITCH_ACCOUNTS)
                     .find(|slot| !s.config.general.switch_accounts.contains(slot));
                 ui.horizontal(|ui| {
                     if ui
@@ -1425,7 +1425,7 @@ impl ConfigApp {
                                         &[("slot", &slot.to_string())],
                                     ))
                                     .show_ui(ui, |ui| {
-                                        for cand in 1..=16 {
+                                        for cand in 1..=xbemod_common::MAX_SWITCH_ACCOUNTS {
                                             let in_use_elsewhere = cand != slot
                                                 && snapshot.contains(&cand);
                                             if !in_use_elsewhere {

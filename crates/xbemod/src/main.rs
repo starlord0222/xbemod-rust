@@ -175,10 +175,10 @@ enum Commands {
     /// Detect all account splitters in the Switch Account screen.
     #[command(name = "test-account-detection")]
     TestAccountDetection,
-    /// Switch to a Clash of Clans account (1-16).
+    /// Switch to a Clash of Clans account (1-32).
     #[command(name = "switch-account")]
     SwitchAccount {
-        /// Account number (1-16).
+        /// Account number (1-32).
         account_number: u32,
     },
     /// Test reading enemy loot OCR on AttackPage (saves debug crops).
@@ -1521,7 +1521,7 @@ async fn test_account_detection_cmd(
     Ok(())
 }
 
-/// Switch to a Clash of Clans account by number (1-16).
+/// Switch to a Clash of Clans account by number (1-32).
 async fn switch_account_cmd(
     profile_name: String,
     profiles_dir: PathBuf,
@@ -1530,8 +1530,9 @@ async fn switch_account_cmd(
 ) -> Result<()> {
     // Reject invalid input before touching the emulator.
     anyhow::ensure!(
-        (1..=16).contains(&account_number),
-        "account number must be between 1 and 16 (got {})",
+        (1..=xbemod_common::MAX_SWITCH_ACCOUNTS).contains(&account_number),
+        "account number must be between 1 and {} (got {})",
+        xbemod_common::MAX_SWITCH_ACCOUNTS,
         account_number
     );
 
