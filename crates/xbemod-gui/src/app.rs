@@ -350,6 +350,12 @@ struct LockAlertModal {
     show_open_emulator_btn: bool,
 }
 
+#[derive(Debug, Clone, Default)]
+struct ApplyConfigModal {
+    sections: xbemod_common::ConfigCopySections,
+    targets: std::collections::BTreeSet<String>,
+}
+
 struct VisionTaskOutcome {
     result: VisionTaskResult,
     new_cache: Option<(VisionSessionKey, CachedEmulatorEndpoint)>,
@@ -451,6 +457,7 @@ pub struct ConfigApp {
     attack_report_filter_account: Option<u32>,
     profile_lock: Option<xbemod_common::InstanceLockGuard>,
     lock_alert_modal: Option<LockAlertModal>,
+    apply_config_modal: Option<ApplyConfigModal>,
     cg_challenge_search: String,
     last_window_title: String,
     update_checker: crate::update_check::UpdateCheckerState,
@@ -712,6 +719,7 @@ impl ConfigApp {
             attack_report_filter_account: None,
             profile_lock: None,
             lock_alert_modal: None,
+            apply_config_modal: None,
             cg_challenge_search: String::new(),
             last_window_title: String::new(),
             update_checker: crate::update_check::UpdateCheckerState::new(),
@@ -910,6 +918,80 @@ impl ConfigApp {
                     slot
                 );
             }
+        }
+    }
+
+    /// Apply selected sections of the current in-memory config to other profiles on disk.
+    ///
+    /// Preserves each target profile's identity, emulator/instance binding, paths,
+    /// and per-account state via `xbemod_common::apply_config_sections`.
+    pub(crate) fn apply_current_config_to_profiles(
+        &mut self,
+        targets: &[String],
+        sections: xbemod_common::ConfigCopySections,
+    ) -> anyhow::Result<usize> {
+        if !sections.any_enabled() {
+            anyhow::bail!("select at least one section to copy");
+        }
+        self.sync_instance_to_config();
+        validate_config(&self.config)?;
+        let source_name = self
+            .profile
+            .as_ref()
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| self.config.general.profile_name.clone());
+
+        let mut applied_names: Vec<String> = Vec::new();
+        let mut errors: Vec<String> = Vec::new();
+        for name in targets {
+            if name == &source_name {
+                continue;
+            }
+            let cfg_path = self.profiles_dir.join(name).join("config.toml");
+            let res = (|| -> anyhow::Result<()> {
+                let target_cfg = xbemod_common::load_config(&cfg_path)?;
+                let merged = xbemod_common::apply_config_sections(&self.config, &target_cfg, sections);
+                validate_config(&merged)?;
+                xbemod_common::save_config(&merged, &cfg_path)?;
+                Ok(())
+            })();
+            match res {
+                Ok(()) => applied_names.push(name.clone()),
+                Err(e) => errors.push(format!("{}: {}", name, e)),
+            }
+        }
+
+        if !applied_names.is_empty() {
+            let log_msg = xbemod_common::tr_fmt(
+                "apply_config.applied_log",
+                &[
+                    ("source", &source_name),
+                    ("count", &applied_names.len().to_string()),
+                    ("targets", &applied_names.join(", ")),
+                ],
+            );
+            self.add_log("INFO", &log_msg);
+        }
+
+        if errors.is_empty() {
+            let status_msg = xbemod_common::tr_fmt(
+                "apply_config.applied_status",
+                &[("count", &applied_names.len().to_string())],
+            );
+            self.set_config_status(status_msg, false);
+            Ok(applied_names.len())
+        } else {
+            let err_msg = xbemod_common::tr_fmt(
+                "apply_config.applied_partial",
+                &[
+                    ("ok", &applied_names.len().to_string()),
+                    ("failed", &errors.len().to_string()),
+                    ("errs", &errors.join("; ")),
+                ],
+            );
+            self.add_log("ERROR", &err_msg);
+            self.set_config_status(err_msg.clone(), true);
+            anyhow::bail!(err_msg)
         }
     }
 
@@ -1874,6 +1956,8 @@ impl eframe::App for ConfigApp {
             }
         }
 
+        self.render_apply_config_modal(ctx);
+
         if self.running || self.emu.pending || self.vision_pending || self.prefs_pending || self.notify_test_pending {
             let ms = if self.vision_pending { 50 } else { 200 };
             ctx.request_repaint_after(std::time::Duration::from_millis(ms));
@@ -2317,6 +2401,25 @@ impl ConfigApp {
                 self.reload_profile(&current);
             }
 
+            if ui
+                .add_enabled(
+                    !current.is_empty(),
+                    egui::Button::new(
+                        RichText::new(icons::COPY)
+                            .size(13.0)
+                            .color(TEXT_SECONDARY),
+                    )
+                    .fill(BG_CONTROL)
+                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                    .rounding(Rounding::same(6.0))
+                    .min_size(icon_sz),
+                )
+                .on_hover_text(xbemod_common::tr("header.copy_to_profiles_btn"))
+                .clicked()
+            {
+                self.apply_config_modal = Some(ApplyConfigModal::default());
+            }
+
             if include_instance {
                 ui.separator();
                 ui.label(
@@ -2332,6 +2435,180 @@ impl ConfigApp {
                 }
             }
         });
+    }
+
+    fn render_apply_config_modal(&mut self, ctx: &egui::Context) {
+        let Some(mut modal) = self.apply_config_modal.take() else {
+            return;
+        };
+        let source = self
+            .profile
+            .as_ref()
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| self.config.general.profile_name.clone());
+        let other_profiles: Vec<(String, bool)> = self
+            .profile_names()
+            .into_iter()
+            .filter(|n| *n != source)
+            .map(|n| {
+                let in_use = xbemod_common::is_profile_locked(&self.profiles_dir.join(&n));
+                (n, in_use)
+            })
+            .collect();
+        modal.targets.retain(|t| other_profiles.iter().any(|(n, _)| n == t));
+
+        let mut close = false;
+        let mut do_apply = false;
+        egui::Window::new(xbemod_common::tr("apply_config.title"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.set_min_width(420.0);
+                ui.set_max_width(480.0);
+                ui.label(
+                    RichText::new(xbemod_common::tr_fmt(
+                        "apply_config.subtitle",
+                        &[("source", &source)],
+                    ))
+                    .size(12.5)
+                    .color(TEXT_PRIMARY),
+                );
+                ui.label(
+                    RichText::new(xbemod_common::tr("apply_config.preserve_note"))
+                        .size(11.5)
+                        .color(TEXT_MUTED),
+                );
+
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(xbemod_common::tr("apply_config.sections_label"))
+                        .size(12.0)
+                        .strong()
+                        .color(TEXT_SECONDARY),
+                );
+                egui::Grid::new("apply_cfg_sections_grid")
+                    .num_columns(2)
+                    .spacing([18.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.checkbox(&mut modal.sections.village, xbemod_common::tr("apply_config.sec_village"));
+                        ui.checkbox(&mut modal.sections.attack, xbemod_common::tr("apply_config.sec_attack"));
+                        ui.end_row();
+                        ui.checkbox(&mut modal.sections.search, xbemod_common::tr("apply_config.sec_search"));
+                        ui.checkbox(&mut modal.sections.upgrade, xbemod_common::tr("apply_config.sec_upgrade"));
+                        ui.end_row();
+                        ui.checkbox(&mut modal.sections.donate, xbemod_common::tr("apply_config.sec_donate"));
+                        ui.checkbox(&mut modal.sections.scheduler, xbemod_common::tr("apply_config.sec_scheduler"));
+                        ui.end_row();
+                        ui.checkbox(&mut modal.sections.notify, xbemod_common::tr("apply_config.sec_notify"));
+                        ui.checkbox(&mut modal.sections.advanced, xbemod_common::tr("apply_config.sec_advanced"));
+                        ui.end_row();
+                        ui.checkbox(&mut modal.sections.general, xbemod_common::tr("apply_config.sec_general"));
+                        ui.end_row();
+                    });
+
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(xbemod_common::tr("apply_config.targets_label"))
+                            .size(12.0)
+                            .strong()
+                            .color(TEXT_SECONDARY),
+                    );
+                    if !other_profiles.is_empty() {
+                        if ui.small_button(xbemod_common::tr("apply_config.select_all")).clicked() {
+                            for (n, _) in &other_profiles {
+                                modal.targets.insert(n.clone());
+                            }
+                        }
+                        if ui.small_button(xbemod_common::tr("apply_config.clear")).clicked() {
+                            modal.targets.clear();
+                        }
+                    }
+                });
+
+                if other_profiles.is_empty() {
+                    ui.label(
+                        RichText::new(xbemod_common::tr("apply_config.no_targets"))
+                            .size(12.0)
+                            .color(TEXT_MUTED),
+                    );
+                } else {
+                    egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+                        for (name, in_use) in &other_profiles {
+                            let mut checked = modal.targets.contains(name);
+                            ui.horizontal(|ui| {
+                                if ui.checkbox(&mut checked, name).changed() {
+                                    if checked {
+                                        modal.targets.insert(name.clone());
+                                    } else {
+                                        modal.targets.remove(name);
+                                    }
+                                }
+                                if *in_use {
+                                    ui.label(
+                                        RichText::new(xbemod_common::tr("apply_config.in_use_tag"))
+                                            .size(11.0)
+                                            .color(WARNING),
+                                    );
+                                }
+                            });
+                        }
+                    });
+                }
+
+                let any_selected_in_use = other_profiles
+                    .iter()
+                    .any(|(n, in_use)| *in_use && modal.targets.contains(n));
+                if any_selected_in_use {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(xbemod_common::tr("apply_config.in_use_warning"))
+                            .size(11.5)
+                            .color(WARNING),
+                    );
+                }
+
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ui.button(xbemod_common::tr("apply_config.cancel")).clicked() {
+                        close = true;
+                    }
+                    let can_apply = !modal.targets.is_empty() && modal.sections.any_enabled();
+                    let apply_label = xbemod_common::tr_fmt(
+                        "apply_config.apply_btn",
+                        &[("count", &modal.targets.len().to_string())],
+                    );
+                    if ui
+                        .add_enabled(
+                            can_apply,
+                            egui::Button::new(
+                                RichText::new(apply_label)
+                                    .color(if can_apply { TEXT_ON_ACCENT } else { TEXT_MUTED }),
+                            )
+                            .fill(if can_apply { ACCENT } else { BG_CONTROL }),
+                        )
+                        .clicked()
+                    {
+                        do_apply = true;
+                    }
+                });
+            });
+
+        if do_apply {
+            let targets: Vec<String> = modal.targets.iter().cloned().collect();
+            match self.apply_current_config_to_profiles(&targets, modal.sections) {
+                Ok(_) => {
+                    close = true;
+                }
+                Err(_) => {
+                    // Error already logged & shown in status banner; keep modal open.
+                }
+            }
+        }
+        if !close {
+            self.apply_config_modal = Some(modal);
+        }
     }
 
     fn render_header_status_pill(&self, ui: &mut egui::Ui, max_w: f32, row_h: f32) {
@@ -10154,6 +10431,7 @@ mod tests {
             attack_report_filter_account: None,
             profile_lock: None,
             lock_alert_modal: None,
+            apply_config_modal: None,
             cg_challenge_search: String::new(),
             last_window_title: String::new(),
             update_checker: crate::update_check::UpdateCheckerState::new(),
@@ -10234,6 +10512,51 @@ mod tests {
         assert_eq!(app.config.general.profile_name, "VillageTwo");
         assert!(dir.join("VillageTwo").join("config.toml").exists());
         assert_eq!(app.profile_names(), vec!["VillageTwo".to_string()]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_current_config_to_profiles_preserves_target_identity_and_accounts() {
+        let dir =
+            std::env::temp_dir().join(format!("xbemod_gui_apply_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = make_test_app(dir.clone(), None);
+
+        app.create_profile("Emu1").unwrap();
+        app.emu.instance = "Pie64".into();
+        app.config.general.instance = "Pie64".into();
+        app.config.general.switch_accounts = vec![1, 2];
+        app.config.general.set_account_name(1, "Alpha");
+        app.config.general.set_account_th(1, 16);
+        app.config.village.collect_gembox = false;
+        app.save_current_profile().unwrap();
+
+        app.create_profile("Emu2").unwrap();
+        app.emu.instance = "Pie64_1".into();
+        app.config.general.instance = "Pie64_1".into();
+        app.config.general.switch_accounts = vec![1];
+        app.config.general.set_account_name(1, "Beta");
+        // Unsaved edit on Emu2 should be copied to Emu1.
+        app.config.village.collect_gembox = true;
+        app.config.village.collect_treasury = true;
+
+        let count = app
+            .apply_current_config_to_profiles(
+                &["Emu1".into(), "Emu2".into()],
+                xbemod_common::ConfigCopySections::default(),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+
+        let emu1 = xbemod_common::load_config(&dir.join("Emu1").join("config.toml")).unwrap();
+        assert_eq!(emu1.general.profile_name, "Emu1");
+        assert_eq!(emu1.general.instance, "Pie64");
+        assert_eq!(emu1.general.switch_accounts, vec![1, 2]);
+        assert_eq!(emu1.general.account_name(1), Some("Alpha"));
+        assert_eq!(emu1.general.account_th(1), Some(16));
+        assert!(emu1.village.collect_gembox);
+        assert!(emu1.village.collect_treasury);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

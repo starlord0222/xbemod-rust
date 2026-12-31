@@ -1227,6 +1227,103 @@ pub fn load_config(path: &Path) -> anyhow::Result<BotConfig> {
     Ok(config)
 }
 
+/// Sections of [`BotConfig`] that can be copied from one profile to others.
+///
+/// Per-profile identity, emulator/instance bindings, and per-account state
+/// under `[general]` are always preserved on the target profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConfigCopySections {
+    pub general: bool,
+    pub attack: bool,
+    pub search: bool,
+    pub upgrade: bool,
+    pub donate: bool,
+    pub notify: bool,
+    pub village: bool,
+    pub scheduler: bool,
+    pub advanced: bool,
+}
+
+impl Default for ConfigCopySections {
+    fn default() -> Self {
+        Self {
+            general: true,
+            attack: true,
+            search: true,
+            upgrade: true,
+            donate: true,
+            notify: true,
+            village: true,
+            scheduler: true,
+            advanced: true,
+        }
+    }
+}
+
+impl ConfigCopySections {
+    pub fn any_enabled(&self) -> bool {
+        self.general
+            || self.attack
+            || self.search
+            || self.upgrade
+            || self.donate
+            || self.notify
+            || self.village
+            || self.scheduler
+            || self.advanced
+    }
+}
+
+/// Return a copy of `target` with the selected sections overwritten from `source`.
+///
+/// Always preserves target-owned `[general]` fields (`profile_name`, `emulator`,
+/// `instance`, `install_dir`, `adb_path`, `switch_accounts`, `start_account`,
+/// `account_names`, `account_th_levels`, `account_cc_positions`,
+/// `account_super_troop_boosts`, `account_cc_golds`).
+pub fn apply_config_sections(
+    source: &BotConfig,
+    target: &BotConfig,
+    sections: ConfigCopySections,
+) -> BotConfig {
+    let mut out = target.clone();
+    if sections.general {
+        out.general.language = source.general.language;
+        out.general.background_mode = source.general.background_mode.clone();
+        out.general.shared_folder_path = source.general.shared_folder_path.clone();
+        out.general.auto_launch = source.general.auto_launch;
+        out.general.package_name = source.general.package_name.clone();
+        out.general.input_mode = source.general.input_mode;
+        out.general.debug_log = source.general.debug_log;
+        out.general.stats_enabled = source.general.stats_enabled;
+        out.general.stats_db_path = source.general.stats_db_path.clone();
+    }
+    if sections.attack {
+        out.attack = source.attack.clone();
+    }
+    if sections.search {
+        out.search = source.search.clone();
+    }
+    if sections.upgrade {
+        out.upgrade = source.upgrade.clone();
+    }
+    if sections.donate {
+        out.donate = source.donate.clone();
+    }
+    if sections.notify {
+        out.notify = source.notify.clone();
+    }
+    if sections.village {
+        out.village = source.village.clone();
+    }
+    if sections.scheduler {
+        out.scheduler = source.scheduler.clone();
+    }
+    if sections.advanced {
+        out.advanced = source.advanced.clone();
+    }
+    out
+}
+
 /// Save a profile config to a TOML file.
 pub fn save_config(config: &BotConfig, path: &Path) -> anyhow::Result<()> {
     let contents = toml::to_string_pretty(config)?;
@@ -1379,5 +1476,87 @@ mod tests {
 
         let parsed_unknown: BotConfig = toml::from_str("[general]\nlanguage = \"zz\"\n").unwrap();
         assert_eq!(parsed_unknown.general.language, crate::UiLanguage::En);
+    }
+
+    #[test]
+    fn apply_config_sections_respects_selection_and_preserves_target_identity() {
+        let mut src = BotConfig::default();
+        src.general.profile_name = "Emu4".into();
+        src.general.emulator = "MuMu".into();
+        src.general.instance = "0".into();
+        src.general.install_dir = "C:\\src".into();
+        src.general.adb_path = "C:\\src\\adb.exe".into();
+        src.general.switch_accounts = vec![1, 2];
+        src.general.start_account = Some(2);
+        src.general.set_account_name(1, "SrcOne");
+        src.general.set_account_th(1, 17);
+        src.general.set_account_cc_pos(1, Some((0.5, 0.5)));
+        src.general.set_super_troop_boost_expiry(1, "SuperMinion", Some(999));
+        src.general.set_account_cc_gold(1, Some(1234));
+        src.general.language = crate::UiLanguage::Id;
+        src.general.debug_log = true;
+        src.village.collect_gembox = true;
+        src.search.max_searches = 77;
+        src.notify.discord_webhook = "https://example.invalid/src".into();
+
+        let mut dst = BotConfig::default();
+        dst.general.profile_name = "Emu1".into();
+        dst.general.emulator = "BlueStacks5".into();
+        dst.general.instance = "Pie64".into();
+        dst.general.install_dir = "C:\\dst".into();
+        dst.general.adb_path = "C:\\dst\\adb.exe".into();
+        dst.general.switch_accounts = vec![1, 2, 3];
+        dst.general.start_account = Some(3);
+        dst.general.set_account_name(1, "DstOne");
+        dst.general.set_account_th(1, 13);
+        dst.general.set_account_cc_pos(1, Some((0.2, 0.3)));
+        dst.general.set_super_troop_boost_expiry(1, "SneakyGoblin", Some(555));
+        dst.general.set_account_cc_gold(1, Some(4321));
+        dst.village.collect_gembox = false;
+        dst.search.max_searches = 15;
+        dst.notify.discord_webhook = "https://example.invalid/dst".into();
+
+        let sections = ConfigCopySections {
+            general: true,
+            village: true,
+            notify: false,
+            attack: false,
+            search: false,
+            upgrade: false,
+            donate: false,
+            scheduler: false,
+            advanced: false,
+        };
+        let merged = apply_config_sections(&src, &dst, sections);
+
+        // Selected shared settings copied.
+        assert_eq!(merged.general.language, crate::UiLanguage::Id);
+        assert!(merged.general.debug_log);
+        assert!(merged.village.collect_gembox);
+
+        // Unselected sections preserved.
+        assert_eq!(merged.search.max_searches, 15);
+        assert_eq!(merged.notify.discord_webhook, "https://example.invalid/dst");
+
+        // Target identity & per-account state always preserved.
+        assert_eq!(merged.general.profile_name, "Emu1");
+        assert_eq!(merged.general.emulator, "BlueStacks5");
+        assert_eq!(merged.general.instance, "Pie64");
+        assert_eq!(merged.general.install_dir, "C:\\dst");
+        assert_eq!(merged.general.adb_path, "C:\\dst\\adb.exe");
+        assert_eq!(merged.general.switch_accounts, vec![1, 2, 3]);
+        assert_eq!(merged.general.start_account, Some(3));
+        assert_eq!(merged.general.account_name(1), Some("DstOne"));
+        assert_eq!(merged.general.account_th(1), Some(13));
+        assert_eq!(merged.general.account_cc_pos(1), Some((0.2, 0.3)));
+        assert_eq!(
+            merged.general.super_troop_boost_expiry(1, "SneakyGoblin"),
+            Some(555)
+        );
+        assert_eq!(
+            merged.general.super_troop_boost_expiry(1, "SuperMinion"),
+            None
+        );
+        assert_eq!(merged.general.account_cc_gold(1), Some(4321));
     }
 }
