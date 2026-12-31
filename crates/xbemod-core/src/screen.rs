@@ -730,6 +730,11 @@ pub const SCREEN_TEMPLATE_SPECS: &[ScreenTemplateSpec] = &[
     ScreenTemplateSpec { stage_key: "village_edit_mode_bb", roi: (560, 10, 85, 75) },
     ScreenTemplateSpec { stage_key: "village_edit_mode_main", roi: (300, 675, 100, 70) },
     ScreenTemplateSpec { stage_key: "live_replay", roi: (960, 330, 70, 70) }, //done
+    ScreenTemplateSpec { stage_key: "villager_tutorial", roi: (518, 421, 55, 55) },
+    ScreenTemplateSpec { stage_key: "villager_tutorial_right", roi: (432, 527, 50, 50) },
+    ScreenTemplateSpec { stage_key: "upgrade_window_lab", roi: (944, 25, 64, 64) },
+    ScreenTemplateSpec { stage_key: "hoggy_bank_continue", roi: (462, 594, 154, 84) },
+    ScreenTemplateSpec { stage_key: "reward_received_okay", roi: (422, 410, 236, 150) },
     ScreenTemplateSpec { stage_key: "star_bonus_page", roi: (520, 570, 80, 50) },
     ScreenTemplateSpec { stage_key: "builder_menu", roi: (1020, 0, 60, 60) },
     ScreenTemplateSpec { stage_key: "upgrade_window", roi: (980, 60, 60, 60) },
@@ -935,6 +940,7 @@ fn screen_check_template_key(check: ScreenCheck) -> Option<&'static str> {
             ScreenStep::VillageEditModeBb => Some("village_edit_mode_bb"),
             ScreenStep::VillageEditModeMain => Some("village_edit_mode_main"),
             ScreenStep::LiveReplay => Some("live_replay"),
+            ScreenStep::VillagerTutorial => Some("villager_tutorial"),
             ScreenStep::StarBonusPage => Some("star_bonus_page"),
             ScreenStep::MiddleBuilderTunnel => Some("middle_builder_tunnel"),
             ScreenStep::ClanCapital
@@ -997,6 +1003,7 @@ fn obstacle_pixel_points(step: ScreenStep, cfg: &CoCScreenConfig) -> &[PixelPoin
         ScreenStep::StarBonusPage => &cfg.star_bonus_page,
         ScreenStep::ForgeWindow
         | ScreenStep::LiveReplay
+        | ScreenStep::VillagerTutorial
         | ScreenStep::MiddleBuilderTunnel
         | ScreenStep::ClanCapital
         | ScreenStep::CapitalRaidMap
@@ -1158,6 +1165,8 @@ pub enum ScreenStep {
     VillageEditModeMain,
     /// Live Replay screen when switching into an account currently under attack.
     LiveReplay,
+    /// Returning-player Villager tutorial speech bubble overlay (template-only).
+    VillagerTutorial,
     /// Star Bonus reward popup.
     StarBonusPage,
     /// Builder Base middle cave/tunnel switch button (middle_builder_tunnel.png).
@@ -1788,7 +1797,10 @@ pub fn check_main_screen(
     {
         return None;
     }
-    if is_builder_menu(analyzer, img, cfg) || is_confirmed_problem_popup(analyzer, img, cfg) {
+    if is_builder_menu(analyzer, img, cfg)
+        || is_confirmed_problem_popup(analyzer, img, cfg)
+        || is_villager_tutorial(img, cfg)
+    {
         return None;
     }
 
@@ -1833,6 +1845,8 @@ pub fn check_obstacles_in_context(
         ScreenStep::NextRaidCapital
     } else if is_return_map_capital(analyzer, img, cfg) {
         ScreenStep::ReturnMapCapital
+    } else if allow_village && is_villager_tutorial(img, cfg) {
+        ScreenStep::VillagerTutorial
     } else if allow_village && is_dailychallenge_window(analyzer, img, cfg) {
         ScreenStep::DailyChallengeWindow
     } else if allow_village && is_boost_supertroop_window(analyzer, img, cfg) {
@@ -1989,6 +2003,7 @@ pub fn matching_screens(
     if is_village_edit_mode_bb(analyzer, img, cfg) { hits.push(ScreenStep::VillageEditModeBb); }
     if is_village_edit_mode_main(analyzer, img, cfg) { hits.push(ScreenStep::VillageEditModeMain); }
     if is_live_replay(img, cfg) { hits.push(ScreenStep::LiveReplay); }
+    if is_villager_tutorial(img, cfg) { hits.push(ScreenStep::VillagerTutorial); }
     if is_builder_screen(analyzer, img, cfg) && is_middle_builder_tunnel(img, cfg) { hits.push(ScreenStep::MiddleBuilderTunnel); }
     if is_star_bonus_page(analyzer, img, cfg) { hits.push(ScreenStep::StarBonusPage); }
     if is_return_home(analyzer, img, cfg) {
@@ -2362,9 +2377,34 @@ pub fn is_update_available(analyzer: &ColorAnalyzer, img: &Image, cfg: &CoCScree
     stage_match(analyzer, img, cfg, &cfg.update_available, "update_available")
 }
 
-/// "Welcome Back" popup.
+fn match_stage_template(
+    img: &Image,
+    cfg: &CoCScreenConfig,
+    stage_key: &str,
+) -> Option<xbemod_vision::Match> {
+    if !cfg.use_screen_templates {
+        return None;
+    }
+    let tmpl = loaded_screen_templates().get(stage_key)?;
+    let roi = screen_template_roi(stage_key)?;
+    match_template_in_rect(img, tmpl, roi, cfg.screen_template_confidence, stage_key)
+}
+
+/// "Hoggy Bank Rewards" overlay (`hoggy_bank_continue.png` green Continue button).
+pub fn is_hoggy_bank_rewards(img: &Image, cfg: &CoCScreenConfig) -> bool {
+    verify_required_stage_template(img, cfg, "hoggy_bank_continue")
+}
+
+/// "Reward Received" modal (`reward_received_okay.png` green Okay button).
+pub fn is_reward_received(img: &Image, cfg: &CoCScreenConfig) -> bool {
+    verify_required_stage_template(img, cfg, "reward_received_okay")
+}
+
+/// "Welcome Back" popup (also covers returning-player Hoggy Bank / Reward Received modals).
 pub fn is_welcome_page(analyzer: &ColorAnalyzer, img: &Image, cfg: &CoCScreenConfig) -> bool {
     stage_match(analyzer, img, cfg, &cfg.welcome, "welcome")
+        || is_hoggy_bank_rewards(img, cfg)
+        || is_reward_received(img, cfg)
 }
 
 /// Gold Pass popup.
@@ -2632,6 +2672,194 @@ pub fn is_live_replay(img: &Image, cfg: &CoCScreenConfig) -> bool {
     verify_required_stage_template(img, cfg, "live_replay")
 }
 
+const VILLAGER_BUBBLE_TAP_RECT: Rect = (270, 455, 220, 70);
+const VILLAGER_BUBBLE_RIGHT_TAP_RECT: Rect = (480, 565, 210, 65);
+const BUILD_TUTORIAL_BUTTON_RECT: Rect = (970, 665, 75, 60);
+const UPGRADE_WINDOW_LAB_CLOSE: Rect = (956, 37, 40, 40);
+
+/// Returning-player Villager speech bubble on the bottom-right side (e.g. over Settings modal):
+/// matches the ornate gold top-left corner in ROI `(432, 527, 50, 50)`.
+pub fn is_villager_tutorial_right(img: &Image, cfg: &CoCScreenConfig) -> bool {
+    verify_required_stage_template(img, cfg, "villager_tutorial_right")
+}
+
+/// Home Village Laboratory "Choose what to upgrade" modal (`upgrade_window_lab.png` red X).
+pub fn is_upgrade_window_lab(img: &Image, cfg: &CoCScreenConfig) -> bool {
+    verify_required_stage_template(img, cfg, "upgrade_window_lab")
+}
+
+/// Detect returning-player downward-pointing glossy orange tutorial arrows.
+/// Returns `(tip_x, tip_y)` sorted with bottom-toolbar arrows (`tip_y >= 600`, e.g. the Villager icon) first.
+pub fn find_tutorial_down_arrows(img: &Image) -> Vec<(i32, i32)> {
+    let (iw, ih) = img.dimensions();
+    if iw < 900 || ih < 600 {
+        return Vec::new();
+    }
+    let w = iw as usize;
+    let h = ih as usize;
+    let is_gold = |x: usize, y: usize| -> bool {
+        let p = img.get_pixel(x as u32, y as u32).0;
+        p[0] >= 210 && p[1] >= 115 && p[2] <= 125 && (p[0] as i16 - p[2] as i16) >= 105
+    };
+    let is_dark = |x: usize, y: usize| -> bool {
+        let p = img.get_pixel(x as u32, y as u32).0;
+        p[0] < 90 && p[1] < 70 && p[2] < 60
+    };
+    let any_dark = |x0: usize, y0: usize, x1: usize, y1: usize| -> bool {
+        for yy in y0..y1.min(h) {
+            for xx in x0..x1.min(w) {
+                if is_dark(xx, yy) {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    let run_width_bounds = |yy: usize, cx: usize| -> Option<(usize, usize)> {
+        if yy >= h {
+            return None;
+        }
+        let lo = cx.saturating_sub(44);
+        let hi = (cx + 45).min(w);
+        let mut first = None;
+        let mut last = 0usize;
+        for x in lo..hi {
+            if is_gold(x, yy) {
+                if first.is_none() {
+                    first = Some(x);
+                }
+                last = x;
+            }
+        }
+        first.map(|f| (f, last))
+    };
+
+    let mut hits: Vec<(i32, i32)> = Vec::new();
+    let mut y = 55usize;
+    while y + 50 < h {
+        let mut x = 0usize;
+        while x < w {
+            if !is_gold(x, y) {
+                x += 1;
+                continue;
+            }
+            let x0 = x;
+            let mut x1 = x;
+            let mut gap = 0usize;
+            while x + 1 < w && gap <= 4 {
+                x += 1;
+                if is_gold(x, y) {
+                    x1 = x;
+                    gap = 0;
+                } else {
+                    gap += 1;
+                }
+            }
+            x += 1;
+            let rw = x1 - x0 + 1;
+            if !(54..=84).contains(&rw) {
+                continue;
+            }
+            let cx = (x0 + x1) / 2;
+            // Skip bottom-left Battle button, bottom-right Build button, and right Free! icon.
+            if (cx < 145 && y > 590) || (cx > 925 && y > 590) || (cx > 945 && y > 290 && y < 445) {
+                continue;
+            }
+            let (Some((l10, r10)), Some((l20, r20)), Some((l30, r30))) = (
+                run_width_bounds(y + 10, cx),
+                run_width_bounds(y + 20, cx),
+                run_width_bounds(y + 30, cx),
+            ) else {
+                continue;
+            };
+            let (w10, w20, w30) = (r10 - l10 + 1, r20 - l20 + 1, r30 - l30 + 1);
+            if !(38..=72).contains(&w10) || !(18..=56).contains(&w20) || !(4..=38).contains(&w30) {
+                continue;
+            }
+            if !(rw > w10 && w10 > w20 && w20 > w30) {
+                continue;
+            }
+            let mut tip_y = None;
+            for yy in (y + 28)..(y + 54).min(h) {
+                let lo = cx.saturating_sub(5);
+                let hi = (cx + 6).min(w);
+                if (lo..hi).any(|xx| is_gold(xx, yy)) {
+                    tip_y = Some(yy);
+                }
+            }
+            let Some(tip_y) = tip_y else { continue };
+            if !(30..=52).contains(&(tip_y - y)) {
+                continue;
+            }
+            if !any_dark(cx.saturating_sub(5), tip_y + 1, cx + 6, tip_y + 7) {
+                continue;
+            }
+            let dl = any_dark(x0.saturating_sub(8), y.saturating_sub(2), x0 + 1, y + 5);
+            let dr = any_dark(x1, y.saturating_sub(2), x1 + 9, y + 5);
+            if !(dl && dr) {
+                continue;
+            }
+            let dl2 = any_dark(l20.saturating_sub(8), y + 18, l20 + 1, y + 24);
+            let dr2 = any_dark(r20, y + 18, r20 + 9, y + 24);
+            if !(dl2 && dr2) {
+                continue;
+            }
+            let mut filled = 0usize;
+            let mut total = 0usize;
+            for yy in (y + 6)..(y + 16).min(h) {
+                for xx in cx.saturating_sub(12)..=(cx + 12).min(w - 1) {
+                    total += 1;
+                    if is_gold(xx, yy) {
+                        filled += 1;
+                    }
+                }
+            }
+            if total == 0 || filled * 5 < total * 4 {
+                continue;
+            }
+            let (cxi, tyi) = (cx as i32, tip_y as i32);
+            if !hits.iter().any(|&(hx, hy)| (cxi - hx).abs() < 40 && (tyi - hy).abs() < 40) {
+                hits.push((cxi, tyi));
+            }
+        }
+        y += 2;
+    }
+    hits.sort_by_key(|&(x, ty)| (if ty >= 600 { 0 } else { 1 }, ty, x));
+    hits
+}
+
+/// Returning-player Villager tutorial overlay (template-only speech bubbles + bouncing down arrows):
+/// matches the bottom-left dialogue corner (`villager_tutorial.png`), the bottom-right dialogue
+/// corner (`villager_tutorial_right.png`), or any glossy orange downward tutorial arrow.
+pub fn is_villager_tutorial(img: &Image, cfg: &CoCScreenConfig) -> bool {
+    verify_required_stage_template(img, cfg, "villager_tutorial")
+        || is_villager_tutorial_right(img, cfg)
+        || !find_tutorial_down_arrows(img).is_empty()
+}
+
+/// Detect the glowing orange arrow pointing at the bottom-right `Build` button during the
+/// returning-player Builder Menu tutorial step.
+pub fn has_build_tutorial_arrow(img: &Image) -> bool {
+    let (iw, ih) = img.dimensions();
+    let x0 = 830u32.min(iw);
+    let y0 = 620u32.min(ih);
+    let x1 = 950u32.min(iw);
+    let y1 = 735u32.min(ih);
+    let mut orange_px = 0usize;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let p = img.get_pixel(x, y).0;
+            if p[0] > 220 && p[1] > 120 && p[1] < 210 && p[2] < 80 {
+                orange_px += 1;
+                if orange_px >= 1200 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Builder Base `Star Bonus!` popup (blue gradient modal + white header + centered green `Okay` button
 /// calibrated from 1080x760 live screen: `Okay` bbox `(456..624, 527..590)`).
 pub fn is_star_bonus_page_bb(img: &Image) -> bool {
@@ -2812,6 +3040,7 @@ pub fn is_upgrade_window(analyzer: &ColorAnalyzer, img: &Image, cfg: &CoCScreenC
     stage_match(analyzer, img, cfg, &cfg.upgrade_window, "upgrade_window")
         || stage_match(analyzer, img, cfg, &cfg.upgrade_window_bb, "upgrade_window_bb")
         || stage_match(analyzer, img, cfg, &cfg.upgrade_window_bb_lab, "upgrade_window_bb_lab")
+        || is_upgrade_window_lab(img, cfg)
 }
 
 /// Events window.
@@ -3039,7 +3268,29 @@ pub async fn dismiss_screen_step_with_image(
         ScreenStep::UpdateAvailable => {
             tap_if_calibrated(emulator, "Update Available popup", cfg.update_available_close).await
         }
-        ScreenStep::Welcome => tap_if_calibrated(emulator, "Welcome Back window", cfg.welcome_ok).await,
+        ScreenStep::Welcome => {
+            if let Some(frame) = img {
+                if let Some(m) = match_stage_template(frame, cfg, "hoggy_bank_continue") {
+                    return tap_if_calibrated(
+                        emulator,
+                        "Hoggy Bank Rewards Continue",
+                        (m.x, m.y, m.w, m.h),
+                    )
+                    .await;
+                }
+                if !stage_match(&ColorAnalyzer::new(), frame, cfg, &cfg.welcome, "welcome") {
+                    if let Some(m) = match_stage_template(frame, cfg, "reward_received_okay") {
+                        return tap_if_calibrated(
+                            emulator,
+                            "Reward Received Okay",
+                            (m.x, m.y, m.w, m.h),
+                        )
+                        .await;
+                    }
+                }
+            }
+            tap_if_calibrated(emulator, "Welcome Back window", cfg.welcome_ok).await
+        }
         ScreenStep::GoldPass => tap_if_calibrated(emulator, "Gold Pass popup", cfg.goldpass_ok).await,
         ScreenStep::SnackPack => {
             tap_multi_and_wait(
@@ -3117,6 +3368,13 @@ pub async fn dismiss_screen_step_with_image(
                     emulator,
                     "BB Buildings Upgrade window",
                     cfg.upgrade_window_bb_close,
+                )
+                .await
+            } else if img.map_or(false, |im| is_upgrade_window_lab(im, cfg)) {
+                tap_if_calibrated(
+                    emulator,
+                    "Lab Choose Upgrade window",
+                    UPGRADE_WINDOW_LAB_CLOSE,
                 )
                 .await
             } else {
@@ -3342,6 +3600,51 @@ pub async fn dismiss_screen_step_with_image(
         ScreenStep::LiveReplay => {
             tracing::info!("Live Replay: base under attack, waiting for defense to finish...");
             Ok(false)
+        }
+        ScreenStep::VillagerTutorial => {
+            if img.map_or(false, has_build_tutorial_arrow) {
+                tap_if_calibrated(
+                    emulator,
+                    "Villager tutorial Build button",
+                    BUILD_TUTORIAL_BUTTON_RECT,
+                )
+                .await
+            } else if img.map_or(false, |f| verify_required_stage_template(f, cfg, "villager_tutorial")) {
+                tap_if_calibrated(
+                    emulator,
+                    "Villager tutorial speech bubble",
+                    VILLAGER_BUBBLE_TAP_RECT,
+                )
+                .await
+            } else if img.map_or(false, |f| is_villager_tutorial_right(f, cfg)) {
+                tap_if_calibrated(
+                    emulator,
+                    "Villager tutorial right speech bubble",
+                    VILLAGER_BUBBLE_RIGHT_TAP_RECT,
+                )
+                .await
+            } else if let Some((cx, tip_y)) = img.and_then(|f| find_tutorial_down_arrows(f).into_iter().next()) {
+                let is_toolbar = tip_y >= 600;
+                let ty = (tip_y + if is_toolbar { 10 } else { 28 }).clamp(20, 725);
+                let tx = cx.clamp(20, 1060);
+                tracing::info!(
+                    "VillagerTutorial: tapping arrow target ({}, {}) (tip=({}, {}), toolbar={})",
+                    tx, ty, cx, tip_y, is_toolbar
+                );
+                tap_if_calibrated(
+                    emulator,
+                    "Villager tutorial arrow target",
+                    (tx - 10, ty - 10, 20, 20),
+                )
+                .await
+            } else {
+                tap_if_calibrated(
+                    emulator,
+                    "Villager tutorial speech bubble",
+                    VILLAGER_BUBBLE_TAP_RECT,
+                )
+                .await
+            }
         }
         ScreenStep::StarBonusPage => {
             if img.map_or(false, is_bb_post_battle_modal_green_btn) {
@@ -3715,6 +4018,7 @@ pub async fn wait_main_screen_kind(
     let mut saw_reward_chain = false;
     let mut saved_unknown_problem_crop = false;
     let mut obstacle_attempts = 0usize;
+    let mut tutorial_taps = 0usize;
     let mut unknown_streak = 0usize;
     let mut live_replay_waited = Duration::ZERO;
     const MAX_LIVE_REPLAY_WAIT: Duration = Duration::from_secs(240);
@@ -3759,6 +4063,8 @@ pub async fn wait_main_screen_kind(
                             ScreenStep::Logo | ScreenStep::Loading | ScreenStep::LiveReplay
                         ) {
                             obstacle_attempts = 0;
+                        } else if confirm_step == ScreenStep::VillagerTutorial && tutorial_taps < 20 {
+                            tutorial_taps += 1;
                         } else {
                             obstacle_attempts += 1;
                         }
@@ -3871,7 +4177,9 @@ pub async fn wait_main_screen_kind(
                     }
                     saved_unknown_problem_crop = false;
                     let acted = dismiss_screen_step_with_image(emulator, step, Some(&img), cfg).await?;
-                    if !(step == ScreenStep::BattleCardChoice && !acted) {
+                    if step == ScreenStep::VillagerTutorial && tutorial_taps < 20 {
+                        tutorial_taps += 1;
+                    } else if !(step == ScreenStep::BattleCardChoice && !acted) {
                         obstacle_attempts += 1;
                     }
                 }
@@ -4335,6 +4643,99 @@ mod tests {
             detect_screen_in_context(&analyzer, &img, &cfg, ScreenContext::Attack),
             ScreenStep::Unknown
         );
+    }
+
+    #[test]
+    fn villager_tutorial_detected_and_prioritized() {
+        let mut cfg = synthetic_cfg();
+        let analyzer = ColorAnalyzer::new();
+        let mut img = img_main_village(&cfg);
+        for p in cfg.welcomback_reward.iter().chain(cfg.builder_menu.iter()) {
+            img.put_pixel(p.x, p.y, p.color);
+        }
+        assert!(!is_villager_tutorial(&img, &cfg));
+        assert!(!has_build_tutorial_arrow(&img));
+
+        let Some(tmpl) = loaded_screen_templates().get("villager_tutorial") else {
+            return;
+        };
+        let (rx, ry, _, _) = screen_template_roi("villager_tutorial").unwrap();
+        for ty in 0..tmpl.image.height() {
+            for tx in 0..tmpl.image.width() {
+                let p = *tmpl.image.get_pixel(tx, ty);
+                img.put_pixel((rx + 10) as u32 + tx, (ry + 10) as u32 + ty, p);
+            }
+        }
+
+        // Disabled when use_screen_templates = false
+        assert!(!is_villager_tutorial(&img, &cfg));
+        cfg.use_screen_templates = true;
+        assert!(is_villager_tutorial(&img, &cfg));
+        assert_eq!(check_main_screen(&analyzer, &img, &cfg), None);
+        assert_eq!(
+            detect_screen(&analyzer, &img, &cfg),
+            ScreenStep::VillagerTutorial
+        );
+        assert_eq!(
+            detect_screen_in_context(&analyzer, &img, &cfg, ScreenContext::Village),
+            ScreenStep::VillagerTutorial
+        );
+        assert_eq!(
+            detect_screen_in_context(&analyzer, &img, &cfg, ScreenContext::Attack),
+            ScreenStep::Unknown
+        );
+
+        // Orange arrow beside the Build button triggers the Build-button branch.
+        for y in 650..690u32 {
+            for x in 860..900u32 {
+                img.put_pixel(x, y, Rgba([245, 165, 30, 255]));
+            }
+        }
+        assert!(has_build_tutorial_arrow(&img));
+
+        // Right-side speech bubble (e.g. over Settings modal) also triggers VillagerTutorial.
+        if let Some(tmpl_r) = loaded_screen_templates().get("villager_tutorial_right") {
+            let mut r_img = img_main_village(&cfg);
+            let (rx, ry, _, _) = screen_template_roi("villager_tutorial_right").unwrap();
+            for ty in 0..tmpl_r.image.height() {
+                for tx in 0..tmpl_r.image.width() {
+                    r_img.put_pixel((rx + 10) as u32 + tx, (ry + 10) as u32 + ty, *tmpl_r.image.get_pixel(tx, ty));
+                }
+            }
+            assert!(is_villager_tutorial_right(&r_img, &cfg));
+            assert!(is_villager_tutorial(&r_img, &cfg));
+            assert_eq!(check_main_screen(&analyzer, &r_img, &cfg), None);
+            assert_eq!(detect_screen(&analyzer, &r_img, &cfg), ScreenStep::VillagerTutorial);
+        }
+
+        // Home Village Lab "Choose what to upgrade" modal maps to UpgradeWindow.
+        if let Some(tmpl_lab) = loaded_screen_templates().get("upgrade_window_lab") {
+            let mut l_img = ImageBuf::from_pixel(1080, 760, Rgba([40, 40, 40, 255]));
+            let (rx, ry, _, _) = screen_template_roi("upgrade_window_lab").unwrap();
+            for ty in 0..tmpl_lab.image.height() {
+                for tx in 0..tmpl_lab.image.width() {
+                    l_img.put_pixel((rx + 10) as u32 + tx, (ry + 10) as u32 + ty, *tmpl_lab.image.get_pixel(tx, ty));
+                }
+            }
+            assert!(is_upgrade_window_lab(&l_img, &cfg));
+            assert_eq!(detect_screen(&analyzer, &l_img, &cfg), ScreenStep::UpgradeWindow);
+        }
+
+        // Hoggy Bank Rewards & Reward Received modals map to Welcome.
+        for (key, expect_hoggy) in [("hoggy_bank_continue", true), ("reward_received_okay", false)] {
+            if let Some(t) = loaded_screen_templates().get(key) {
+                let mut m_img = ImageBuf::from_pixel(1080, 760, Rgba([40, 40, 40, 255]));
+                let (rx, ry, _, _) = screen_template_roi(key).unwrap();
+                for ty in 0..t.image.height() {
+                    for tx in 0..t.image.width() {
+                        m_img.put_pixel((rx + 10) as u32 + tx, (ry + 10) as u32 + ty, *t.image.get_pixel(tx, ty));
+                    }
+                }
+                assert_eq!(is_hoggy_bank_rewards(&m_img, &cfg), expect_hoggy);
+                assert_eq!(is_reward_received(&m_img, &cfg), !expect_hoggy);
+                assert_eq!(detect_screen(&analyzer, &m_img, &cfg), ScreenStep::Welcome);
+            }
+        }
     }
 
     #[test]
