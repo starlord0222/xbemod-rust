@@ -361,8 +361,8 @@ fn encode_preview_jpeg(telemetry: &Arc<Mutex<BotTelemetry>>) -> Option<(u64, Vec
         rgb.push(px[1]);
         rgb.push(px[2]);
     }
-    let mut out = Vec::with_capacity(64 * 1024);
-    let mut enc = JpegEncoder::new_with_quality(&mut out, 75);
+    let mut out = Vec::with_capacity(256 * 1024);
+    let mut enc = JpegEncoder::new_with_quality(&mut out, 88);
     enc.encode(&rgb, w, h, ExtendedColorType::Rgb8).ok()?;
     Some((seq, out))
 }

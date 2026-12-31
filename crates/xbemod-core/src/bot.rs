@@ -291,11 +291,10 @@ impl Bot {
         }
     }
 
-    /// Downscale an image to 320x225 RGBA and publish it to `telemetry`.
+    /// Publish a full-resolution RGBA frame to `telemetry`.
     pub fn update_preview_from_image(&mut self, img: &xbemod_vision::Image) {
-        let thumb = image::imageops::resize(img, 320, 225, image::imageops::FilterType::Nearest);
-        let (w, h) = (thumb.width(), thumb.height());
-        let raw = thumb.into_raw();
+        let (w, h) = img.dimensions();
+        let raw = img.as_raw().clone();
         if let Ok(mut t) = self.telemetry.lock() {
             t.preview_rgba = Some((w, h, raw));
             t.preview_seq = t.preview_seq.wrapping_add(1);
@@ -3150,9 +3149,8 @@ pub(crate) fn publish_live_preview_if_due(img: &xbemod_vision::Image) {
         g.last_sent = Some(Instant::now());
         tel
     };
-    let thumb = image::imageops::resize(img, 320, 225, image::imageops::FilterType::Nearest);
-    let (w, h) = (thumb.width(), thumb.height());
-    let raw = thumb.into_raw();
+    let (w, h) = img.dimensions();
+    let raw = img.as_raw().clone();
     if let Ok(mut t) = telemetry.lock() {
         t.preview_rgba = Some((w, h, raw));
         t.preview_seq = t.preview_seq.wrapping_add(1);
