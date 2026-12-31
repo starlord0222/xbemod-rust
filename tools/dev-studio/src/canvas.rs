@@ -1,3 +1,4 @@
+use crate::ocr_tab::{OcrPreprocess, OcrState};
 use crate::roi_tab::RoiState;
 use crate::scanner_tab::ScannerState;
 use crate::scenery_tab::{CalibStep, SceneryState};
@@ -10,6 +11,7 @@ pub enum StudioMode {
     Scenery,
     Roi,
     Scanner,
+    Ocr,
 }
 
 pub struct CanvasState {
@@ -56,6 +58,7 @@ impl CanvasState {
         scenery: &mut SceneryState,
         roi: &mut RoiState,
         scanner: &ScannerState,
+        ocr: &mut OcrState,
     ) {
         let avail = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(avail, egui::Sense::click_and_drag());
@@ -201,6 +204,36 @@ impl CanvasState {
                     }
                 }
                 StudioMode::Scanner => {}
+                StudioMode::Ocr => {
+                    if response.drag_started_by(egui::PointerButton::Primary) {
+                        if let Some((ix, iy)) = self.hover_px {
+                            self.drag_roi_start = Some((ix, iy));
+                        }
+                    }
+                    if response.dragged_by(egui::PointerButton::Primary) {
+                        if let (Some((sx, sy)), Some(pos)) = (self.drag_roi_start, response.interact_pointer_pos()) {
+                            let ex = ((pos.x - origin.x) / self.zoom).floor().clamp(0.0, img_w - 1.0) as i32;
+                            let ey = ((pos.y - origin.y) / self.zoom).floor().clamp(0.0, img_h - 1.0) as i32;
+                            let x0 = sx.min(ex);
+                            let y0 = sy.min(ey);
+                            let w = (sx.max(ex) - x0 + 1).max(1) as u32;
+                            let h = (sy.max(ey) - y0 + 1).max(1) as u32;
+                            ocr.roi = (x0, y0, w, h);
+                            ocr.preview_dirty = true;
+                        }
+                    }
+                    if response.drag_stopped() {
+                        self.drag_roi_start = None;
+                    }
+                    if response.clicked_by(egui::PointerButton::Primary) {
+                        if let Some((ix, iy)) = self.hover_px {
+                            ocr.picked_px = Some((ix, iy));
+                            let p = src.get_pixel(ix as u32, iy as u32).0;
+                            ocr.target_rgb = [p[0], p[1], p[2]];
+                            ocr.preview_dirty = true;
+                        }
+                    }
+                }
             }
         }
 
@@ -443,6 +476,50 @@ impl CanvasState {
                         egui::Align2::LEFT_TOP,
                         lbl,
                         egui::FontId::monospace(11.0),
+                        col,
+                    );
+                }
+            }
+            StudioMode::Ocr => {
+                if !space_down {
+                    if let Some((hx, hy)) = self.hover_px {
+                        let hc = to_screen(hx as f32 + 0.5, hy as f32 + 0.5);
+                        let col = egui::Color32::from_rgba_unmultiplied(255, 255, 120, 130);
+                        painter.line_segment([hc - egui::vec2(12.0, 0.0), hc + egui::vec2(12.0, 0.0)], egui::Stroke::new(1.0_f32, col));
+                        painter.line_segment([hc - egui::vec2(0.0, 12.0), hc + egui::vec2(0.0, 12.0)], egui::Stroke::new(1.0_f32, col));
+                    }
+                }
+                let (rx, ry, rw, rh) = ocr.roi;
+                let r = to_screen_rect(rx, ry, rw, rh);
+                painter.rect_stroke(r, 0.0, egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(0, 230, 255)));
+                if ocr.preprocess == OcrPreprocess::TargetColor {
+                    if let Some((px, py)) = ocr.picked_px {
+                        let c = to_screen(px as f32 + 0.5, py as f32 + 0.5);
+                        painter.circle_stroke(c, 5.0, egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(255, 165, 0)));
+                    }
+                }
+
+                for g in &ocr.glyphs {
+                    let gr = to_screen_rect(g.x, g.y, g.w, g.h);
+                    painter.rect_stroke(
+                        gr,
+                        0.0,
+                        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(255, 120, 255, 200)),
+                    );
+                }
+
+                for h in &ocr.char_boxes {
+                    let hr = to_screen_rect(h.x, h.y, h.w, h.h);
+                    let col = if h.confidence >= 0.90 {
+                        egui::Color32::from_rgb(80, 255, 120)
+                    } else {
+                        egui::Color32::from_rgb(255, 210, 0)
+                    };
+                    painter.rect_stroke(hr, 0.0, egui::Stroke::new(1.5_f32, col));
+                    draw_label_badge(
+                        &painter,
+                        hr.min - egui::vec2(0.0, 15.0),
+                        format!("{} {:.2}", h.ch, h.confidence),
                         col,
                     );
                 }

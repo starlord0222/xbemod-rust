@@ -40,13 +40,13 @@ fn crop_ocr(img: &Image, r: OcrRegion, invert: bool) -> ImageBuf {
 
 /// Keep only white or bright event-yellow CoC loot digits on pure black background,
 /// and remove tiny isolated scenery speckles (< 8 connected pixels).
-fn isolate_loot_digits(img: &ImageBuf) -> ImageBuf {
+pub fn isolate_loot_digits(img: &ImageBuf) -> ImageBuf {
     isolate_loot_digits_impl(img, 8, 1, false)
 }
 
 /// Scenery-proof enemy loot isolation: keeps white/cream-gold/event-yellow digits
 /// that match digit size (>= 20px, height >= 8px) AND have CoC's dark outline (>= 35% of 2px ring).
-fn isolate_enemy_loot_digits(img: &ImageBuf) -> ImageBuf {
+pub fn isolate_enemy_loot_digits(img: &ImageBuf) -> ImageBuf {
     isolate_loot_digits_impl(img, 20, 8, true)
 }
 

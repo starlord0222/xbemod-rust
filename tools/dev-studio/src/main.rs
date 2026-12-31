@@ -1,9 +1,11 @@
 mod canvas;
+mod ocr_tab;
 mod roi_tab;
 mod scanner_tab;
 mod scenery_tab;
 
 use canvas::{CanvasState, StudioMode};
+use ocr_tab::{OcrPreprocess, OcrState, OCR_PRESETS};
 use roi_tab::{MaskMode, RoiState};
 use scanner_tab::{ScanPreset, ScannerState};
 use scenery_tab::{CalibStep, SceneryState};
@@ -34,6 +36,7 @@ struct DevStudioApp {
     scenery: SceneryState,
     roi: RoiState,
     scanner: ScannerState,
+    ocr: OcrState,
 
     current_image: Option<Image>,
     current_tex: Option<egui::TextureHandle>,
@@ -66,6 +69,7 @@ impl DevStudioApp {
             scenery: SceneryState::default(),
             roi: RoiState::default(),
             scanner: ScannerState::default(),
+            ocr: OcrState::default(),
             current_image: None,
             current_tex: None,
             source_label: "None".to_string(),
@@ -95,6 +99,8 @@ impl DevStudioApp {
         self.scenery.last_vision = None;
         self.roi.preview_dirty = true;
         self.roi.ncc_matches.clear();
+        self.ocr.preview_dirty = true;
+        self.ocr.clear_results();
     }
 
     fn refresh_quick_files(&mut self) {
@@ -329,6 +335,14 @@ impl DevStudioApp {
                     self.roi.nudge_roi(dx, dy, resize, w, h);
                 }
                 StudioMode::Scanner => {}
+                StudioMode::Ocr => {
+                    let (w, h) = self
+                        .current_image
+                        .as_ref()
+                        .map(|img| (img.width() as i32, img.height() as i32))
+                        .unwrap_or((1080, 760));
+                    self.ocr.nudge_roi(dx, dy, resize, w, h);
+                }
             }
         }
     }
@@ -343,6 +357,7 @@ impl eframe::App for DevStudioApp {
         self.handle_keyboard_nudge(ctx);
         self.scenery.refresh_previews(ctx, self.current_image.as_ref(), self.canvas.hover_px);
         self.roi.refresh_mask_preview(ctx, self.current_image.as_ref());
+        self.ocr.refresh_previews(ctx, self.current_image.as_ref());
 
         egui::TopBottomPanel::top("top_toolbar").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -436,6 +451,7 @@ impl eframe::App for DevStudioApp {
                     ui.selectable_value(&mut self.mode, StudioMode::Scenery, "1. Scenery");
                     ui.selectable_value(&mut self.mode, StudioMode::Roi, "2. ROI & Template");
                     ui.selectable_value(&mut self.mode, StudioMode::Scanner, "3. Building Scanner");
+                    ui.selectable_value(&mut self.mode, StudioMode::Ocr, "4. OCR Lab");
                 });
                 ui.separator();
 
@@ -444,6 +460,7 @@ impl eframe::App for DevStudioApp {
                         StudioMode::Scenery => self.draw_scenery_tab(ui),
                         StudioMode::Roi => self.draw_roi_tab(ui),
                         StudioMode::Scanner => self.draw_scanner_tab(ui),
+                        StudioMode::Ocr => self.draw_ocr_tab(ui),
                     }
 
                     ui.separator();
@@ -474,6 +491,7 @@ impl eframe::App for DevStudioApp {
                     &mut self.scenery,
                     &mut self.roi,
                     &self.scanner,
+                    &mut self.ocr,
                 );
             });
     }
@@ -914,6 +932,297 @@ impl DevStudioApp {
                         let cy = h.y + (h.h as i32) / 2;
                         let col = egui::Color32::from_rgb(h.color[0], h.color[1], h.color[2]);
                         ui.colored_label(col, format!("{}  {:.3} @ ({},{})", h.label, h.confidence, cx, cy));
+                    }
+                });
+        }
+    }
+
+    fn draw_ocr_tab(&mut self, ui: &mut egui::Ui) {
+        ui.strong("Drag on canvas for OCR ROI | Arrow/Ctrl+Arrow nudge");
+        ui.horizontal(|ui| {
+            ui.label("X:");
+            if ui.add(egui::DragValue::new(&mut self.ocr.roi.0).range(0..=1079)).changed() {
+                self.ocr.preview_dirty = true;
+            }
+            ui.label("Y:");
+            if ui.add(egui::DragValue::new(&mut self.ocr.roi.1).range(0..=759)).changed() {
+                self.ocr.preview_dirty = true;
+            }
+            ui.label("W:");
+            if ui.add(egui::DragValue::new(&mut self.ocr.roi.2).range(1..=1080)).changed() {
+                self.ocr.preview_dirty = true;
+            }
+            ui.label("H:");
+            if ui.add(egui::DragValue::new(&mut self.ocr.roi.3).range(1..=760)).changed() {
+                self.ocr.preview_dirty = true;
+            }
+        });
+        let (rx, ry, rw, rh) = self.ocr.roi;
+        let roi_tuple = format!("({}, {}, {}, {})", rx, ry, rw, rh);
+        ui.horizontal(|ui| {
+            if ui.button(format!("Copy {}", roi_tuple)).clicked() {
+                ui.ctx().copy_text(roi_tuple.clone());
+                self.status_log = format!("Copied {}", roi_tuple);
+            }
+            if ui.button("Use Tab 2 ROI").clicked() {
+                self.ocr.roi = self.roi.roi;
+                self.ocr.preview_dirty = true;
+            }
+        });
+
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("Preset:");
+            let cur_preset = self
+                .ocr
+                .selected_preset
+                .and_then(|i| OCR_PRESETS.get(i))
+                .map(|p| p.name)
+                .unwrap_or("(select preset...)");
+            egui::ComboBox::from_id_source("ocr_preset_sel")
+                .selected_text(cur_preset)
+                .width(215.0)
+                .show_ui(ui, |ui| {
+                    for (i, p) in OCR_PRESETS.iter().enumerate() {
+                        if ui.selectable_label(self.ocr.selected_preset == Some(i), p.name).clicked() {
+                            if let Some(msg) = self.ocr.apply_preset(i) {
+                                self.status_log = msg;
+                            }
+                        }
+                    }
+                });
+            if let Some(i) = self.ocr.selected_preset {
+                if ui.small_button("Reset").clicked() {
+                    if let Some(msg) = self.ocr.apply_preset(i) {
+                        self.status_log = msg;
+                    }
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Font:");
+            egui::ComboBox::from_id_source("ocr_font_sel")
+                .selected_text(&self.ocr.selected_font)
+                .width(175.0)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_value(
+                            &mut self.ocr.selected_font,
+                            xbemod_core::vision_lab::ALL_FONTS_LABEL.to_string(),
+                            xbemod_core::vision_lab::ALL_FONTS_LABEL,
+                        )
+                        .clicked()
+                    {}
+                    for f in &self.ocr.fonts {
+                        if ui.selectable_value(&mut self.ocr.selected_font, f.clone(), f).clicked() {
+                            self.ocr.export_font = f.clone();
+                        }
+                    }
+                });
+            if ui.button("Reload").clicked() {
+                match self.ocr.reload_fonts() {
+                    Ok(n) => self.status_log = format!("Reloaded {} OCR fonts from disk.", n),
+                    Err(e) => self.status_log = format!("Reload error: {}", e),
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Filter:");
+            egui::ComboBox::from_id_source("ocr_preproc_sel")
+                .selected_text(self.ocr.preprocess.label())
+                .width(235.0)
+                .show_ui(ui, |ui| {
+                    for p in OcrPreprocess::ALL {
+                        if ui.selectable_value(&mut self.ocr.preprocess, p, p.label()).changed() {
+                            self.ocr.preview_dirty = true;
+                        }
+                    }
+                });
+        });
+        if self.ocr.preprocess == OcrPreprocess::NeutralWhite {
+            ui.horizontal(|ui| {
+                ui.label("MinRGB:");
+                if ui.add(egui::DragValue::new(&mut self.ocr.white_min_chan).range(140..=255)).changed() {
+                    self.ocr.preview_dirty = true;
+                }
+                ui.label("MaxChroma:");
+                if ui.add(egui::DragValue::new(&mut self.ocr.white_max_chroma).range(0..=100)).changed() {
+                    self.ocr.preview_dirty = true;
+                }
+            });
+        }
+        if self.ocr.preprocess == OcrPreprocess::TargetColor {
+            ui.horizontal(|ui| {
+                ui.label("Target:");
+                if ui.color_edit_button_srgb(&mut self.ocr.target_rgb).changed() {
+                    self.ocr.preview_dirty = true;
+                }
+                ui.monospace(format!(
+                    "#{:02X}{:02X}{:02X}",
+                    self.ocr.target_rgb[0], self.ocr.target_rgb[1], self.ocr.target_rgb[2]
+                ));
+                ui.label("Tol:");
+                if ui.add(egui::DragValue::new(&mut self.ocr.target_tol).range(0..=150)).changed() {
+                    self.ocr.preview_dirty = true;
+                }
+                if ui.small_button("Tab 2 RGB").clicked() {
+                    self.ocr.target_rgb = self.roi.picked_rgb;
+                    self.ocr.picked_px = self.roi.picked_px;
+                    self.ocr.preview_dirty = true;
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.checkbox(&mut self.ocr.target_require_outline, "Dark Outline").changed() {
+                    self.ocr.preview_dirty = true;
+                }
+                if self.ocr.target_require_outline {
+                    ui.label("Dark<=");
+                    if ui.add(egui::DragValue::new(&mut self.ocr.target_outline_max_rgb).range(20..=220)).changed() {
+                        self.ocr.preview_dirty = true;
+                    }
+                }
+                ui.label("MinPx:");
+                let mut ma = self.ocr.target_min_area as u32;
+                if ui.add(egui::DragValue::new(&mut ma).range(1..=100)).changed() {
+                    self.ocr.target_min_area = ma as usize;
+                    self.ocr.preview_dirty = true;
+                }
+                ui.small("(Click canvas to pick)");
+            });
+        }
+        ui.horizontal(|ui| {
+            ui.label("Min Conf:");
+            ui.add(egui::DragValue::new(&mut self.ocr.min_conf).speed(0.01).range(0.40..=0.99));
+            if ui.checkbox(&mut self.ocr.invert, "Invert").changed() {
+                self.ocr.preview_dirty = true;
+            }
+            ui.label("Thresh:");
+            if ui.add(egui::DragValue::new(&mut self.ocr.bin_threshold).range(100..=255)).changed() {
+                self.ocr.preview_dirty = true;
+            }
+        });
+
+        ui.horizontal(|ui| {
+            if ui.add_enabled(self.current_image.is_some(), egui::Button::new("Run OCR")).clicked() {
+                if let Some(ref img) = self.current_image {
+                    self.status_log = self.ocr.run_ocr(img);
+                }
+            }
+            if ui.add_enabled(self.current_image.is_some(), egui::Button::new("Segment Glyphs")).clicked() {
+                if let Some(ref img) = self.current_image {
+                    self.status_log = self.ocr.segment_glyphs(ui.ctx(), img);
+                }
+            }
+            if ui.button("Clear").clicked() {
+                self.ocr.clear_results();
+            }
+        });
+
+        if !self.ocr.bin_stats.is_empty() {
+            ui.monospace(&self.ocr.bin_stats);
+        }
+        if self.ocr.raw_tex.is_some() || self.ocr.bin_tex.is_some() {
+            ui.horizontal(|ui| {
+                if let Some(t) = &self.ocr.raw_tex {
+                    let sz = t.size_vec2();
+                    let scale = (145.0 / sz.x.max(1.0)).min(70.0 / sz.y.max(1.0)).clamp(1.0, 4.0);
+                    ui.vertical(|ui| {
+                        ui.small("Raw");
+                        ui.image(egui::load::SizedTexture::new(t.id(), sz * scale));
+                    });
+                }
+                if let Some(t) = &self.ocr.bin_tex {
+                    let sz = t.size_vec2();
+                    let scale = (145.0 / sz.x.max(1.0)).min(70.0 / sz.y.max(1.0)).clamp(1.0, 4.0);
+                    ui.vertical(|ui| {
+                        ui.small("Mask (SymbolOcr)");
+                        ui.image(egui::load::SizedTexture::new(t.id(), sz * scale));
+                    });
+                }
+            });
+        }
+
+        if !self.ocr.last_text.is_empty() || !self.ocr.char_boxes.is_empty() {
+            ui.separator();
+            ui.strong(format!("Result: {:?} (avg={:.3})", self.ocr.last_text, self.ocr.last_conf));
+            if !self.ocr.char_boxes.is_empty() {
+                egui::ScrollArea::vertical()
+                    .id_source("ocr_chars_scroll")
+                    .max_height(85.0)
+                    .show(ui, |ui| {
+                        for h in &self.ocr.char_boxes {
+                            let col = if h.confidence >= 0.90 {
+                                egui::Color32::from_rgb(80, 255, 120)
+                            } else {
+                                egui::Color32::from_rgb(255, 210, 0)
+                            };
+                            ui.colored_label(
+                                col,
+                                format!("'{}' [{}] {:.3} ({}x{})", h.ch, h.template_name, h.confidence, h.w, h.h),
+                            );
+                        }
+                    });
+            }
+        }
+
+        if !self.ocr.all_fonts_rows.is_empty() {
+            ui.separator();
+            ui.strong("ALL FONTS Top Matches:");
+            egui::ScrollArea::vertical()
+                .id_source("ocr_all_fonts_scroll")
+                .max_height(90.0)
+                .show(ui, |ui| {
+                    for (f, t, c, n) in self.ocr.all_fonts_rows.iter().take(10) {
+                        ui.horizontal(|ui| {
+                            if ui.small_button("Use").clicked() {
+                                self.ocr.selected_font = f.clone();
+                                self.ocr.export_font = f.clone();
+                            }
+                            ui.monospace(format!("{} -> {:?} ({:.3}, n={})", f, t, c, n));
+                        });
+                    }
+                });
+        }
+
+        if !self.ocr.glyphs.is_empty() {
+            ui.separator();
+            ui.strong(format!("Glyph Export ({} segments)", self.ocr.glyphs.len()));
+            ui.horizontal(|ui| {
+                ui.label("Target Font:");
+                ui.text_edit_singleline(&mut self.ocr.export_font);
+            });
+            if ui.button("Save All Labeled Glyphs").clicked() {
+                match self.ocr.save_all_labeled() {
+                    Ok(m) => self.status_log = m,
+                    Err(e) => self.status_log = format!("SAVE ERROR: {}", e),
+                }
+            }
+            egui::ScrollArea::vertical()
+                .id_source("ocr_glyphs_scroll")
+                .max_height(155.0)
+                .show(ui, |ui| {
+                    let mut save_idx: Option<usize> = None;
+                    for (i, g) in self.ocr.glyphs.iter_mut().enumerate() {
+                        ui.horizontal(|ui| {
+                            let sz = g.tex.size_vec2();
+                            let scale = (32.0 / sz.x.max(1.0)).min(26.0 / sz.y.max(1.0)).clamp(1.0, 3.0);
+                            ui.image(egui::load::SizedTexture::new(g.tex.id(), sz * scale));
+                            ui.monospace(format!("{}x{}", g.w, g.h));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut g.label)
+                                    .desired_width(28.0)
+                                    .char_limit(1),
+                            );
+                            if ui.button("Save").clicked() {
+                                save_idx = Some(i);
+                            }
+                        });
+                    }
+                    if let Some(i) = save_idx {
+                        match self.ocr.save_glyph(i) {
+                            Ok(m) => self.status_log = m,
+                            Err(e) => self.status_log = format!("SAVE ERROR: {}", e),
+                        }
                     }
                 });
         }

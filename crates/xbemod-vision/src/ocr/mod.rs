@@ -1106,6 +1106,94 @@ fn save_ocr_debug_bundle_in(
     Some((seq, status, dir, false))
 }
 
+/// Isolate pixels matching `target_rgb` (`abs_diff <= tol` per channel) onto pure black.
+/// Optionally filters out tiny components (`< min_area`) and components lacking CoC's dark outline
+/// (`>= 35%` of 2px surrounding ring having `max(R,G,B) <= outline_max_rgb`).
+pub fn isolate_target_color(
+    img: &ImageBuf,
+    target_rgb: [u8; 3],
+    tol: u8,
+    min_area: usize,
+    require_outline: bool,
+    outline_max_rgb: u8,
+) -> ImageBuf {
+    let (w, h) = img.dimensions();
+    let mut out = ImageBuf::from_pixel(w, h, image::Rgba([0, 0, 0, 255]));
+    if w == 0 || h == 0 {
+        return out;
+    }
+    let mut mask = vec![false; (w * h) as usize];
+    for (x, y, p) in img.enumerate_pixels() {
+        if p[0].abs_diff(target_rgb[0]) <= tol
+            && p[1].abs_diff(target_rgb[1]) <= tol
+            && p[2].abs_diff(target_rgb[2]) <= tol
+        {
+            mask[(y * w + x) as usize] = true;
+        }
+    }
+    let min_area = min_area.max(1);
+    let mut visited = vec![false; mask.len()];
+    let mut border_stamp = vec![0u32; mask.len()];
+    let mut comp_id = 0u32;
+    let mut stack = Vec::new();
+    let mut comp = Vec::new();
+    for sy in 0..h {
+        for sx in 0..w {
+            let sidx = (sy * w + sx) as usize;
+            if !mask[sidx] || visited[sidx] { continue; }
+            visited[sidx] = true;
+            stack.clear();
+            comp.clear();
+            stack.push((sx, sy));
+            while let Some((cx, cy)) = stack.pop() {
+                comp.push((cx, cy));
+                let x0 = cx.saturating_sub(1);
+                let x1 = (cx + 1).min(w - 1);
+                let y0 = cy.saturating_sub(1);
+                let y1 = (cy + 1).min(h - 1);
+                for ny in y0..=y1 {
+                    for nx in x0..=x1 {
+                        let nidx = (ny * w + nx) as usize;
+                        if mask[nidx] && !visited[nidx] {
+                            visited[nidx] = true;
+                            stack.push((nx, ny));
+                        }
+                    }
+                }
+            }
+            if comp.len() < min_area { continue; }
+            if require_outline {
+                comp_id += 1;
+                let mut border_total = 0usize;
+                let mut dark_border = 0usize;
+                for &(px, py) in &comp {
+                    let x0 = px.saturating_sub(2);
+                    let x1 = (px + 2).min(w - 1);
+                    let y0 = py.saturating_sub(2);
+                    let y1 = (py + 2).min(h - 1);
+                    for ny in y0..=y1 {
+                        for nx in x0..=x1 {
+                            let nidx = (ny * w + nx) as usize;
+                            if !mask[nidx] && border_stamp[nidx] != comp_id {
+                                border_stamp[nidx] = comp_id;
+                                border_total += 1;
+                                let p = img.get_pixel(nx, ny);
+                                if p[0].max(p[1]).max(p[2]) <= outline_max_rgb {
+                                    dark_border += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                if border_total == 0 || dark_border * 100 < border_total * 35 { continue; }
+            }
+            for &(px, py) in &comp {
+                out.put_pixel(px, py, image::Rgba([255, 255, 255, 255]));
+            }
+        }
+    }
+    out
+}
 #[cfg(test)]
 mod tests {
     use super::*;
