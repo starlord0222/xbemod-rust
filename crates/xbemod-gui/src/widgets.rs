@@ -6,11 +6,57 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use crate::theme::{
-    ACCENT, ACCENT_HOVER, BG_CARD, BG_CONTROL, BG_HOVER, BORDER_STRONG, BORDER_SUBTLE, DANGER,
-    INFO, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY, WARNING,
+    ACCENT, ACCENT_HOVER, BG_ACTIVE, BG_CARD, BG_CONTROL, BG_HOVER, BORDER_STRONG, BORDER_SUBTLE,
+    CARD_SHADOW, DANGER, INFO, SPECULAR_TOP, SUCCESS, TEXT_MUTED, TEXT_ON_ACCENT, TEXT_PRIMARY,
+    TEXT_SECONDARY, WARNING,
 };
 
-/// Elevated card container with icon header, optional subtitle, and subtle divider.
+fn draw_top_specular(painter: &egui::Painter, rect: egui::Rect, rounding: f32) {
+    let inset = rounding.max(4.0);
+    if rect.width() > inset * 2.0 + 4.0 {
+        painter.hline(
+            (rect.left() + inset)..=(rect.right() - inset),
+            rect.top() + 1.0,
+            Stroke::new(1.0_f32, SPECULAR_TOP),
+        );
+    }
+}
+
+/// Paint an icon glyph dead-center inside `rect` using its actual painted ink bounds
+/// (`galley.mesh_bounds`), avoiding font ascender/descender drift from `galley.size()`.
+pub fn paint_centered_icon(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    icon: &str,
+    size: f32,
+    color: Color32,
+) {
+    let g = painter.layout_no_wrap(icon.to_string(), egui::FontId::proportional(size), color);
+    let bounds = if g.mesh_bounds.is_positive() {
+        g.mesh_bounds
+    } else {
+        g.rect
+    };
+    let pos = egui::pos2(
+        rect.center().x - bounds.center().x,
+        rect.center().y - bounds.center().y,
+    );
+    painter.galley(pos, g, color);
+}
+
+/// Paint a tinted rounded icon chip with a mathematically centered icon glyph.
+pub fn draw_icon_chip(ui: &mut egui::Ui, box_size: f32, rounding: f32, icon: &str, icon_size: f32, color: Color32) {
+    let (irect, _) = ui.allocate_exact_size(Vec2::splat(box_size), Sense::hover());
+    ui.painter().rect_filled(irect, Rounding::same(rounding), color.linear_multiply(0.14));
+    ui.painter().rect_stroke(
+        irect,
+        Rounding::same(rounding),
+        Stroke::new(1.0_f32, color.linear_multiply(0.32)),
+    );
+    paint_centered_icon(ui.painter(), irect, icon, icon_size, color);
+}
+
+/// Elevated card container with tinted icon chip, specular top highlight, soft drop shadow, and subtle divider.
 pub fn section_card(
     ui: &mut egui::Ui,
     icon: &str,
@@ -18,33 +64,30 @@ pub fn section_card(
     subtitle: Option<&str>,
     add: impl FnOnce(&mut egui::Ui),
 ) {
-    egui::Frame::none()
+    let inner = egui::Frame::none()
         .fill(BG_CARD)
         .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-        .rounding(Rounding::same(8.0))
-        .inner_margin(Margin::symmetric(11.0, 9.0))
+        .rounding(Rounding::same(10.0))
+        .shadow(egui::epaint::Shadow {
+            offset: egui::vec2(0.0, 4.0),
+            blur: 14.0,
+            spread: 0.0,
+            color: CARD_SHADOW,
+        })
+        .inner_margin(Margin::symmetric(14.0, 12.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let avail_w = ui.available_width();
             let gap = ui.spacing().item_spacing.x;
             let title_w = ui.fonts(|f| {
-                f.layout_no_wrap(title.to_string(), egui::FontId::proportional(13.0), TEXT_PRIMARY)
+                f.layout_no_wrap(title.to_string(), egui::FontId::proportional(13.5), TEXT_PRIMARY)
                     .size()
                     .x
             });
-            let icon_w = if icon.is_empty() {
-                0.0
-            } else {
-                ui.fonts(|f| {
-                    f.layout_no_wrap(icon.to_string(), egui::FontId::proportional(13.5), ACCENT_HOVER)
-                        .size()
-                        .x
-                        + gap
-                })
-            };
+            let icon_w = if icon.is_empty() { 0.0 } else { 26.0 + gap };
             let sub_same_row = subtitle.and_then(|sub| {
                 let sub_w = ui.fonts(|f| {
-                    f.layout_no_wrap(sub.to_string(), egui::FontId::proportional(10.5), TEXT_MUTED)
+                    f.layout_no_wrap(sub.to_string(), egui::FontId::proportional(10.8), TEXT_MUTED)
                         .size()
                         .x
                 });
@@ -58,61 +101,76 @@ pub fn section_card(
             if let Some(sub) = sub_same_row {
                 ui.horizontal(|ui| {
                     if !icon.is_empty() {
-                        ui.label(RichText::new(icon).size(13.5).color(ACCENT_HOVER));
+                        draw_icon_chip(ui, 26.0, 7.0, icon, 14.0, ACCENT_HOVER);
                     }
-                    ui.label(RichText::new(title).size(13.0).strong().color(TEXT_PRIMARY));
+                    ui.label(RichText::new(title).size(13.5).strong().color(TEXT_PRIMARY));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(sub).size(10.5).color(TEXT_MUTED));
+                        ui.label(RichText::new(sub).size(10.8).color(TEXT_MUTED));
                     });
                 });
             } else {
                 ui.horizontal_wrapped(|ui| {
                     if !icon.is_empty() {
-                        ui.label(RichText::new(icon).size(13.5).color(ACCENT_HOVER));
+                        draw_icon_chip(ui, 26.0, 7.0, icon, 14.0, ACCENT_HOVER);
                     }
                     ui.add(
                         egui::Label::new(
-                            RichText::new(title).size(13.0).strong().color(TEXT_PRIMARY),
+                            RichText::new(title).size(13.5).strong().color(TEXT_PRIMARY),
                         )
                         .wrap(),
                     );
                 });
                 if let Some(sub) = subtitle {
                     ui.add(
-                        egui::Label::new(RichText::new(sub).size(10.5).color(TEXT_MUTED)).wrap(),
+                        egui::Label::new(RichText::new(sub).size(10.8).color(TEXT_MUTED)).wrap(),
                     );
                 }
             }
-            ui.add_space(2.0);
+            ui.add_space(4.0);
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
             ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0_f32, BORDER_SUBTLE));
-            ui.add_space(5.0);
+            ui.add_space(6.0);
             add(ui);
         });
-    ui.add_space(6.0);
+    draw_top_specular(ui.painter(), inner.response.rect, 10.0);
+    ui.add_space(8.0);
 }
 
-/// Compact KPI summary tile for the Dashboard top strip.
+/// Elevated KPI summary tile with tinted accent icon chip, uppercase micro-label, and crisp value.
 pub fn kpi_tile(ui: &mut egui::Ui, icon: &str, label: &str, value: &str, accent: Color32) {
-    egui::Frame::none()
+    let inner = egui::Frame::none()
         .fill(BG_CARD)
         .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-        .rounding(Rounding::same(7.0))
-        .inner_margin(Margin::symmetric(9.0, 6.0))
+        .rounding(Rounding::same(10.0))
+        .shadow(egui::epaint::Shadow {
+            offset: egui::vec2(0.0, 3.0),
+            blur: 10.0,
+            spread: 0.0,
+            color: Color32::from_rgba_premultiplied(0, 0, 0, 90),
+        })
+        .inner_margin(Margin::symmetric(12.0, 10.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.set_min_height(32.0);
+            ui.set_min_height(46.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new(icon).size(12.0).color(accent));
-                ui.add(egui::Label::new(RichText::new(label).size(10.5).color(TEXT_MUTED)).truncate());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(label.to_uppercase()).size(9.8).strong().color(TEXT_MUTED),
+                    )
+                    .truncate(),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    draw_icon_chip(ui, 24.0, 6.0, icon, 12.5, accent);
+                });
             });
-            ui.add_space(2.0);
+            ui.add_space(4.0);
             ui.add(
-                egui::Label::new(RichText::new(value).size(13.0).strong().color(TEXT_PRIMARY))
+                egui::Label::new(RichText::new(value).size(15.0).strong().color(TEXT_PRIMARY))
                     .truncate(),
             )
             .on_hover_text(value);
         });
+    draw_top_specular(ui.painter(), inner.response.rect, 10.0);
 }
 
 /// Data item for `responsive_kpi_strip`.
@@ -202,31 +260,31 @@ pub fn nav_button_ex(
     selected: bool,
     collapsed: bool,
 ) -> egui::Response {
-    let desired = Vec2::new(ui.available_width(), 28.0);
+    let desired = Vec2::new(ui.available_width(), 30.0);
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
 
     if ui.is_rect_visible(rect) {
         let bg = if selected {
-            ACCENT.linear_multiply(0.18)
+            BG_ACTIVE
         } else if resp.hovered() {
             BG_HOVER
         } else {
             Color32::TRANSPARENT
         };
-        ui.painter().rect_filled(rect, Rounding::same(6.0), bg);
+        ui.painter().rect_filled(rect, Rounding::same(7.0), bg);
 
         if selected {
             ui.painter().rect_stroke(
                 rect,
-                Rounding::same(6.0),
-                Stroke::new(1.0_f32, ACCENT.linear_multiply(0.4)),
+                Rounding::same(7.0),
+                Stroke::new(1.0_f32, BORDER_STRONG),
             );
             let bar = egui::Rect::from_center_size(
-                egui::pos2(rect.left() + 3.0, rect.center().y),
-                Vec2::new(3.0, 14.0),
+                egui::pos2(rect.left() + 2.5, rect.center().y),
+                Vec2::new(3.0, 16.0),
             );
-            ui.painter().rect_filled(bar, Rounding::same(2.0), ACCENT_HOVER);
+            ui.painter().rect_filled(bar, Rounding::same(2.0), ACCENT);
         }
 
         let icon_color = if selected {
@@ -244,19 +302,19 @@ pub fn nav_button_ex(
             TEXT_SECONDARY
         };
 
-        let icon_galley = ui.painter().layout_no_wrap(
-            icon.to_string(),
-            egui::FontId::proportional(if collapsed { 17.0 } else { 15.0 }),
-            icon_color,
-        );
-        let icon_x = if collapsed {
-            rect.center().x - icon_galley.size().x * 0.5
+        let icon_rect = if collapsed {
+            rect
         } else {
-            rect.left() + 14.0
+            egui::Rect::from_center_size(
+                egui::pos2(rect.left() + 20.0, rect.center().y),
+                Vec2::splat(20.0),
+            )
         };
-        ui.painter().galley(
-            egui::pos2(icon_x, rect.center().y - icon_galley.size().y * 0.5),
-            icon_galley,
+        paint_centered_icon(
+            ui.painter(),
+            icon_rect,
+            icon,
+            if collapsed { 17.0 } else { 15.0 },
             icon_color,
         );
 
@@ -293,11 +351,16 @@ pub fn nav_button_ex(
                     Vec2::new(bw, bh),
                 );
                 let bfill = if selected {
-                    ACCENT.linear_multiply(0.35)
+                    ACCENT.linear_multiply(0.22)
                 } else {
                     BG_CONTROL
                 };
                 ui.painter().rect_filled(brect, Rounding::same(9.0), bfill);
+                ui.painter().rect_stroke(
+                    brect,
+                    Rounding::same(9.0),
+                    Stroke::new(1.0_f32, if selected { ACCENT.linear_multiply(0.45) } else { BORDER_SUBTLE }),
+                );
                 ui.painter().galley(
                     egui::pos2(
                         brect.center().x - badge_galley.size().x * 0.5,
@@ -321,25 +384,25 @@ pub fn subtab_pill(ui: &mut egui::Ui, icon: &str, label: &str, selected: bool) -
         format!("{}  {}", icon, label)
     };
     let fill = if selected {
-        ACCENT.linear_multiply(0.24)
+        ACCENT.linear_multiply(0.18)
     } else {
         BG_CONTROL
     };
     let stroke = if selected {
-        Stroke::new(1.0_f32, ACCENT.linear_multiply(0.75))
+        Stroke::new(1.0_f32, ACCENT.linear_multiply(0.65))
     } else {
         Stroke::new(1.0_f32, BORDER_SUBTLE)
     };
     let color = if selected { TEXT_PRIMARY } else { TEXT_SECONDARY };
     ui.scope(|ui| {
-        ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
-        ui.spacing_mut().interact_size.y = 20.0;
+        ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
+        ui.spacing_mut().interact_size.y = 24.0;
         ui.add(
-            egui::Button::new(RichText::new(text).size(11.0).color(color))
+            egui::Button::new(RichText::new(text).size(11.5).color(color))
                 .fill(fill)
                 .stroke(stroke)
-                .rounding(Rounding::same(5.0))
-                .min_size(Vec2::new(0.0, 20.0)),
+                .rounding(Rounding::same(6.0))
+                .min_size(Vec2::new(0.0, 24.0)),
         )
         .on_hover_cursor(CursorIcon::PointingHand)
     })
@@ -428,7 +491,7 @@ pub fn toggle_switch(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Res
             ui.painter().circle_filled(
                 egui::pos2(circle_x, rect.center().y),
                 r - 3.0,
-                if *on { Color32::WHITE } else { TEXT_SECONDARY },
+                if *on { TEXT_ON_ACCENT } else { TEXT_SECONDARY },
             );
         }
         if !label.is_empty() {

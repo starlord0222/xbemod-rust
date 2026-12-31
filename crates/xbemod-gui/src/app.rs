@@ -16,8 +16,8 @@ use xbemod_emulator::{
 
 use crate::theme::{
     apply_modern_theme, ACCENT, ACCENT_HOVER, BG_APP, BG_CARD, BG_CONTROL, BG_INPUT, BG_SIDEBAR,
-    BORDER_SUBTLE, DANGER, DANGER_SOLID, INFO, SUCCESS, SUCCESS_SOLID, TEXT_MUTED, TEXT_PRIMARY,
-    TEXT_SECONDARY, WARNING,
+    BORDER_SUBTLE, COC_DARK_ELIXIR, COC_ELIXIR, COC_GEMS, COC_GOLD, DANGER, DANGER_SOLID, INFO,
+    SUCCESS, SUCCESS_SOLID, TEXT_MUTED, TEXT_ON_ACCENT, TEXT_PRIMARY, TEXT_SECONDARY, WARNING,
 };
 use crate::widgets;
 
@@ -469,8 +469,18 @@ const NAV_DASHBOARD: usize = 0;
 const NAV_LOGS: usize = 1;
 const NAV_ATTACK_REPORT: usize = 2;
 const NAV_ACCOUNTS: usize = 3;
+const NAV_ATTACK_SEARCH: usize = 8;
+const NAV_UPGRADES: usize = 9;
 const NAV_EMULATOR: usize = 12;
 const NAV_ABOUT: usize = 14;
+
+/// User-friendly sidebar grouping (keeps `NAV` indices untouched for full compatibility).
+const SIDEBAR_GROUPS: &[(&str, &[usize])] = &[
+    ("HOME", &[0, 3, 2]),
+    ("BOT SETTINGS", &[8, 9, 5, 10, 6, 7]),
+    ("SETUP", &[11, 12, 13, 14]),
+    ("DEVELOPER", &[1, 4]),
+];
 
 const NAV: &[NavItem] = &[
     NavItem {
@@ -1419,21 +1429,21 @@ impl eframe::App for ConfigApp {
             (sp.interact_size.y, sp.button_padding.y)
         };
         let row_h = interact_y.max(18.0 + btn_pad_y * 2.0).max(24.0);
-        let pad_y = 6.0_f32;
-        let row_gap = 4.0_f32;
+        let pad_y = 8.0_f32;
+        let row_gap = 6.0_f32;
         let wide = ctx.available_rect().width() >= 560.0;
         let header_h = if wide {
-            row_h + pad_y * 2.0 + 2.0
+            row_h + pad_y * 2.0 + 1.0
         } else {
-            row_h * 2.0 + row_gap + pad_y * 2.0 + 2.0
+            row_h * 2.0 + row_gap + pad_y * 2.0 + 1.0
         };
 
-        egui::TopBottomPanel::top("header")
+        let hdr_resp = egui::TopBottomPanel::top("header")
             .exact_height(header_h)
             .frame(
                 egui::Frame::none()
                     .fill(BG_SIDEBAR)
-                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                    .stroke(Stroke::NONE)
                     .inner_margin(Margin::symmetric(16.0, pad_y)),
             )
             .show(ctx, |ui| {
@@ -1494,18 +1504,23 @@ impl eframe::App for ConfigApp {
                     );
                 }
             });
+        ctx.layer_painter(egui::LayerId::background()).hline(
+            hdr_resp.response.rect.x_range(),
+            hdr_resp.response.rect.bottom(),
+            Stroke::new(1.0_f32, BORDER_SUBTLE),
+        );
 
         // Left navigation sidebar (collapsible + vertically scrollable).
-        let sidebar_w = if self.sidebar_collapsed { 62.0 } else { 204.0 };
-        let side_pad_x = if self.sidebar_collapsed { 8.0 } else { 10.0 };
-        egui::SidePanel::left("nav")
+        let sidebar_w = if self.sidebar_collapsed { 64.0 } else { 228.0 };
+        let side_pad_x = if self.sidebar_collapsed { 8.0 } else { 12.0 };
+        let side_resp = egui::SidePanel::left("nav")
             .exact_width(sidebar_w)
             .resizable(false)
             .frame(
                 egui::Frame::none()
                     .fill(BG_SIDEBAR)
-                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-                    .inner_margin(Margin::symmetric(side_pad_x, 12.0)),
+                    .stroke(Stroke::NONE)
+                    .inner_margin(Margin::symmetric(side_pad_x, 14.0)),
             )
             .show(ctx, |ui| {
                 // Brand block + collapse/expand toggle
@@ -1535,28 +1550,35 @@ impl eframe::App for ConfigApp {
                     });
                 } else {
                     ui.horizontal(|ui| {
-                        ui.add_space(4.0);
-                        ui.label(RichText::new(icons::ROBOT).size(22.0).color(ACCENT_HOVER));
+                        widgets::draw_icon_chip(ui, 32.0, 8.0, icons::ROBOT, 17.0, ACCENT_HOVER);
                         ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.spacing_mut().item_spacing.y = 1.0;
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new("xbeMod").size(16.0).strong().color(TEXT_PRIMARY));
-                                widgets::status_badge(ui, "CoC", ACCENT);
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                ui.label(RichText::new("xbeMod").size(14.5).strong().color(TEXT_PRIMARY));
+                                egui::Frame::none()
+                                    .fill(ACCENT.linear_multiply(0.15))
+                                    .stroke(Stroke::new(1.0_f32, ACCENT.linear_multiply(0.38)))
+                                    .rounding(Rounding::same(5.0))
+                                    .inner_margin(Margin::symmetric(5.0, 1.0))
+                                    .show(ui, |ui| {
+                                        ui.label(RichText::new("CoC").size(9.5).strong().color(ACCENT_HOVER));
+                                    });
                             });
                             ui.label(
                                 RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
-                                    .size(11.0)
+                                    .size(10.5)
                                     .color(TEXT_MUTED),
                             );
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let btn = egui::Button::new(
                                 RichText::new(icons::CARET_LEFT)
-                                    .size(14.0)
+                                    .size(13.0)
                                     .color(TEXT_MUTED),
                             )
-                            .fill(egui::Color32::TRANSPARENT)
-                            .stroke(Stroke::NONE)
+                            .fill(BG_CONTROL)
+                            .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
                             .rounding(Rounding::same(6.0))
                             .min_size(egui::vec2(24.0, 24.0));
                             if ui
@@ -1608,93 +1630,103 @@ impl eframe::App for ConfigApp {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                        for (i, item) in NAV.iter().enumerate() {
-                            if let Some(sec) = item.section {
-                                if i > 0 {
-                                    ui.add_space(6.0);
-                                    if self.sidebar_collapsed {
-                                        let (srect, _) = ui.allocate_exact_size(
-                                            egui::vec2(ui.available_width(), 1.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        ui.painter().hline(
-                                            srect.x_range(),
-                                            srect.center().y,
-                                            Stroke::new(1.0_f32, BORDER_SUBTLE),
-                                        );
-                                        ui.add_space(6.0);
-                                    }
-                                }
-                                if !self.sidebar_collapsed {
-                                    ui.label(
-                                        RichText::new(xbemod_common::tr(sec))
-                                            .size(10.5)
-                                            .strong()
-                                            .color(TEXT_MUTED),
+                        for (g_idx, (group_label, indices)) in SIDEBAR_GROUPS.iter().enumerate() {
+                            if g_idx > 0 {
+                                ui.add_space(10.0);
+                                if self.sidebar_collapsed {
+                                    let (srect, _) = ui.allocate_exact_size(
+                                        egui::vec2(ui.available_width(), 1.0),
+                                        egui::Sense::hover(),
                                     );
-                                    ui.add_space(2.0);
+                                    ui.painter().hline(
+                                        srect.x_range(),
+                                        srect.center().y,
+                                        Stroke::new(1.0_f32, BORDER_SUBTLE),
+                                    );
+                                    ui.add_space(6.0);
                                 }
                             }
-                            let acct_badge = self.bot_telemetry.as_ref().and_then(|arc| arc.lock().ok()).and_then(|t| {
-                                if t.accounts.is_empty() {
-                                    return None;
-                                }
-                                let excl = t.accounts.iter().filter(|a| a.is_excluded).count();
-                                if excl > 0 {
-                                    Some(xbemod_common::tr_fmt(
-                                        "nav.accounts.full_badge",
-                                        &[("count", &excl.to_string())],
-                                    ))
-                                } else if t.accounts.len() > 1 {
-                                    Some(format!("{}/{}", t.accounts.len(), t.accounts.len()))
+                            if !self.sidebar_collapsed {
+                                ui.label(
+                                    RichText::new(*group_label)
+                                        .size(9.8)
+                                        .strong()
+                                        .color(if *group_label == "DEVELOPER" {
+                                            TEXT_MUTED.linear_multiply(0.8)
+                                        } else {
+                                            TEXT_MUTED
+                                        }),
+                                );
+                                ui.add_space(3.0);
+                            }
+                            for &i in *indices {
+                                let item = &NAV[i];
+                                let acct_badge = self.bot_telemetry.as_ref().and_then(|arc| arc.lock().ok()).and_then(|t| {
+                                    if t.accounts.is_empty() {
+                                        return None;
+                                    }
+                                    let excl = t.accounts.iter().filter(|a| a.is_excluded).count();
+                                    if excl > 0 {
+                                        Some(xbemod_common::tr_fmt(
+                                            "nav.accounts.full_badge",
+                                            &[("count", &excl.to_string())],
+                                        ))
+                                    } else if t.accounts.len() > 1 {
+                                        Some(format!("{}/{}", t.accounts.len(), t.accounts.len()))
+                                    } else {
+                                        None
+                                    }
+                                });
+                                let badge = if i == NAV_LOGS && log_count > 0 {
+                                    Some(log_count.to_string())
+                                } else if i == NAV_ATTACK_REPORT && attack_count > 0 {
+                                    Some(attack_count.to_string())
+                                } else if i == NAV_ACCOUNTS {
+                                    acct_badge
+                                } else if i == NAV_ABOUT {
+                                    self.update_checker.available_badge().map(|v| v.to_string())
                                 } else {
                                     None
-                                }
-                            });
-                            let badge = if i == NAV_LOGS && log_count > 0 {
-                                Some(log_count.to_string())
-                            } else if i == NAV_ATTACK_REPORT && attack_count > 0 {
-                                Some(attack_count.to_string())
-                            } else if i == NAV_ACCOUNTS {
-                                acct_badge
-                            } else if i == NAV_ABOUT {
-                                self.update_checker.available_badge().map(|v| v.to_string())
-                            } else {
-                                None
-                            };
-                            let nav_title = xbemod_common::tr(item.title);
-                            let mut resp = widgets::nav_button_ex(
-                                ui,
-                                item.icon,
-                                nav_title,
-                                badge.as_deref(),
-                                self.active_tab == i,
-                                self.sidebar_collapsed,
-                            );
-                            if self.sidebar_collapsed {
-                                let nav_sub = xbemod_common::tr(item.subtitle);
-                                let tip = match badge.as_deref() {
-                                    Some(b) => format!("{} ({}) — {}", nav_title, b, nav_sub),
-                                    None => format!("{} — {}", nav_title, nav_sub),
                                 };
-                                resp = resp.on_hover_text(tip);
+                                let nav_title = xbemod_common::tr(item.title);
+                                let mut resp = widgets::nav_button_ex(
+                                    ui,
+                                    item.icon,
+                                    nav_title,
+                                    badge.as_deref(),
+                                    self.active_tab == i,
+                                    self.sidebar_collapsed,
+                                );
+                                if self.sidebar_collapsed {
+                                    let nav_sub = xbemod_common::tr(item.subtitle);
+                                    let tip = match badge.as_deref() {
+                                        Some(b) => format!("{} ({}) — {}", nav_title, b, nav_sub),
+                                        None => format!("{} — {}", nav_title, nav_sub),
+                                    };
+                                    resp = resp.on_hover_text(tip);
+                                }
+                                if resp.clicked() {
+                                    self.active_tab = i;
+                                }
+                                ui.add_space(2.0);
                             }
-                            if resp.clicked() {
-                                self.active_tab = i;
-                            }
-                            ui.add_space(2.0);
                         }
                     });
                 });
             });
+        ctx.layer_painter(egui::LayerId::background()).vline(
+            side_resp.response.rect.right(),
+            side_resp.response.rect.y_range(),
+            Stroke::new(1.0_f32, BORDER_SUBTLE),
+        );
 
         // Compact 1-line status footer; full logs live in the Logs navbar tab.
-        egui::TopBottomPanel::bottom("logpanel")
+        let log_resp = egui::TopBottomPanel::bottom("logpanel")
             .frame(
                 egui::Frame::none()
                     .fill(BG_SIDEBAR)
-                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-                    .inner_margin(Margin::symmetric(14.0, 6.0)),
+                    .stroke(Stroke::NONE)
+                    .inner_margin(Margin::symmetric(14.0, 7.0)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -1744,33 +1776,40 @@ impl eframe::App for ConfigApp {
                     }
                 });
             });
+        ctx.layer_painter(egui::LayerId::background()).hline(
+            log_resp.response.rect.x_range(),
+            log_resp.response.rect.top(),
+            Stroke::new(1.0_f32, BORDER_SUBTLE),
+        );
 
         // Central panel with page header & cards.
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
                     .fill(BG_APP)
-                    .inner_margin(Margin::symmetric(22.0, 18.0)),
+                    .inner_margin(Margin::symmetric(24.0, 20.0)),
             )
             .show(ctx, |ui| {
                 let nav = &NAV[self.active_tab.min(NAV.len() - 1)];
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(nav.icon).size(22.0).color(ACCENT_HOVER));
+                    widgets::draw_icon_chip(ui, 38.0, 9.0, nav.icon, 19.0, ACCENT_HOVER);
+                    ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.label(
                             RichText::new(xbemod_common::tr(nav.title))
-                                .size(20.0)
+                                .size(19.5)
                                 .strong()
                                 .color(TEXT_PRIMARY),
                         );
                         ui.label(
                             RichText::new(xbemod_common::tr(nav.subtitle))
+                                .size(11.5)
                                 .color(TEXT_MUTED),
                         );
                     });
                 });
-                ui.add_space(12.0);
+                ui.add_space(14.0);
 
                 match self.active_tab {
                     0 => self.dashboard_tab(ctx, ui),
@@ -1886,13 +1925,18 @@ impl ConfigApp {
     }
 
     fn render_header_actions(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        let icon_sz = egui::vec2(26.0, 22.0);
+        let icon_sz = egui::vec2(28.0, 24.0);
         let solid_icon_btn = |ui: &mut egui::Ui, icon: &str, fill: egui::Color32, tip: &str| {
+            let border = egui::Color32::from_rgb(
+                fill.r().saturating_add(28),
+                fill.g().saturating_add(28),
+                fill.b().saturating_add(28),
+            );
             ui.add(
                 egui::Button::new(RichText::new(icon).size(13.0).color(egui::Color32::WHITE))
                     .fill(fill)
-                    .stroke(Stroke::NONE)
-                    .rounding(Rounding::same(5.0))
+                    .stroke(Stroke::new(1.0_f32, border))
+                    .rounding(Rounding::same(6.0))
                     .min_size(icon_sz),
             )
             .on_hover_text(tip)
@@ -1900,7 +1944,9 @@ impl ConfigApp {
         let ghost_icon_btn = |ui: &mut egui::Ui, icon: &str, col: egui::Color32, tip: &str| {
             ui.add(
                 egui::Button::new(RichText::new(icon).size(13.0).color(col))
-                    .rounding(Rounding::same(5.0))
+                    .fill(BG_CONTROL)
+                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                    .rounding(Rounding::same(6.0))
                     .min_size(icon_sz),
             )
             .on_hover_text(tip)
@@ -2229,17 +2275,17 @@ impl ConfigApp {
             .response
             .on_hover_text(xbemod_common::tr("header.create_profile_hint"));
 
-            let icon_sz = egui::vec2(26.0, 22.0);
+            let icon_sz = egui::vec2(28.0, 24.0);
             if ui
                 .add(
                     egui::Button::new(
                         RichText::new(icons::FLOPPY_DISK)
-                            .size(13.0)
-                            .color(egui::Color32::WHITE),
+                            .size(13.5)
+                            .color(TEXT_ON_ACCENT),
                     )
                     .fill(ACCENT)
-                    .stroke(Stroke::NONE)
-                    .rounding(Rounding::same(5.0))
+                    .stroke(Stroke::new(1.0_f32, ACCENT_HOVER))
+                    .rounding(Rounding::same(6.0))
                     .min_size(icon_sz),
                 )
                 .on_hover_text(xbemod_common::tr("header.save_btn"))
@@ -2260,7 +2306,9 @@ impl ConfigApp {
                             .size(13.0)
                             .color(TEXT_SECONDARY),
                     )
-                    .rounding(Rounding::same(5.0))
+                    .fill(BG_CONTROL)
+                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                    .rounding(Rounding::same(6.0))
                     .min_size(icon_sz),
                 )
                 .on_hover_text(xbemod_common::tr("header.reload_btn"))
@@ -2598,389 +2646,335 @@ impl ConfigApp {
         };
 
         egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-            // Top KPI strip (4 -> 2 -> 1)
-            let state_label = if running && paused {
-                xbemod_common::tr("common.paused")
-            } else if running {
-                xbemod_common::tr("common.running")
-            } else {
-                xbemod_common::tr("common.idle")
-            };
-            let state_accent = if running && paused {
+            let state_color = if running && paused {
                 WARNING
             } else if running {
                 SUCCESS
             } else {
-                TEXT_MUTED
+                INFO
             };
-            widgets::responsive_kpi_strip(
-                ui,
-                180.0,
-                &[4, 2, 1],
-                &[
-                    widgets::KpiItem {
-                        icon: icons::USER,
-                        label: xbemod_common::tr("dashboard.kpi_profile_instance"),
-                        value: format!("{} (#{})", profile_display, inst),
-                        accent: ACCENT_HOVER,
-                    },
-                    widgets::KpiItem {
-                        icon: icons::ARROWS_CLOCKWISE,
-                        label: xbemod_common::tr("dashboard.kpi_account_rotation"),
-                        value: account_kpi.clone(),
-                        accent: INFO,
-                    },
-                    widgets::KpiItem {
-                        icon: icons::CLOCK,
-                        label: xbemod_common::tr("dashboard.kpi_current_step"),
-                        value: step_kpi.clone(),
-                        accent: WARNING,
-                    },
-                    widgets::KpiItem {
-                        icon: icons::ROBOT,
-                        label: xbemod_common::tr("dashboard.kpi_bot_state"),
-                        value: state_label.to_string(),
-                        accent: state_accent,
-                    },
-                ],
-            );
-
-            ui.add_space(10.0);
-
-            let fmt_res = |val: Option<u64>| -> String {
-                match val {
-                    Some(v) => xbemod_core::attack::report::format_res_short(v),
-                    None => "-".to_string(),
-                }
-            };
-            let current_account_txt = if let Some(slot) = self.last_active_account {
-                self.config.general.account_label(slot)
-            } else if self.last_run_was_single_account {
-                xbemod_common::tr("common.single").to_string()
+            let hero_title = if running && paused {
+                format!("Paused — {}", profile_display)
+            } else if running {
+                let s = if step_kpi.is_empty() {
+                    "Running".to_string()
+                } else {
+                    step_kpi.clone()
+                };
+                format!("Running — {}", s)
             } else {
-                "-".to_string()
+                format!("Ready to start — {}", profile_display)
             };
             let builders_txt = match &vr {
                 Some(r) if r.total_builders > 0 => format!("{}/{}", r.free_builders, r.total_builders),
-                _ => "-".to_string(),
+                _ => "—".to_string(),
             };
-            // Resource KPI strip (6 -> 3 -> 2 -> 1)
+            let active_slot = telemetry.as_ref().and_then(|t| t.0);
+            let start_or_active_lbl = if let Some(slot) = active_slot.filter(|_| running) {
+                self.config.general.account_label(slot)
+            } else if let Some(slot) = self.config.general.start_account {
+                self.config.general.account_label(slot)
+            } else if let Some(slot) = self.last_active_account {
+                self.config.general.account_label(slot)
+            } else if self.config.general.switch_accounts.len() > 1 {
+                account_kpi.clone()
+            } else {
+                "Single account".to_string()
+            };
+            let th = live_th
+                .or_else(|| active_slot.and_then(|sl| self.config.general.account_th(sl)))
+                .or_else(|| {
+                    if self.config.general.switch_accounts.len() > 1 {
+                        self.config
+                            .general
+                            .start_account
+                            .and_then(|sl| self.config.general.account_th(sl))
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|| {
+                    if self.config.general.switch_accounts.len() <= 1 {
+                        self.config.upgrade.town_hall_level
+                    } else {
+                        0
+                    }
+                });
+            let th_short = if th > 0 { format!("TH{}", th) } else { "TH auto".to_string() };
+            let hero_sub = format!(
+                "{} #{}  ·  {}  ·  {}  ·  Builders: {}",
+                emulator, inst, start_or_active_lbl, th_short, builders_txt
+            );
+
+            // 1. Primary Hero Status & Start/Stop Card (first thing a normal user sees)
+            let hero_frame = egui::Frame::none()
+                .fill(BG_CARD)
+                .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                .rounding(Rounding::same(12.0))
+                .inner_margin(Margin::symmetric(18.0, 14.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        let (dot_rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot_rect.center(), 4.5, state_color);
+                        ui.painter().circle_stroke(
+                            dot_rect.center(),
+                            6.5,
+                            Stroke::new(1.5_f32, state_color.linear_multiply(0.32)),
+                        );
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.label(
+                                RichText::new(&hero_title)
+                                    .size(16.0)
+                                    .strong()
+                                    .color(TEXT_PRIMARY),
+                            );
+                            ui.label(RichText::new(&hero_sub).size(11.5).color(TEXT_SECONDARY));
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            if self.running {
+                                if self.stopping {
+                                    ui.add_enabled(false, egui::Button::new("Stopping...").min_size(egui::vec2(96.0, 34.0)));
+                                } else {
+                                    if widgets::cta_button(ui, icons::STOP, "Stop Bot", DANGER_SOLID).clicked() {
+                                        self.stop_bot();
+                                    }
+                                    let p_lbl = if self.paused { "Resume" } else { "Pause" };
+                                    let p_ic = if self.paused { icons::PLAY } else { icons::PAUSE };
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new(format!("{}  {}", p_ic, p_lbl))
+                                                    .size(12.5)
+                                                    .strong()
+                                                    .color(TEXT_PRIMARY),
+                                            )
+                                            .fill(BG_CONTROL)
+                                            .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                                            .rounding(Rounding::same(7.0))
+                                            .min_size(egui::vec2(90.0, 32.0)),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.toggle_pause_bot();
+                                    }
+                                }
+                            } else if widgets::cta_button(ui, icons::PLAY, "Start Bot", SUCCESS_SOLID).clicked() {
+                                self.auto_start_deadline = None;
+                                self.start_bot();
+                            }
+                        });
+                    });
+                });
+            let left_bar = egui::Rect::from_min_max(
+                egui::pos2(hero_frame.response.rect.left() + 1.0, hero_frame.response.rect.top() + 10.0),
+                egui::pos2(hero_frame.response.rect.left() + 4.5, hero_frame.response.rect.bottom() - 10.0),
+            );
+            ui.painter().rect_filled(left_bar, Rounding::same(2.0), state_color);
+
+            ui.add_space(12.0);
+
+            // 2. Clean 4-card Village Resource Strip (spacious instead of 10 cramped boxes)
+            let fmt_res = |val: Option<u64>| -> String {
+                match val {
+                    Some(v) => xbemod_core::attack::report::format_res_short(v),
+                    None => "—".to_string(),
+                }
+            };
             widgets::responsive_kpi_strip(
                 ui,
-                115.0,
-                &[6, 3, 2, 1],
+                145.0,
+                &[4, 2, 1],
                 &[
-                    widgets::KpiItem {
-                        icon: icons::USER,
-                        label: xbemod_common::tr("dashboard.kpi_current_account"),
-                        value: current_account_txt,
-                        accent: INFO,
-                    },
-                    widgets::KpiItem {
-                        icon: icons::HAMMER,
-                        label: xbemod_common::tr("dashboard.kpi_builders_free"),
-                        value: builders_txt,
-                        accent: TEXT_PRIMARY,
-                    },
                     widgets::KpiItem {
                         icon: icons::COINS,
                         label: xbemod_common::tr("dashboard.kpi_gold"),
                         value: fmt_res(vr.as_ref().map(|r| r.gold)),
-                        accent: WARNING,
+                        accent: COC_GOLD,
                     },
                     widgets::KpiItem {
                         icon: icons::COINS,
                         label: xbemod_common::tr("dashboard.kpi_elixir"),
                         value: fmt_res(vr.as_ref().map(|r| r.elixir)),
-                        accent: ACCENT_HOVER,
+                        accent: COC_ELIXIR,
                     },
                     widgets::KpiItem {
                         icon: icons::COINS,
                         label: xbemod_common::tr("dashboard.kpi_dark_elixir"),
                         value: fmt_res(vr.as_ref().map(|r| r.dark)),
-                        accent: INFO,
+                        accent: COC_DARK_ELIXIR,
                     },
                     widgets::KpiItem {
                         icon: icons::SPARKLE,
                         label: xbemod_common::tr("dashboard.kpi_gems"),
                         value: fmt_res(vr.as_ref().map(|r| r.gems)),
-                        accent: SUCCESS,
+                        accent: COC_GEMS,
                     },
                 ],
             );
 
-            ui.add_space(6.0);
+            ui.add_space(12.0);
+            let _ = &rotation_desc;
 
-            // Responsive 2-column -> 1-column main cards (matches top 4-col KPI strip: 4*180 + 3*gap = 366*2 + gap)
+            // 3. Clean 2-column Split: Left = Accounts + Quick Settings + collapsed Technical Details | Right = Live Screen
             widgets::responsive_columns_2_or_1(
                 ui,
                 self,
-                366.0,
+                350.0,
                 |s, ui| {
                     s.card_with_icon(
                         ui,
-                        icons::CPU,
-                        xbemod_common::tr("dashboard.card_transport_title"),
-                        Some(xbemod_common::tr("dashboard.card_transport_sub")),
+                        icons::USER,
+                        "Accounts",
+                        Some(if s.config.general.switch_accounts.is_empty() {
+                            "Single account"
+                        } else {
+                            "Click an account to start there"
+                        }),
                         |s, ui| {
-                            let status = s.emu.status.clone();
-                            let upgrade_on = s.config.upgrade.enabled;
-                            let active_slot = telemetry.as_ref().and_then(|t| t.0);
-                            let th = live_th
-                                .or_else(|| active_slot.and_then(|sl| s.config.general.account_th(sl)))
-                                .or_else(|| {
-                                    if s.config.general.switch_accounts.len() > 1 {
-                                        s.config
-                                            .general
-                                            .start_account
-                                            .and_then(|sl| s.config.general.account_th(sl))
-                                    } else {
-                                        None
-                                    }
-                                })
-                                .unwrap_or_else(|| {
-                                    if s.config.general.switch_accounts.len() <= 1 {
-                                        s.config.upgrade.town_hall_level
-                                    } else {
-                                        0
-                                    }
-                                });
-                            let th_desc = if th > 0 {
-                                let max_w = xbemod_core::village::townhall::max_wall_for_th(th);
-                                if max_w > 0 {
-                                    xbemod_common::tr_fmt(
-                                        "dashboard.th_with_wall",
-                                        &[("th", &th.to_string()), ("max_wall", &max_w.to_string())],
-                                    )
-                                } else {
-                                    xbemod_common::tr_fmt("dashboard.th_only", &[("th", &th.to_string())])
-                                }
+                            if s.config.general.switch_accounts.is_empty() {
+                                ui.label(
+                                    RichText::new("Single account mode — enable multi-account in General & Accounts.")
+                                        .size(11.5)
+                                        .color(TEXT_MUTED),
+                                );
                             } else {
-                                xbemod_common::tr("dashboard.th_auto_detect").to_string()
-                            };
-                            egui::Grid::new("dash_transport_grid")
-                                .num_columns(2)
-                                .spacing([18.0, 6.0])
-                                .show(ui, |ui| {
-                                    widgets::kv_row(ui, xbemod_common::tr("dashboard.row_emulator"), &format!("{} #{}", emulator, inst));
-                                    widgets::kv_row(ui, xbemod_common::tr("dashboard.row_adb_endpoint"), &adb_endpoint);
-                                    widgets::kv_row(ui, xbemod_common::tr("dashboard.row_capture_path"), &capture_desc);
-                                    widgets::kv_row(ui, xbemod_common::tr("dashboard.row_touch_click"), touch_desc);
-                                    let _ = &rotation_desc;
-                                    if s.config.general.switch_accounts.is_empty() {
-                                        ui.label(
-                                            RichText::new(xbemod_common::tr("dashboard.row_multi_account"))
-                                                .color(TEXT_MUTED),
-                                        );
-                                        ui.label(
-                                            RichText::new(xbemod_common::tr("common.disabled"))
-                                                .color(TEXT_SECONDARY),
-                                        );
-                                        ui.end_row();
+                                let accounts = s.config.general.switch_accounts.clone();
+                                let chip_label = |gen: &xbemod_common::GeneralConfig, slot: u32| -> String {
+                                    let lbl = gen.account_label(slot);
+                                    if let Some(name) = lbl.strip_suffix(&format!(" (Slot #{})", slot)) {
+                                        format!("#{} {}", slot, name)
                                     } else {
-                                        let accounts = s.config.general.switch_accounts.clone();
-                                        let chip_label = |gen: &xbemod_common::GeneralConfig, slot: u32| -> String {
-                                            let lbl = gen.account_label(slot);
-                                            if let Some(name) = lbl.strip_suffix(&format!(" (Slot #{})", slot)) {
-                                                format!("#{} {}", slot, name)
-                                            } else {
-                                                format!("#{}", slot)
-                                            }
-                                        };
-
-                                        // Row 1: Start from selector + account count (compact, matches chip height)
-                                        ui.label(
-                                            RichText::new(xbemod_common::tr("dashboard.start_from").trim_end_matches(':'))
-                                                .color(TEXT_MUTED),
-                                        );
-                                        ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing = egui::vec2(6.0, 2.0);
-                                            let cur_start_lbl = match s.config.general.start_account {
-                                                Some(slot) => chip_label(&s.config.general, slot),
-                                                None => xbemod_common::tr("dashboard.current_slot").to_string(),
-                                            };
-                                            ui.scope(|ui| {
-                                                ui.spacing_mut().interact_size.y = 20.0;
-                                                ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
-                                                ui.style_mut().text_styles.insert(
-                                                    egui::TextStyle::Button,
-                                                    egui::FontId::proportional(11.0),
-                                                );
-                                                ui.add_enabled_ui(!s.running, |ui| {
-                                                    egui::ComboBox::from_id_source("dash_start_account")
-                                                        .selected_text(cur_start_lbl)
-                                                        .width(135.0)
-                                                        .show_ui(ui, |ui| {
-                                                            ui.selectable_value(
-                                                                &mut s.config.general.start_account,
-                                                                None,
-                                                                xbemod_common::tr("dashboard.current_slot"),
-                                                            );
-                                                            for &slot in &accounts {
-                                                                let lbl = chip_label(&s.config.general, slot);
-                                                                ui.selectable_value(
-                                                                    &mut s.config.general.start_account,
-                                                                    Some(slot),
-                                                                    lbl,
-                                                                );
-                                                            }
-                                                        });
-                                                });
-                                            });
-                                            ui.label(RichText::new("•").size(11.0).color(TEXT_MUTED));
-                                            ui.label(
-                                                RichText::new(xbemod_common::tr_fmt(
-                                                    "dashboard.accounts_count",
-                                                    &[("count", &accounts.len().to_string())],
-                                                ))
-                                                .size(11.0)
-                                                .color(TEXT_SECONDARY),
-                                            );
-                                        });
-                                        ui.end_row();
-
-                                        // Row 2: Multi-Account chip list (width-measured rows so Grid height is exact & never overflows)
-                                        ui.label(
-                                            RichText::new(xbemod_common::tr("dashboard.row_multi_account"))
-                                                .size(11.5)
-                                                .color(TEXT_MUTED),
-                                        );
-                                        ui.vertical(|ui| {
-                                            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-                                            ui.spacing_mut().interact_size.y = 20.0;
-                                            ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
-                                            let max_row_w = ui.available_width().max(150.0);
-                                            let mut rows: Vec<Vec<u32>> = Vec::new();
-                                            let mut cur_row: Vec<u32> = Vec::new();
-                                            let mut cur_w = 0.0_f32;
-                                            let chip_font = egui::FontId::proportional(11.0);
-                                            for &slot in &accounts {
-                                                let short_lbl = chip_label(&s.config.general, slot);
-                                                let is_active = s.running && active_slot == Some(slot);
-                                                let is_start = s.config.general.start_account == Some(slot);
-                                                let is_last_active = !s.running && s.last_active_account == Some(slot) && !is_start;
-                                                let prefix = if is_active {
-                                                    "▶ "
-                                                } else if is_last_active {
-                                                    "■ "
-                                                } else {
-                                                    ""
-                                                };
-                                                let txt = format!("{}{}", prefix, short_lbl);
-                                                let txt_w = ui.fonts(|f| {
-                                                    f.layout_no_wrap(txt, chip_font.clone(), TEXT_SECONDARY)
-                                                        .size()
-                                                        .x
-                                                });
-                                                let chip_w = txt_w + 14.0;
-                                                let needed = if cur_row.is_empty() { chip_w } else { cur_w + 4.0 + chip_w };
-                                                if !cur_row.is_empty() && needed > max_row_w {
-                                                    rows.push(std::mem::take(&mut cur_row));
-                                                    cur_w = chip_w;
-                                                } else {
-                                                    cur_w = needed;
-                                                }
-                                                cur_row.push(slot);
-                                            }
-                                            if !cur_row.is_empty() {
-                                                rows.push(cur_row);
-                                            }
-                                            for chunk in rows {
-                                                ui.horizontal(|ui| {
-                                                    ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-                                                    for slot in chunk {
-                                                        let full_lbl = s.config.general.account_label(slot);
-                                                        let short_lbl = chip_label(&s.config.general, slot);
-                                                        let is_active = s.running && active_slot == Some(slot);
-                                                        let is_start = s.config.general.start_account == Some(slot);
-                                                        let is_last_active = !s.running && s.last_active_account == Some(slot) && !is_start;
-                                                        let (fill, stroke, text_col, prefix) = if is_active {
-                                                            (
-                                                                egui::Color32::from_rgba_unmultiplied(46, 204, 113, 40),
-                                                                Stroke::new(1.0_f32, egui::Color32::from_rgb(46, 204, 113)),
-                                                                egui::Color32::from_rgb(130, 240, 175),
-                                                                "▶ ",
-                                                            )
-                                                        } else if is_start {
-                                                            (
-                                                                egui::Color32::from_rgba_unmultiplied(88, 166, 255, 38),
-                                                                Stroke::new(1.0_f32, egui::Color32::from_rgb(88, 166, 255)),
-                                                                egui::Color32::from_rgb(160, 208, 255),
-                                                                "",
-                                                            )
-                                                        } else if is_last_active {
-                                                            (
-                                                                egui::Color32::from_rgba_unmultiplied(251, 191, 36, 30),
-                                                                Stroke::new(1.0_f32, WARNING),
-                                                                egui::Color32::from_rgb(253, 224, 130),
-                                                                "■ ",
-                                                            )
-                                                        } else {
-                                                            (
-                                                                BG_INPUT,
-                                                                Stroke::new(1.0_f32, BORDER_SUBTLE),
-                                                                TEXT_SECONDARY,
-                                                                "",
-                                                            )
-                                                        };
-                                                        let chip_txt = RichText::new(format!("{}{}", prefix, short_lbl))
-                                                            .size(11.0)
-                                                            .color(text_col);
-                                                        let chip_btn = egui::Button::new(chip_txt)
-                                                            .fill(fill)
-                                                            .stroke(stroke)
-                                                            .rounding(Rounding::same(5.0))
-                                                            .min_size(egui::vec2(0.0, 20.0));
-                                                        let tip = if s.running {
-                                                            full_lbl
-                                                        } else if is_last_active {
-                                                            xbemod_common::tr_fmt(
-                                                                "dashboard.chip_last_active_hint",
-                                                                &[("label", &full_lbl)],
-                                                            )
-                                                        } else if is_start && s.last_active_account == Some(slot) {
-                                                            xbemod_common::tr_fmt(
-                                                                "dashboard.chip_start_last_active_hint",
-                                                                &[("label", &full_lbl)],
-                                                            )
-                                                        } else {
-                                                            xbemod_common::tr_fmt(
-                                                                "dashboard.chip_click_hint",
-                                                                &[("label", &full_lbl)],
-                                                            )
-                                                        };
-                                                        let resp = ui
-                                                            .add_enabled(!s.running, chip_btn)
-                                                            .on_hover_text(tip);
-                                                        if resp.clicked() {
-                                                            s.config.general.start_account = Some(slot);
-                                                        }
-                                                    }
-                                                });
-                                            }
-                                        });
-                                        ui.end_row();
+                                        format!("#{}", slot)
                                     }
-                                    widgets::kv_row(ui, xbemod_common::tr("dashboard.row_town_hall"), &th_desc);
-                                    widgets::kv_row(
-                                        ui,
-                                        xbemod_common::tr("dashboard.row_auto_upgrade"),
-                                        if upgrade_on {
-                                            xbemod_common::tr("common.enabled")
+                                };
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                                    for slot in &accounts {
+                                        let slot = *slot;
+                                        let full_lbl = s.config.general.account_label(slot);
+                                        let short_lbl = chip_label(&s.config.general, slot);
+                                        let is_active = s.running && active_slot == Some(slot);
+                                        let is_start = s.config.general.start_account == Some(slot);
+                                        let is_last = !s.running && s.last_active_account == Some(slot) && !is_start;
+                                        let (fill, stroke, text_col, prefix) = if is_active {
+                                            (SUCCESS.linear_multiply(0.18), Stroke::new(1.0_f32, SUCCESS), SUCCESS, "● ")
+                                        } else if is_start {
+                                            (ACCENT.linear_multiply(0.18), Stroke::new(1.0_f32, ACCENT), ACCENT_HOVER, "★ ")
+                                        } else if is_last {
+                                            (INFO.linear_multiply(0.14), Stroke::new(1.0_f32, INFO.linear_multiply(0.6)), INFO, "")
                                         } else {
-                                            xbemod_common::tr("common.disabled")
-                                        },
-                                    );
-                                    widgets::kv_row(
-                                        ui,
-                                        xbemod_common::tr("dashboard.row_status"),
-                                        if status.is_empty() {
-                                            xbemod_common::tr("common.ready")
-                                        } else {
-                                            &status
-                                        },
-                                    );
+                                            (BG_INPUT, Stroke::new(1.0_f32, BORDER_SUBTLE), TEXT_SECONDARY, "")
+                                        };
+                                        let resp = ui
+                                            .add_enabled(
+                                                !s.running,
+                                                egui::Button::new(
+                                                    RichText::new(format!("{}{}", prefix, short_lbl))
+                                                        .size(11.5)
+                                                        .strong()
+                                                        .color(text_col),
+                                                )
+                                                .fill(fill)
+                                                .stroke(stroke)
+                                                .rounding(Rounding::same(7.0))
+                                                .min_size(egui::vec2(0.0, 28.0)),
+                                            )
+                                            .on_hover_text(format!("Start on {}", full_lbl));
+                                        if resp.clicked() {
+                                            s.config.general.start_account = Some(slot);
+                                        }
+                                    }
                                 });
+                            }
+                        },
+                    );
+
+                    let upgrade_on = s.config.upgrade.enabled;
+                    let strategy_txt = format!("{:?}", s.config.attack.strategy);
+                    let status_txt = s.emu.status.clone();
+                    s.card_with_icon(
+                        ui,
+                        icons::SLIDERS,
+                        "Quick Settings",
+                        Some("Click any tile to configure"),
+                        |s, ui| {
+                            let draw_shortcut = |ui: &mut egui::Ui, icon: &str, title: &str, val: &str, col: egui::Color32| -> bool {
+                                let resp = egui::Frame::none()
+                                    .fill(BG_INPUT)
+                                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                                    .rounding(Rounding::same(8.0))
+                                    .inner_margin(Margin::symmetric(10.0, 9.0))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.horizontal(|ui| {
+                                            widgets::draw_icon_chip(ui, 28.0, 7.0, icon, 14.0, col);
+                                            ui.vertical(|ui| {
+                                                ui.spacing_mut().item_spacing.y = 1.0;
+                                                ui.label(RichText::new(title).size(10.0).color(TEXT_MUTED));
+                                                ui.add(egui::Label::new(RichText::new(val).size(12.0).strong().color(TEXT_PRIMARY)).truncate());
+                                            });
+                                        });
+                                    })
+                                    .response
+                                    .interact(egui::Sense::click())
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                if resp.hovered() {
+                                    ui.painter().rect_stroke(resp.rect, Rounding::same(8.0), Stroke::new(1.0_f32, ACCENT.linear_multiply(0.55)));
+                                }
+                                resp.clicked()
+                            };
+                            ui.columns(2, |cols| {
+                                if draw_shortcut(&mut cols[0], icons::SWORD, "Attack Mode", &strategy_txt, COC_GOLD) {
+                                    s.active_tab = NAV_ATTACK_SEARCH;
+                                }
+                                if draw_shortcut(
+                                    &mut cols[1],
+                                    icons::HAMMER,
+                                    "Auto-Upgrade",
+                                    if upgrade_on { "On" } else { "Off" },
+                                    if upgrade_on { SUCCESS } else { TEXT_MUTED },
+                                ) {
+                                    s.active_tab = NAV_UPGRADES;
+                                }
+                            });
+                            ui.add_space(6.0);
+                            ui.columns(2, |cols| {
+                                if draw_shortcut(&mut cols[0], icons::USER, "Builders Free", &builders_txt, INFO) {
+                                    s.active_tab = NAV_ACCOUNTS;
+                                }
+                                if draw_shortcut(&mut cols[1], icons::MONITOR, "Emulator", &format!("{} #{}", emulator, inst), COC_ELIXIR) {
+                                    s.active_tab = NAV_EMULATOR;
+                                }
+                            });
+
+                            ui.add_space(10.0);
+                            egui::CollapsingHeader::new(
+                                RichText::new("Technical Details (advanced)")
+                                    .size(11.0)
+                                    .color(TEXT_MUTED),
+                            )
+                            .default_open(false)
+                            .show(ui, |ui| {
+                                ui.add_space(4.0);
+                                egui::Grid::new("dash_tech_grid")
+                                    .num_columns(2)
+                                    .spacing([18.0, 5.0])
+                                    .show(ui, |ui| {
+                                        widgets::kv_row(ui, "ADB Endpoint", &adb_endpoint);
+                                        widgets::kv_row(ui, "Capture Path", &capture_desc);
+                                        widgets::kv_row(ui, "Touch Input", touch_desc);
+                                        widgets::kv_row(ui, "Town Hall", &th_short);
+                                        widgets::kv_row(
+                                            ui,
+                                            "Status",
+                                            if status_txt.is_empty() { "Ready" } else { &status_txt },
+                                        );
+                                    });
+                            });
                         },
                     );
                 },
@@ -2988,21 +2982,21 @@ impl ConfigApp {
                     s.card_with_icon(
                         ui,
                         icons::MONITOR,
-                        xbemod_common::tr("dashboard.card_preview_title"),
-                        Some(xbemod_common::tr("dashboard.card_preview_sub")),
+                        "Live Screen",
+                        Some("Emulator preview"),
                         |s, ui| {
-                            let avail_w = ui.available_width().min(360.0);
-                            let preview_h = avail_w * (225.0 / 320.0);
+                            let avail_w = ui.available_width().max(200.0);
+                            let preview_h = (avail_w * (225.0 / 320.0)).min(290.0);
                             if let Some(tex) = &s.preview_texture {
                                 ui.add(
                                     egui::Image::new((tex.id(), egui::vec2(avail_w, preview_h)))
-                                        .rounding(Rounding::same(6.0)),
+                                        .rounding(Rounding::same(8.0)),
                                 );
                             } else {
                                 egui::Frame::none()
                                     .fill(BG_INPUT)
                                     .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-                                    .rounding(Rounding::same(6.0))
+                                    .rounding(Rounding::same(8.0))
                                     .show(ui, |ui| {
                                         ui.allocate_ui_with_layout(
                                             egui::vec2(avail_w, preview_h),
@@ -3011,7 +3005,8 @@ impl ConfigApp {
                                             ),
                                             |ui| {
                                                 ui.label(
-                                                    RichText::new(xbemod_common::tr("dashboard.preview_empty"))
+                                                    RichText::new("No screen capture yet\nClick Snapshot or Start Bot")
+                                                        .size(11.5)
                                                         .color(TEXT_MUTED),
                                                 );
                                             },
@@ -3043,25 +3038,6 @@ impl ConfigApp {
                                 };
                                 if ui.button(vis_label).clicked() {
                                     s.toggle_emulator_visibility();
-                                }
-
-                                if ui
-                                    .button(format!("{}  {}", icons::WRENCH, xbemod_common::tr("dashboard.btn_emulator")))
-                                    .clicked()
-                                {
-                                    s.active_tab = NAV_EMULATOR;
-                                }
-                                if ui
-                                    .button(format!("{}  {}", icons::TERMINAL_WINDOW, xbemod_common::tr("dashboard.btn_logs")))
-                                    .clicked()
-                                {
-                                    s.active_tab = NAV_LOGS;
-                                }
-                                if ui
-                                    .button(format!("{}  {}", icons::COINS, xbemod_common::tr("dashboard.btn_report")))
-                                    .clicked()
-                                {
-                                    s.active_tab = NAV_ATTACK_REPORT;
                                 }
                             });
                         },
