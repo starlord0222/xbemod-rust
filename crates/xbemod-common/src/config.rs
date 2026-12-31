@@ -95,6 +95,20 @@ pub struct GeneralConfig {
     pub account_cc_golds: std::collections::BTreeMap<String, u64>,
     /// Persist GUI debug log toggle state (`DEBUG` filter + runtime tracing level).
     pub debug_log: bool,
+    /// Write account/attack/village stats to the SQLite database (`stats_db_path`).
+    #[serde(default = "default_stats_enabled")]
+    pub stats_enabled: bool,
+    /// Path to the shared SQLite stats database (overrideable via `COC_STATS_DB` env var).
+    #[serde(default = "default_stats_db_path")]
+    pub stats_db_path: String,
+}
+
+fn default_stats_enabled() -> bool {
+    true
+}
+
+fn default_stats_db_path() -> String {
+    r"J:\My Drive\coc-stats\coc-stats.db".to_string()
 }
 
 impl GeneralConfig {
@@ -218,6 +232,22 @@ impl GeneralConfig {
             .map(|exp| exp > now_unix_secs)
             .unwrap_or(false)
     }
+
+    /// Resolve SQLite stats DB path: `COC_STATS_DB` env var > `config.stats_db_path` > default.
+    pub fn resolved_stats_db_path(&self) -> PathBuf {
+        if let Ok(env_path) = std::env::var("COC_STATS_DB") {
+            let trimmed = env_path.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed);
+            }
+        }
+        let configured = self.stats_db_path.trim();
+        if !configured.is_empty() {
+            PathBuf::from(configured)
+        } else {
+            PathBuf::from(default_stats_db_path())
+        }
+    }
 }
 
 impl Default for GeneralConfig {
@@ -242,6 +272,8 @@ impl Default for GeneralConfig {
             account_super_troop_boosts: std::collections::BTreeMap::new(),
             account_cc_golds: std::collections::BTreeMap::new(),
             debug_log: false,
+            stats_enabled: default_stats_enabled(),
+            stats_db_path: default_stats_db_path(),
         }
     }
 }

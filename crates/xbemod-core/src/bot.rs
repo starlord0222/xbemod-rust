@@ -230,6 +230,9 @@ pub struct Bot {
     stop_reason: Option<String>,
     stop_is_fatal: bool,
     pub pending_attack_screenshot: Option<PathBuf>,
+    stats_store: Option<crate::stats_store::StatsStore>,
+    stats_session_id: Option<i64>,
+    stats_meta: Arc<Mutex<crate::stats_server::LiveBotMeta>>,
 }
 
 impl Bot {
@@ -501,6 +504,9 @@ impl Bot {
             stop_reason: None,
             stop_is_fatal: false,
             pending_attack_screenshot: None,
+            stats_store: None,
+            stats_session_id: None,
+            stats_meta: Arc::new(Mutex::new(crate::stats_server::LiveBotMeta::default())),
         };
         bot.sync_account_th_to_runtime(None);
         bot
@@ -770,6 +776,15 @@ impl Bot {
             snap.upgrades_started = snap.upgrades_started.saturating_add(1);
             snap.last_seen_epoch_secs = Some(now);
         });
+        if let Some(ref store) = self.stats_store {
+            store.record_upgrade(
+                self.stats_session_id,
+                &self.config.general.profile_name,
+                slot,
+                resource,
+                cost,
+            );
+        }
     }
 
     pub(crate) fn record_donate_items(&mut self, items: u64) {
@@ -782,6 +797,14 @@ impl Bot {
             snap.donated_items = snap.donated_items.saturating_add(items);
             snap.last_seen_epoch_secs = Some(now);
         });
+        if let Some(ref store) = self.stats_store {
+            store.record_donation(
+                self.stats_session_id,
+                &self.config.general.profile_name,
+                slot,
+                items,
+            );
+        }
     }
 
     fn send_exclude_discord_alert(
@@ -841,6 +864,20 @@ impl Bot {
             }
             let slot = self.current_snapshot_slot();
             let now = Self::epoch_now_secs();
+            let th = self
+                .account_snapshots
+                .get(&slot)
+                .and_then(|s| s.town_hall_level)
+                .or_else(|| self.config.general.account_th(slot));
+            if let Some(ref store) = self.stats_store {
+                store.record_village_snapshot(
+                    self.stats_session_id,
+                    &self.config.general.profile_name,
+                    slot,
+                    &report,
+                    th,
+                );
+            }
             self.update_account_snapshot(slot, |snap| {
                 snap.village_report = Some(report);
                 snap.last_seen_epoch_secs = Some(now);
@@ -859,6 +896,16 @@ impl Bot {
         });
         if let Ok(mut t) = self.telemetry.lock() {
             t.account_cc_golds.insert(slot, gold);
+        }
+        if let Some(ref store) = self.stats_store {
+            store.record_capital_hud(
+                self.stats_session_id,
+                &self.config.general.profile_name,
+                slot,
+                Some(gold),
+                None,
+                None,
+            );
         }
     }
 
@@ -884,6 +931,18 @@ impl Bot {
             snap.capital.last_raid_epoch_secs = Some(now);
             snap.last_seen_epoch_secs = Some(now);
         });
+        if medal.is_some() || trophy.is_some() {
+            if let Some(ref store) = self.stats_store {
+                store.record_capital_hud(
+                    self.stats_session_id,
+                    &self.config.general.profile_name,
+                    slot,
+                    None,
+                    medal,
+                    trophy,
+                );
+            }
+        }
     }
 
     pub(crate) fn record_capital_battle(
@@ -905,6 +964,16 @@ impl Bot {
             snap.capital.last_raid_epoch_secs = Some(now);
             snap.last_seen_epoch_secs = Some(now);
         });
+        if let Some(ref store) = self.stats_store {
+            store.record_capital_battle(
+                self.stats_session_id,
+                &self.config.general.profile_name,
+                slot,
+                miners_deployed,
+                frosts_cast,
+                remain_after,
+            );
+        }
     }
 
     pub(crate) fn record_capital_outcome(
@@ -944,6 +1013,17 @@ impl Bot {
             snap.capital.last_raid_epoch_secs = Some(now);
             snap.last_seen_epoch_secs = Some(now);
         });
+        if let Some(ref store) = self.stats_store {
+            store.record_capital_outcome(
+                self.stats_session_id,
+                &self.config.general.profile_name,
+                slot,
+                status,
+                remain_attacks,
+                gain,
+                latest,
+            );
+        }
     }
 
     pub(crate) fn active_account_slot(&self) -> Option<u32> {
@@ -975,6 +1055,18 @@ impl Bot {
             self.update_account_snapshot(slot, |snap| {
                 snap.town_hall_level = Some(th);
             });
+            if let Ok(mut m) = self.stats_meta.lock() {
+                m.account_th_levels.insert(slot.to_string(), th);
+            }
+            if let Some(ref store) = self.stats_store {
+                store.upsert_account_metadata(
+                    &self.config.general.profile_name,
+                    slot,
+                    self.config.general.account_name(slot),
+                    Some(th),
+                    self.config.general.account_cc_gold(slot),
+                );
+            }
         }
     }
 
@@ -1478,6 +1570,14 @@ impl Bot {
                 t.session_elapsed_secs = elapsed_secs;
             }
             let atk_slot = active_acc.unwrap_or_else(|| self.current_snapshot_slot());
+            if let Some(ref store) = self.stats_store {
+                store.record_attack(
+                    self.stats_session_id,
+                    &self.config.general.profile_name,
+                    atk_slot,
+                    &entry,
+                );
+            }
             let now_atk = Self::epoch_now_secs();
             let g_gold = entry.gained_loot.gold.saturating_add(entry.bonus_loot.gold);
             let g_elix = entry.gained_loot.elixir.saturating_add(entry.bonus_loot.elixir);
@@ -1835,11 +1935,22 @@ impl Bot {
         self.update_account_snapshot(slot, |snap| {
             if score.is_some() { snap.clan_games.last_score = score; }
             if limit.is_some() { snap.clan_games.score_limit = limit; }
-            if status.is_some() { snap.clan_games.last_status = status; }
+            if status.is_some() { snap.clan_games.last_status = status.clone(); }
             if let Some(rc) = reward_claimed { snap.clan_games.reward_claimed = rc; }
             snap.clan_games.last_updated_epoch_secs = Some(now_secs);
             snap.last_seen_epoch_secs = Some(now_secs);
         });
+        if let Some(ref store) = self.stats_store {
+            store.record_clan_games(
+                self.stats_session_id,
+                &self.config.general.profile_name,
+                slot,
+                score,
+                limit,
+                status.as_deref(),
+                reward_claimed,
+            );
+        }
     }
 
     pub(crate) fn should_bypass_halt_for_cg(&self) -> bool {
@@ -2062,11 +2173,20 @@ impl Bot {
                             t.account_total = remaining;
                         }
                         let now_ex = Self::epoch_now_secs();
+                        let reason_str = format!("{:?}", halt_when);
                         self.update_account_snapshot(removed, |snap| {
                             snap.is_excluded = true;
-                            snap.exclude_reason = Some(format!("{:?}", halt_when));
+                            snap.exclude_reason = Some(reason_str.clone());
                             snap.last_seen_epoch_secs = Some(now_ex);
                         });
+                        if let Some(ref store) = self.stats_store {
+                            store.record_account_exclusion(
+                                &self.config.general.profile_name,
+                                removed,
+                                true,
+                                Some(&reason_str),
+                            );
+                        }
                         self.send_exclude_discord_alert(removed, halt_when, remaining);
                         tracing::warn!(
                             "Halt Attack ({:?}): slot #{} removed from switch rotation ({} account(s) left).",
@@ -2077,11 +2197,20 @@ impl Bot {
                     } else if self.switch_accounts.len() == 1 {
                         let removed = self.switch_accounts.remove(0);
                         let now_ex = Self::epoch_now_secs();
+                        let reason_str = format!("{:?}", halt_when);
                         self.update_account_snapshot(removed, |snap| {
                             snap.is_excluded = true;
-                            snap.exclude_reason = Some(format!("{:?}", halt_when));
+                            snap.exclude_reason = Some(reason_str.clone());
                             snap.last_seen_epoch_secs = Some(now_ex);
                         });
+                        if let Some(ref store) = self.stats_store {
+                            store.record_account_exclusion(
+                                &self.config.general.profile_name,
+                                removed,
+                                true,
+                                Some(&reason_str),
+                            );
+                        }
                         self.send_exclude_discord_alert(removed, halt_when, 0);
                         tracing::warn!(
                             "Halt Attack ({:?}): slot #{} (last account) storage full; stopping bot.",
@@ -2266,6 +2395,75 @@ impl Bot {
         self.notifier.update_account(acc_label);
         xbemod_common::set_current_language(self.config.general.language);
         self.notifier.notify_bot_started();
+        let db_path = self.config.general.resolved_stats_db_path();
+        if self.config.general.stats_enabled {
+            match crate::stats_store::StatsStore::open(&db_path) {
+                Ok(store) => {
+                    let sid = store.start_session(
+                        &self.config.general.profile_name,
+                        &self.config.general.emulator,
+                        &self.config.general.instance,
+                        self.emulator.serial(),
+                    );
+                    let slots: Vec<u32> = if self.switch_accounts.is_empty() {
+                        vec![1]
+                    } else {
+                        self.switch_accounts.clone()
+                    };
+                    for slot in slots {
+                        store.upsert_account_metadata(
+                            &self.config.general.profile_name,
+                            slot,
+                            self.config.general.account_name(slot),
+                            self.config.general.account_th(slot),
+                            self.config.general.account_cc_gold(slot),
+                        );
+                    }
+                    self.stats_session_id = sid;
+                    self.stats_store = Some(store);
+                    tracing::info!("SQLite stats store active: {}", db_path.display());
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        "Failed to open SQLite stats DB at {}: {} (continuing without persistence)",
+                        db_path.display(),
+                        e
+                    );
+                    self.stats_store = None;
+                    self.stats_session_id = None;
+                }
+            }
+        }
+        {
+            if let Ok(mut m) = self.stats_meta.lock() {
+                let pid = std::process::id();
+                *m = crate::stats_server::LiveBotMeta {
+                    id: format!("{}-{}", self.config.general.profile_name, pid),
+                    profile: self.config.general.profile_name.clone(),
+                    pid,
+                    emulator: self.config.general.emulator.clone(),
+                    instance: self.config.general.instance.clone(),
+                    run_state: "running".to_string(),
+                    session_id: self.stats_session_id,
+                    switch_accounts: self.switch_accounts.clone(),
+                    account_names: self.config.general.account_names.clone(),
+                    account_th_levels: self.config.general.account_th_levels.clone(),
+                    db_path: db_path.to_string_lossy().to_string(),
+                    started_at: crate::stats_store::local_now_timestamp(),
+                    started_at_ms: std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as u64,
+                };
+            }
+        }
+        let _stats_server_guard = crate::stats_server::StatsServerGuard::start(
+            Arc::clone(&self.telemetry),
+            Arc::clone(&self.stats_meta),
+            self.emulator.serial(),
+        )
+        .map_err(|e| tracing::warn!("Failed to start live stats HTTP server: {}", e))
+        .ok();
         if let Ok(mut t) = self.telemetry.lock() {
             t.adb_serial = self.emulator.serial().to_string();
             t.session_elapsed_secs = self.session_started.elapsed().as_secs();
@@ -2278,11 +2476,20 @@ impl Bot {
             match self.run_state() {
                 RunState::Stopped => break,
                 RunState::Paused => {
+                    if let Ok(mut m) = self.stats_meta.lock() {
+                        m.run_state = "paused".to_string();
+                    }
                     self.set_telemetry_step(xbemod_common::tr("step.paused"));
                     tokio::time::sleep(Duration::from_millis(500)).await;
                     continue;
                 }
-                RunState::Running => {}
+                RunState::Running => {
+                    if let Ok(mut m) = self.stats_meta.lock() {
+                        if m.run_state != "running" {
+                            m.run_state = "running".to_string();
+                        }
+                    }
+                }
             }
 
             if self.config.scheduler.daily_schedule_enabled {
@@ -2491,11 +2698,17 @@ impl Bot {
         self.clear_pending_attack_screenshot();
         self.set_telemetry_step(xbemod_common::tr("step.stopped"));
         self.state = BotState::Stopped;
+        if let Ok(mut m) = self.stats_meta.lock() {
+            m.run_state = "stopped".to_string();
+        }
         let elapsed_secs = self.session_started.elapsed().as_secs();
         let reason = self
             .stop_reason
             .clone()
             .unwrap_or_else(|| xbemod_common::tr("notify.reason_manual").to_string());
+        if let (Some(ref store), Some(sid)) = (&self.stats_store, self.stats_session_id) {
+            store.finish_session(sid, elapsed_secs, &reason, self.stop_is_fatal);
+        }
         self.notifier
             .notify_bot_stopped(&reason, &self.attack_report, elapsed_secs, self.stop_is_fatal);
         tracing::info!("Bot stopped for profile {}", self.profile.name);

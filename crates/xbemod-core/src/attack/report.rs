@@ -165,7 +165,7 @@ impl SessionLootReport {
 }
 
 #[cfg(windows)]
-fn local_time_strings() -> (String, String) {
+pub(crate) fn local_time_strings() -> (String, String) {
     #[repr(C)]
     struct SystemTimeWin {
         year: u16,
@@ -201,7 +201,7 @@ fn local_time_strings() -> (String, String) {
 }
 
 #[cfg(not(windows))]
-fn local_time_strings() -> (String, String) {
+pub(crate) fn local_time_strings() -> (String, String) {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| {

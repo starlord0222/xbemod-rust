@@ -15,6 +15,8 @@ pub mod helpers;
 pub mod notify;
 pub mod screen;
 pub mod state;
+pub mod stats_server;
+pub mod stats_store;
 pub mod village;
 pub mod vision_lab;
 pub mod vision_test;
