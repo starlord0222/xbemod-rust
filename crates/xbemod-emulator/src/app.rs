@@ -471,41 +471,45 @@ pub async fn push_shared_prefs(
     let _ = force_stop_app(adb, serial, pkg).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
 
-    let stage_dir = std::env::temp_dir().join(format!(
-        "xbemod_prefs_push_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0)
-    ));
-    let _ = std::fs::remove_dir_all(&stage_dir);
-    std::fs::create_dir_all(&stage_dir)?;
-    for src in &xml_files {
-        if let Some(name) = src.file_name() {
-            std::fs::copy(src, stage_dir.join(name))?;
-        }
+    let remote_tmp = "/data/local/tmp/xbemod_prefs_push";
+    let (mk_ok, mk_out, mk_err) = adb_shell_raw(
+        adb,
+        serial,
+        &format!("rm -rf {remote_tmp} && mkdir -p {remote_tmp}"),
+    )
+    .await?;
+    if !mk_ok {
+        return Err(anyhow!(
+            "failed to prepare remote staging dir {}: {} {}",
+            remote_tmp,
+            mk_err,
+            mk_out
+        ));
     }
 
-    let remote_tmp = "/sdcard/xbemod_prefs_push";
-    let _ = adb_shell_raw(adb, serial, &format!("rm -rf {}", remote_tmp)).await;
-
-    let push_out = crate::adb_command(adb)
-        .args(["-s", serial, "push"])
-        .arg(&stage_dir)
-        .arg(remote_tmp)
-        .output()
-        .await;
-    let _ = std::fs::remove_dir_all(&stage_dir);
-
-    let push_out = push_out.map_err(|e| anyhow!("adb push failed: {}", e))?;
-    if !push_out.status.success() {
-        let _ = adb_shell_raw(adb, serial, &format!("rm -rf {}", remote_tmp)).await;
-        return Err(anyhow!(
-            "adb push shared_prefs failed: {} {}",
-            String::from_utf8_lossy(&push_out.stderr).trim(),
-            String::from_utf8_lossy(&push_out.stdout).trim()
-        ));
+    // Push files one by one into a pre-created directory: BlueStacks 5 HD-Adb fails with
+    // `secure_mkdirs failed: Operation not permitted` when pushing a whole directory.
+    for src in &xml_files {
+        let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let remote_file = format!("{}/{}", remote_tmp, name);
+        let push_out = crate::adb_command(adb)
+            .args(["-s", serial, "push"])
+            .arg(src)
+            .arg(&remote_file)
+            .output()
+            .await
+            .map_err(|e| anyhow!("adb push failed for {}: {}", name, e))?;
+        if !push_out.status.success() {
+            let _ = adb_shell_raw(adb, serial, &format!("rm -rf {}", remote_tmp)).await;
+            return Err(anyhow!(
+                "adb push shared_prefs failed for {}: {} {}",
+                name,
+                String::from_utf8_lossy(&push_out.stderr).trim(),
+                String::from_utf8_lossy(&push_out.stdout).trim()
+            ));
+        }
     }
 
     let script = format!(
