@@ -391,8 +391,16 @@ impl Bot {
             );
         }
 
-        let switch_accounts = config.general.switch_accounts.clone();
-        let pending_start_account = config.general.start_account;
+        let switch_accounts = if config.general.switch_enabled {
+            config.general.switch_accounts.clone()
+        } else {
+            Vec::new()
+        };
+        let pending_start_account = if config.general.switch_enabled {
+            config.general.start_account
+        } else {
+            None
+        };
         let initial_cursor = pending_start_account
             .and_then(|acc| switch_accounts.iter().position(|&x| x == acc))
             .unwrap_or(0);
@@ -2288,6 +2296,51 @@ impl Bot {
         Ok(None)
     }
 
+    async fn perform_account_switch(&mut self, target_slot: u32) -> Result<()> {
+        if self.config.general.switch_mode != xbemod_common::SwitchAccountMode::SharedPrefs {
+            return crate::village::switch_account(self, target_slot).await;
+        }
+        let label = self.config.general.account_label(target_slot);
+        let dir = self
+            .config
+            .general
+            .resolve_account_prefs_dir(&self.profile.root, target_slot);
+        if !self
+            .config
+            .general
+            .account_prefs_exists(&self.profile.root, target_slot)
+        {
+            return Err(anyhow::anyhow!(
+                "shared_prefs snapshot missing for {} at {}",
+                label,
+                dir.display()
+            ));
+        }
+        let (adb, serial) = match (self.emulator.adb_path(), self.emulator.serial()) {
+            (Some(adb), serial) if !serial.is_empty() => (adb.to_path_buf(), serial.to_string()),
+            _ => {
+                xbemod_emulator::resolve_adb_endpoint(
+                    &self.config.general.emulator,
+                    &self.config.general.install_dir,
+                    &self.config.general.adb_path,
+                    &self.config.general.instance,
+                )
+                .await?
+            }
+        };
+        tracing::info!(
+            "Switching to {} via shared_prefs ({})",
+            label,
+            dir.display()
+        );
+        xbemod_emulator::push_shared_prefs(&adb, &serial, &self.package, &dir, true).await?;
+        self.just_switched_account = true;
+        self.needs_converge = true;
+        self.village_diamond = None;
+        let _ = crate::control::sleep_control(Duration::from_secs(3)).await?;
+        Ok(())
+    }
+
     async fn apply_switch_to_account(
         &mut self,
         next_account: u32,
@@ -2336,7 +2389,7 @@ impl Bot {
 
         self.pending_switch_target = Some((next_account, next_cursor));
         self.set_telemetry_step(&xbemod_common::tr_fmt("step.switch_account", &[("slot", &next_account.to_string())]));
-        crate::village::switch_account(self, next_account).await?;
+        self.perform_account_switch(next_account).await?;
         self.pending_switch_target = None;
 
         self.account_cursor = next_cursor;
@@ -2798,7 +2851,7 @@ impl Bot {
                 "Initial account sync: switching to start account #{} before routine",
                 start_account
             );
-            crate::village::switch_account(self, start_account).await?;
+            self.perform_account_switch(start_account).await?;
             if let Some(pos) = self.switch_accounts.iter().position(|&x| x == start_account) {
                 self.account_cursor = pos;
             }

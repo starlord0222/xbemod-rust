@@ -2,6 +2,7 @@
 
 use eframe::egui::{self, RichText};
 use egui_phosphor::regular as icons;
+use std::path::PathBuf;
 use xbemod_common::InputMode;
 
 use crate::app::ConfigApp;
@@ -1298,6 +1299,93 @@ impl ConfigApp {
                 ui.add_space(8.0);
 
                 ui.horizontal(|ui| {
+                    widgets::toggle_switch(
+                        ui,
+                        &mut s.config.general.switch_enabled,
+                        "Enable account switching",
+                    );
+                });
+                if !s.config.general.switch_enabled {
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(
+                            "Paused — bot stays on the currently open account without clearing your list below.",
+                        )
+                        .size(11.0)
+                        .italics()
+                        .color(TEXT_MUTED),
+                    );
+                }
+                ui.add_space(6.0);
+
+                ui.add_enabled_ui(s.config.general.switch_enabled, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Switch Mode").color(TEXT_SECONDARY));
+                        let mode_label = match s.config.general.switch_mode {
+                            xbemod_common::SwitchAccountMode::Scid => "Supercell ID (UI taps)",
+                            xbemod_common::SwitchAccountMode::SharedPrefs => {
+                                "shared_prefs (ADB + root)"
+                            }
+                        };
+                        egui::ComboBox::from_id_source("switch_mode_sel")
+                            .selected_text(mode_label)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut s.config.general.switch_mode,
+                                    xbemod_common::SwitchAccountMode::Scid,
+                                    "Supercell ID (UI taps)",
+                                );
+                                ui.selectable_value(
+                                    &mut s.config.general.switch_mode,
+                                    xbemod_common::SwitchAccountMode::SharedPrefs,
+                                    "shared_prefs (ADB + root)",
+                                );
+                            });
+                    });
+                });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Prefs Folder").color(TEXT_SECONDARY));
+                    let w = (ui.available_width() - 62.0).max(120.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut s.config.general.shared_prefs_root)
+                            .desired_width(w)
+                            .hint_text("Auto (Profiles/<name>/shared_prefs/slot_N)"),
+                    );
+                    if ui
+                        .button(icons::FOLDER)
+                        .on_hover_text("Open shared_prefs root folder (supports AttackRunner profiles/shared_prefs)")
+                        .clicked()
+                    {
+                        let open_dir = {
+                            let raw = s.config.general.shared_prefs_root.trim();
+                            if !raw.is_empty() {
+                                PathBuf::from(raw)
+                            } else if let Some(p) = &s.profile {
+                                p.root.join("shared_prefs")
+                            } else {
+                                PathBuf::from("Profiles").join(&s.config.general.profile_name).join("shared_prefs")
+                            }
+                        };
+                        let _ = std::fs::create_dir_all(&open_dir);
+                        #[cfg(windows)]
+                        {
+                            let _ = std::process::Command::new("explorer.exe").arg(&open_dir).spawn();
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(
+                        "Point Prefs Folder to AttackRunner's profiles/shared_prefs to reuse saved snapshots by account name, or leave blank for per-slot folders.",
+                    )
+                    .size(11.0)
+                    .italics()
+                    .color(TEXT_MUTED),
+                );
+                ui.add_space(8.0);
+
+                ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(xbemod_common::tr("settings.accounts.start_from"))
                             .color(TEXT_SECONDARY),
@@ -1401,8 +1489,20 @@ impl ConfigApp {
                     let mut move_down: Option<usize> = None;
                     let mut remove_idx: Option<usize> = None;
                     let mut slot_change: Option<(usize, u32, u32)> = None;
+                    let mut prefs_action: Option<(u32, bool)> = None;
+                    let profile_root = s
+                        .profile
+                        .as_ref()
+                        .map(|p| p.root.clone())
+                        .unwrap_or_else(|| PathBuf::from("Profiles").join(&s.config.general.profile_name));
+                    let prefs_busy = s.prefs_pending || s.running;
 
                     for (idx, &slot) in snapshot.iter().enumerate() {
+                        let slot_prefs_dir = s
+                            .config
+                            .general
+                            .resolve_account_prefs_dir(&profile_root, slot);
+                        let has_prefs_dir = slot_prefs_dir.is_dir();
                         ui.push_id(("acc_row", slot), |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -1478,6 +1578,49 @@ impl ConfigApp {
                                                 move_up = Some(idx);
                                             }
                                         });
+                                        ui.add_enabled_ui(!prefs_busy && has_prefs_dir, |ui| {
+                                            let push_color = if has_prefs_dir {
+                                                crate::theme::SUCCESS_SOLID
+                                            } else {
+                                                TEXT_MUTED
+                                            };
+                                            if ui
+                                                .add_sized(
+                                                    [24.0, 24.0],
+                                                    egui::Button::new(
+                                                        RichText::new(icons::ARROW_UP)
+                                                            .color(push_color),
+                                                    )
+                                                    .small(),
+                                                )
+                                                .on_hover_text(format!(
+                                                    "Push shared_prefs to emulator\n{}",
+                                                    slot_prefs_dir.display()
+                                                ))
+                                                .clicked()
+                                            {
+                                                prefs_action = Some((slot, true));
+                                            }
+                                        });
+                                        ui.add_enabled_ui(!prefs_busy, |ui| {
+                                            if ui
+                                                .add_sized(
+                                                    [24.0, 24.0],
+                                                    egui::Button::new(
+                                                        RichText::new(icons::ARROW_DOWN)
+                                                            .color(crate::theme::ACCENT),
+                                                    )
+                                                    .small(),
+                                                )
+                                                .on_hover_text(format!(
+                                                    "Pull live shared_prefs from emulator (keeps CoC open)\n{}",
+                                                    slot_prefs_dir.display()
+                                                ))
+                                                .clicked()
+                                            {
+                                                prefs_action = Some((slot, false));
+                                            }
+                                        });
 
                                         let mut name_buf = s
                                             .config
@@ -1531,11 +1674,39 @@ impl ConfigApp {
                             s.config.general.start_account = None;
                         }
                     }
+                    if let Some((slot, is_push)) = prefs_action {
+                        let target_dir = s
+                            .config
+                            .general
+                            .resolve_account_prefs_dir(&profile_root, slot);
+                        let label = s.config.general.account_label(slot);
+                        s.start_shared_prefs_op_for_dir(target_dir, is_push, Some(label));
+                    }
+                }
+
+                if s.prefs_pending || !s.prefs_status.is_empty() {
+                    ui.add_space(6.0);
+                    let col = if s.prefs_status_err {
+                        crate::theme::DANGER_SOLID
+                    } else {
+                        TEXT_SECONDARY
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        if s.prefs_pending {
+                            ui.spinner();
+                        }
+                        ui.add(
+                            egui::Label::new(RichText::new(&s.prefs_status).size(11.5).color(col))
+                                .wrap(),
+                        );
+                    });
                 }
 
                 ui.add_space(8.0);
                 let list = &s.config.general.switch_accounts;
-                let summary = if list.is_empty() {
+                let summary = if !s.config.general.switch_enabled {
+                    "Account switching disabled (rotation list kept saved).".to_string()
+                } else if list.is_empty() {
                     xbemod_common::tr("settings.accounts.summary_disabled").to_string()
                 } else if list.len() == 1 {
                     xbemod_common::tr_fmt(

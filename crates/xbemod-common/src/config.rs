@@ -81,6 +81,17 @@ pub struct GeneralConfig {
     /// Optional Supercell ID slot (1..=32) to switch to once at bot startup
     /// before running the first routine (`None` = stay on current account).
     pub start_account: Option<u32>,
+    /// Enable or temporarily pause multi-account switching without clearing the rotation setup.
+    #[serde(default = "default_switch_enabled")]
+    pub switch_enabled: bool,
+    /// Account switch method: `"scid"` (UI taps) or `"shared_prefs"` (push XML via ADB + root).
+    #[serde(default)]
+    pub switch_mode: SwitchAccountMode,
+    /// Optional root folder holding per-account `shared_prefs` snapshots.
+    /// Supports `<root>/<sha256(account_name)>/` (AttackRunner layout) and `<root>/slot_<N>/`.
+    /// When empty, defaults to `<profile_dir>/shared_prefs/slot_<N>/`.
+    #[serde(default)]
+    pub shared_prefs_root: String,
     /// Optional human-readable names per Supercell ID slot (`"1".."32"` -> `"Main TH16"`).
     /// String keys keep TOML serialization compatible and deterministic.
     pub account_names: std::collections::BTreeMap<String, String>,
@@ -107,6 +118,10 @@ pub struct GeneralConfig {
 }
 
 fn default_stats_enabled() -> bool {
+    true
+}
+
+fn default_switch_enabled() -> bool {
     true
 }
 
@@ -236,6 +251,46 @@ impl GeneralConfig {
             .unwrap_or(false)
     }
 
+    /// Resolve the `shared_prefs` snapshot directory for `slot`.
+    ///
+    /// When `shared_prefs_root` is set:
+    /// 1. `<root>/<sha256(account_name)>/` if that account name is set and has XML files (AttackRunner layout)
+    /// 2. `<root>/slot_<slot>/` if that folder has XML files
+    /// 3. Fallback for saving/errors: AttackRunner `<sha256>` path if `<root>/../accounts.json` exists
+    ///    and account name is set, otherwise `<root>/slot_<slot>/`.
+    ///
+    /// When `shared_prefs_root` is empty, defaults to `<profile_root>/shared_prefs/slot_<slot>/`.
+    pub fn resolve_account_prefs_dir(&self, profile_root: &Path, slot: u32) -> PathBuf {
+        let root_str = self.shared_prefs_root.trim();
+        if root_str.is_empty() {
+            return profile_root.join("shared_prefs").join(format!("slot_{}", slot));
+        }
+        let root = PathBuf::from(root_str);
+        let hashed = self
+            .account_name(slot)
+            .map(|name| root.join(sha256_hex(name.as_bytes())));
+        if let Some(ref ar_dir) = hashed {
+            if dir_has_xml(ar_dir) {
+                return ar_dir.clone();
+            }
+        }
+        let slot_dir = root.join(format!("slot_{}", slot));
+        if dir_has_xml(&slot_dir) {
+            return slot_dir;
+        }
+        if let Some(ar_dir) = hashed {
+            if root.parent().is_some_and(|p| p.join("accounts.json").is_file()) {
+                return ar_dir;
+            }
+        }
+        slot_dir
+    }
+
+    /// Return true if a saved `shared_prefs` snapshot with at least one `.xml` exists for `slot`.
+    pub fn account_prefs_exists(&self, profile_root: &Path, slot: u32) -> bool {
+        dir_has_xml(&self.resolve_account_prefs_dir(profile_root, slot))
+    }
+
     /// Resolve SQLite stats DB path: `COC_STATS_DB` env var > `config.stats_db_path` > default.
     pub fn resolved_stats_db_path(&self) -> PathBuf {
         if let Ok(env_path) = std::env::var("COC_STATS_DB") {
@@ -269,6 +324,9 @@ impl Default for GeneralConfig {
             input_mode: InputMode::Minitouch,
             switch_accounts: Vec::new(),
             start_account: None,
+            switch_enabled: default_switch_enabled(),
+            switch_mode: SwitchAccountMode::default(),
+            shared_prefs_root: String::new(),
             account_names: std::collections::BTreeMap::new(),
             account_th_levels: std::collections::BTreeMap::new(),
             account_cc_positions: std::collections::BTreeMap::new(),
@@ -290,6 +348,111 @@ pub enum InputMode {
     Minitouch,
     /// Legacy fallback via `adb shell input tap/swipe`.
     LegacyAdb,
+}
+
+/// Account switching backend for multi-account rotation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SwitchAccountMode {
+    /// Tap the Supercell ID UI inside Clash of Clans (default).
+    #[default]
+    Scid,
+    /// Push per-account `shared_prefs/*.xml` via ADB + root and relaunch CoC (like MyBot.run).
+    SharedPrefs,
+}
+
+fn dir_has_xml(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        let p = e.path();
+        p.is_file()
+            && p.extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
+    })
+}
+
+/// Minimal dependency-free FIPS 180-4 SHA-256 hex digest (used for AttackRunner snapshot lookup).
+pub fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let bit_len = (data.len() as u64) * 8;
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+    let mut out = String::with_capacity(64);
+    for word in h {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{:08x}", word);
+    }
+    out
 }
 
 /// Early End Battle options (EBO) evaluated during live battle monitoring.
@@ -1293,6 +1456,9 @@ pub fn apply_config_sections(
         out.general.auto_launch = source.general.auto_launch;
         out.general.package_name = source.general.package_name.clone();
         out.general.input_mode = source.general.input_mode;
+        out.general.switch_enabled = source.general.switch_enabled;
+        out.general.switch_mode = source.general.switch_mode;
+        out.general.shared_prefs_root = source.general.shared_prefs_root.clone();
         out.general.debug_log = source.general.debug_log;
         out.general.stats_enabled = source.general.stats_enabled;
         out.general.stats_db_path = source.general.stats_db_path.clone();
@@ -1447,6 +1613,37 @@ mod tests {
 
         cfg.general.set_account_th(2, 0);
         assert_eq!(cfg.general.account_th(2), None);
+    }
+
+    #[test]
+    fn sha256_and_account_prefs_dir_match_attackrunner_and_slot_fallback() {
+        assert_eq!(
+            sha256_hex(b"Arbok"),
+            "66cd69009072a1412c7e32acdc4abbeff120d83d0796885e07014a0237925ce4"
+        );
+        let tmp = std::env::temp_dir().join(format!("xbemod_prefs_res_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let profile_root = tmp.join("Profiles").join("Emu1");
+        let ar_profiles = tmp.join("AR").join("profiles");
+        let ar_root = ar_profiles.join("shared_prefs");
+        std::fs::create_dir_all(&ar_root).unwrap();
+        std::fs::write(ar_profiles.join("accounts.json"), b"{}").unwrap();
+
+        let mut cfg = GeneralConfig::default();
+        cfg.set_account_name(1, "Arbok");
+        assert_eq!(
+            cfg.resolve_account_prefs_dir(&profile_root, 1),
+            profile_root.join("shared_prefs").join("slot_1")
+        );
+        cfg.shared_prefs_root = ar_root.to_string_lossy().to_string();
+        let expected_ar = ar_root.join(sha256_hex(b"Arbok"));
+        assert_eq!(cfg.resolve_account_prefs_dir(&profile_root, 1), expected_ar);
+        assert!(!cfg.account_prefs_exists(&profile_root, 1));
+        std::fs::create_dir_all(&expected_ar).unwrap();
+        std::fs::write(expected_ar.join("storage.xml"), b"<map/>").unwrap();
+        assert!(cfg.account_prefs_exists(&profile_root, 1));
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
