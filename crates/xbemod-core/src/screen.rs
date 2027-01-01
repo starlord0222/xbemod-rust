@@ -705,6 +705,7 @@ pub const SCREEN_TEMPLATE_SPECS: &[ScreenTemplateSpec] = &[
     ScreenTemplateSpec { stage_key: "problem", roi: (485, 315, 60, 60) },
     ScreenTemplateSpec { stage_key: "chestpage", roi: (690, 520, 100, 80) },
     ScreenTemplateSpec { stage_key: "chestpage_collect", roi: (480, 590, 140, 40) },
+    ScreenTemplateSpec { stage_key: "card_pack_tap", roi: (470, 120, 175, 95) },
     ScreenTemplateSpec { stage_key: "settings_modal", roi: (825, 80, 100, 60) }, //done
     ScreenTemplateSpec { stage_key: "supercell_drawer", roi: (840, 290, 80, 60) }, //done
     ScreenTemplateSpec { stage_key: "chat_drawer", roi: (430, 325, 60, 60) }, //done
@@ -735,6 +736,7 @@ pub const SCREEN_TEMPLATE_SPECS: &[ScreenTemplateSpec] = &[
     ScreenTemplateSpec { stage_key: "upgrade_window_lab", roi: (944, 25, 64, 64) },
     ScreenTemplateSpec { stage_key: "hoggy_bank_continue", roi: (462, 594, 154, 84) },
     ScreenTemplateSpec { stage_key: "reward_received_okay", roi: (422, 410, 236, 150) },
+    ScreenTemplateSpec { stage_key: "privacy_info", roi: (10, 415, 220, 80) },
     ScreenTemplateSpec { stage_key: "star_bonus_page", roi: (520, 570, 80, 50) },
     ScreenTemplateSpec { stage_key: "builder_menu", roi: (1020, 0, 60, 60) },
     ScreenTemplateSpec { stage_key: "upgrade_window", roi: (980, 60, 60, 60) },
@@ -2419,11 +2421,20 @@ pub fn is_reward_received(img: &Image, cfg: &CoCScreenConfig) -> bool {
     verify_required_stage_template(img, cfg, "reward_received_okay")
 }
 
-/// "Welcome Back" popup (also covers returning-player Hoggy Bank / Reward Received modals).
+/// "Privacy Information" consent bottom sheet (`privacy_info.png` header; dismissed via Deny all).
+pub fn is_privacy_info(img: &Image, cfg: &CoCScreenConfig) -> bool {
+    verify_required_stage_template(img, cfg, "privacy_info")
+}
+
+/// Safe tap rect inside the bottom-left "Deny all" button on the Privacy Information sheet.
+const PRIVACY_DENY_ALL_RECT: Rect = (80, 670, 380, 30);
+
+/// "Welcome Back" popup (also covers returning-player Hoggy Bank / Reward Received / Privacy Info modals).
 pub fn is_welcome_page(analyzer: &ColorAnalyzer, img: &Image, cfg: &CoCScreenConfig) -> bool {
     stage_match(analyzer, img, cfg, &cfg.welcome, "welcome")
         || is_hoggy_bank_rewards(img, cfg)
         || is_reward_received(img, cfg)
+        || is_privacy_info(img, cfg)
 }
 
 /// Gold Pass popup.
@@ -2465,14 +2476,22 @@ pub fn is_confirmed_problem_popup(
         && classify_problem_kind(img, cfg).kind != ProblemKind::Unknown
 }
 
-/// Chest page (open chest bonus).
-pub fn is_chest_page(analyzer: &ColorAnalyzer, img: &Image, cfg: &CoCScreenConfig) -> bool {
-    stage_match(analyzer, img, cfg, &cfg.chestpage, "chestpage")
+/// Event card-pack opening screen ("Tap!" above the pack).
+pub fn is_card_pack_tap(img: &Image, cfg: &CoCScreenConfig) -> bool {
+    verify_required_stage_template(img, cfg, "card_pack_tap")
 }
 
-/// Chest page collect button.
+/// Chest page (open chest bonus or event card pack "Tap!" screen).
+pub fn is_chest_page(analyzer: &ColorAnalyzer, img: &Image, cfg: &CoCScreenConfig) -> bool {
+    stage_match(analyzer, img, cfg, &cfg.chestpage, "chestpage")
+        || is_card_pack_tap(img, cfg)
+}
+
+/// Chest page collect button (also covers event card-pack "Continue" on dark wood background).
 pub fn is_chest_page_collect(analyzer: &ColorAnalyzer, img: &Image, cfg: &CoCScreenConfig) -> bool {
     stage_match(analyzer, img, cfg, &cfg.chestpage_collect, "chestpage_collect")
+        || (all_match(analyzer, img, &cfg.chestpage_collect[1..], cfg.tolerance)
+            && verify_required_stage_template(img, cfg, "chestpage_collect"))
 }
 
 /// Builder base (night) main screen.
@@ -3289,6 +3308,14 @@ pub async fn dismiss_screen_step_with_image(
         }
         ScreenStep::Welcome => {
             if let Some(frame) = img {
+                if is_privacy_info(frame, cfg) {
+                    return tap_if_calibrated(
+                        emulator,
+                        "Privacy Information (Deny all)",
+                        PRIVACY_DENY_ALL_RECT,
+                    )
+                    .await;
+                }
                 if let Some(m) = match_stage_template(frame, cfg, "hoggy_bank_continue") {
                     return tap_if_calibrated(
                         emulator,
@@ -3336,13 +3363,19 @@ pub async fn dismiss_screen_step_with_image(
             }
         }
         ScreenStep::ChestPage => {
+            let is_card_pack = img.map_or(false, |im| is_card_pack_tap(im, cfg));
+            let (rect, wait) = if is_card_pack {
+                ((515, 340, 110, 110), Duration::from_secs(5))
+            } else {
+                (cfg.chestpage_ok, Duration::from_secs(10))
+            };
             tap_multi_and_wait(
                 emulator,
-                "Chest page",
-                cfg.chestpage_ok,
+                if is_card_pack { "Card pack page" } else { "Chest page" },
+                rect,
                 5,
                 Duration::from_millis(500),
-                Duration::from_secs(10),
+                wait,
             )
             .await
         }
@@ -4755,6 +4788,45 @@ mod tests {
                 assert_eq!(detect_screen(&analyzer, &m_img, &cfg), ScreenStep::Welcome);
             }
         }
+
+        // Event card-pack "Tap!" and dark-wood "Continue" map to ChestPage / ChestPageCollect.
+        let t_tap = loaded_screen_templates().get("card_pack_tap").expect("card_pack_tap.png missing");
+        let mut tap_img = ImageBuf::from_pixel(1080, 760, Rgba([100, 70, 40, 255]));
+        let (rx, ry, _, _) = screen_template_roi("card_pack_tap").unwrap();
+        for ty in 0..t_tap.image.height() {
+            for tx in 0..t_tap.image.width() {
+                tap_img.put_pixel((rx + 10) as u32 + tx, (ry + 10) as u32 + ty, *t_tap.image.get_pixel(tx, ty));
+            }
+        }
+        assert!(is_card_pack_tap(&tap_img, &cfg));
+        assert_eq!(detect_screen(&analyzer, &tap_img, &cfg), ScreenStep::ChestPage);
+
+        let t_cc = loaded_screen_templates().get("chestpage_collect").expect("chestpage_collect.png missing");
+        let mut cont_img = ImageBuf::from_pixel(1080, 760, Rgba([0x65, 0x4F, 0x39, 255]));
+        let (cx, cy, _, _) = screen_template_roi("chestpage_collect").unwrap();
+        for ty in 0..t_cc.image.height() {
+            for tx in 0..t_cc.image.width() {
+                cont_img.put_pixel((cx + 10) as u32 + tx, (cy + 10) as u32 + ty, *t_cc.image.get_pixel(tx, ty));
+            }
+        }
+        assert!(!is_chest_page_collect(&analyzer, &cont_img, &cfg));
+        cont_img.put_pixel(cfg.chestpage_collect[1].x, cfg.chestpage_collect[1].y, cfg.chestpage_collect[1].color);
+        assert!(is_chest_page_collect(&analyzer, &cont_img, &cfg));
+        assert_eq!(detect_screen(&analyzer, &cont_img, &cfg), ScreenStep::ChestPageCollect);
+
+        // Privacy Information consent modal maps to Welcome (dismissed via Deny all).
+        let t_priv = loaded_screen_templates().get("privacy_info").expect("privacy_info.png missing");
+        let mut priv_img = ImageBuf::from_pixel(1080, 760, Rgba([0xE8, 0xE8, 0xE0, 255]));
+        let (px, py, _, _) = screen_template_roi("privacy_info").unwrap();
+        for ty in 0..t_priv.image.height() {
+            for tx in 0..t_priv.image.width() {
+                priv_img.put_pixel((px + 10) as u32 + tx, (py + 10) as u32 + ty, *t_priv.image.get_pixel(tx, ty));
+            }
+        }
+        assert!(is_privacy_info(&priv_img, &cfg));
+        assert!(!is_hoggy_bank_rewards(&priv_img, &cfg));
+        assert!(!is_reward_received(&priv_img, &cfg));
+        assert_eq!(detect_screen(&analyzer, &priv_img, &cfg), ScreenStep::Welcome);
     }
 
     #[test]

@@ -1037,6 +1037,9 @@ pub async fn end_battle_and_return_home_with_report(bot: &mut Bot) -> Result<Ret
                 } else {
                     other
                 };
+                if matches!(resolved, ScreenStep::ChestPage | ScreenStep::SnackPack) {
+                    deadline += Duration::from_secs(12);
+                }
                 dismiss_screen_step_with_image(&*bot.emulator, resolved, Some(&img), &bot.screen_cfg)
                     .await?;
             }
