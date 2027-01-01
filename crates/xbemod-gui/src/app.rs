@@ -8924,37 +8924,52 @@ impl ConfigApp {
     }
 
     pub(crate) fn start_shared_prefs_op(&mut self, is_push: bool) {
-        if self.prefs_pending || self.running {
-            return;
-        }
         let dir_str = self.prefs_dir_input.trim().to_string();
         if dir_str.is_empty() {
             self.prefs_status = xbemod_common::tr("status.prefs_empty").to_string();
             self.prefs_status_err = true;
             return;
         }
-        let Some(paths) = self.emu_paths() else {
-            self.prefs_status = xbemod_common::tr("status.prefs_no_emu").to_string();
-            self.prefs_status_err = true;
+        self.start_shared_prefs_op_for_dir(PathBuf::from(dir_str), is_push, None);
+    }
+
+    pub(crate) fn start_shared_prefs_op_for_dir(
+        &mut self,
+        dir: PathBuf,
+        is_push: bool,
+        label: Option<String>,
+    ) {
+        if self.prefs_pending || self.running {
             return;
+        }
+        let emulator = self.config.general.emulator.clone();
+        let install_dir = self.config.general.install_dir.clone();
+        let adb_path = self.config.general.adb_path.clone();
+        let instance_label = {
+            let trimmed = self.emu.instance.trim();
+            if trimmed.is_empty() {
+                self.config.general.instance.trim().to_string()
+            } else {
+                trimmed.to_string()
+            }
         };
-        let Some(idx) = self.emu_index() else {
+        if instance_label.is_empty() && !xbemod_emulator::is_bluestacks_emulator(&emulator) {
             self.prefs_status = xbemod_common::tr("status.prefs_invalid_idx").to_string();
             self.prefs_status_err = true;
             return;
-        };
+        }
 
         let pkg = self.config.general.package_name.clone();
         let relaunch = self.prefs_relaunch;
-        let dir = PathBuf::from(dir_str);
         let (tx, rx) = std::sync::mpsc::channel();
         self.prefs_rx = Some(rx);
         self.prefs_pending = true;
         self.prefs_status_err = false;
+        let tag = label.as_deref().unwrap_or(&instance_label);
         self.prefs_status = if is_push {
-            xbemod_common::tr_fmt("status.prefs_pushing", &[("idx", &idx.to_string())])
+            xbemod_common::tr_fmt("status.prefs_pushing", &[("idx", tag)])
         } else {
-            xbemod_common::tr_fmt("status.prefs_pulling", &[("idx", &idx.to_string())])
+            xbemod_common::tr_fmt("status.prefs_pulling", &[("idx", tag)])
         };
 
         std::thread::spawn(move || {
@@ -8966,14 +8981,17 @@ impl ConfigApp {
                 }
             };
             let res: Result<String, String> = rt.block_on(async move {
-                let serial = xbemod_emulator::detect::get_adb_serial(&paths, idx)
-                    .await
-                    .ok_or_else(|| {
-                        xbemod_common::tr_fmt("status.prefs_no_serial", &[("idx", &idx.to_string())])
-                    })?;
+                let (adb, serial) = xbemod_emulator::resolve_adb_endpoint(
+                    &emulator,
+                    &install_dir,
+                    &adb_path,
+                    &instance_label,
+                )
+                .await
+                .map_err(|e| e.to_string())?;
                 if is_push {
                     let count = xbemod_emulator::push_shared_prefs(
-                        &paths.adb,
+                        &adb,
                         &serial,
                         &pkg,
                         &dir,
@@ -8990,25 +9008,20 @@ impl ConfigApp {
                         "status.prefs_push_ok",
                         &[
                             ("count", &count.to_string()),
-                            ("idx", &idx.to_string()),
+                            ("idx", label.as_deref().unwrap_or(&instance_label)),
                             ("serial", &serial),
                             ("suffix", suffix),
                         ],
                     ))
                 } else {
-                    let count = xbemod_emulator::pull_shared_prefs(
-                        &paths.adb,
-                        &serial,
-                        &pkg,
-                        &dir,
-                    )
-                    .await
-                    .map_err(|e| e.to_string())?;
+                    let count = xbemod_emulator::pull_shared_prefs(&adb, &serial, &pkg, &dir)
+                        .await
+                        .map_err(|e| e.to_string())?;
                     Ok(xbemod_common::tr_fmt(
                         "status.prefs_pull_ok",
                         &[
                             ("count", &count.to_string()),
-                            ("idx", &idx.to_string()),
+                            ("idx", label.as_deref().unwrap_or(&instance_label)),
                             ("serial", &serial),
                             ("dir", &dir.display().to_string()),
                         ],

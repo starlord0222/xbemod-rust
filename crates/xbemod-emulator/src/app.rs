@@ -213,33 +213,44 @@ async fn ensure_adb_connected(adb: &Path, serial: &str) -> Result<()> {
     Ok(())
 }
 
+const SU_CANDIDATES: &[&str] = &[
+    "su",
+    "/system/xbin/bstk/su",
+    "/boot/android/android/system/xbin/bstk/su",
+];
+
 async fn adb_su_script(adb: &Path, serial: &str, script: &str) -> Result<String> {
+    adb_su_script_with(adb, serial, "su", script).await
+}
+
+async fn adb_su_script_with(adb: &Path, serial: &str, su_bin: &str, script: &str) -> Result<String> {
     let mut child = crate::adb_command(adb)
-        .args(["-s", serial, "shell", "su"])
+        .args(["-s", serial, "shell", su_bin])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| anyhow!("failed to spawn adb shell su: {}", e))?;
+        .map_err(|e| anyhow!("failed to spawn adb shell {}: {}", su_bin, e))?;
 
     if let Some(mut stdin) = child.stdin.take() {
         let payload = format!("{}\nexit\n", script.replace("\r\n", "\n"));
         stdin
             .write_all(payload.as_bytes())
             .await
-            .map_err(|e| anyhow!("failed to write script to su stdin: {}", e))?;
+            .map_err(|e| anyhow!("failed to write script to {} stdin: {}", su_bin, e))?;
     }
 
     let output = tokio::time::timeout(Duration::from_secs(30), child.wait_with_output())
         .await
-        .map_err(|_| anyhow!("adb su script timed out (30s)"))?
-        .map_err(|e| anyhow!("adb su script failed: {}", e))?;
+        .map_err(|_| anyhow!("adb {} script timed out (30s)", su_bin))?
+        .map_err(|e| anyhow!("adb {} script failed: {}", su_bin, e))?;
 
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
     if !output.status.success() {
         return Err(anyhow!(
-            "root (su) command failed ({}): {} {}",
+            "root ({}) command failed ({}): {} {}",
+            su_bin,
             output.status,
             stderr,
             stdout
@@ -248,15 +259,53 @@ async fn adb_su_script(adb: &Path, serial: &str, script: &str) -> Result<String>
     Ok(stdout)
 }
 
-async fn check_su_ready(adb: &Path, serial: &str) -> Result<()> {
-    let out = adb_su_script(adb, serial, "id").await?;
-    if !out.contains("uid=0") {
-        return Err(anyhow!(
-            "Root (su) belum aktif di MuMu! Aktifkan 'Root permission' (dan 'Writable system disk' bila perlu) di MuMu Device Settings -> Other lalu restart instance. Output: {}",
-            out
-        ));
+async fn check_su_ready(adb: &Path, serial: &str) -> Result<&'static str> {
+    let mut last_err = String::new();
+    for &su_bin in SU_CANDIDATES {
+        match adb_su_script_with(adb, serial, su_bin, "id").await {
+            Ok(out) if out.contains("uid=0") => {
+                tracing::debug!("shared_prefs: root ready via '{}'", su_bin);
+                return Ok(su_bin);
+            }
+            Ok(out) => last_err = format!("{}: {}", su_bin, out),
+            Err(e) => last_err = format!("{}: {}", su_bin, e),
+        }
     }
-    Ok(())
+    Err(anyhow!(
+        "Root (su) belum aktif / tidak ditemukan di emulator. MuMu: aktifkan 'Root permission' di Device Settings -> Other lalu restart. BlueStacks: pastikan /system/xbin/bstk/su tersedia. Detail: {}",
+        last_err
+    ))
+}
+
+/// Resolve `(adb_path, adb_serial)` for either BlueStacks 5 or MuMu.
+pub async fn resolve_adb_endpoint(
+    emulator: &str,
+    install_dir: &str,
+    adb_path: &str,
+    instance: &str,
+) -> Result<(PathBuf, String)> {
+    if crate::is_bluestacks_emulator(emulator) {
+        let bs = crate::detect_bluestacks_paths(install_dir, adb_path)?;
+        let (_, instances) = crate::bluestacks::read_bluestacks_instances_raw(&bs)?;
+        let inst = crate::bluestacks::resolve_bluestacks_instance(&instances, instance)
+            .ok_or_else(|| anyhow!("BlueStacks instance '{}' not found", instance))?;
+        if inst.adb_port == 0 {
+            return Err(anyhow!(
+                "BlueStacks instance '{}' has no ADB port configured (enable ADB in BlueStacks settings).",
+                inst.key
+            ));
+        }
+        return Ok((bs.adb, format!("127.0.0.1:{}", inst.adb_port)));
+    }
+    let paths = crate::detect_mumu_paths(install_dir, adb_path)?;
+    let idx: u32 = instance
+        .trim()
+        .parse()
+        .map_err(|_| anyhow!("invalid MuMu instance index '{}' (expected a number)", instance))?;
+    let serial = crate::detect::get_adb_serial(&paths, idx)
+        .await
+        .ok_or_else(|| anyhow!("Could not resolve ADB serial for MuMu instance {}", idx))?;
+    Ok((paths.adb, serial))
 }
 
 pub(crate) fn collect_xml_files(dir: &Path) -> Result<Vec<PathBuf>> {
@@ -311,9 +360,7 @@ pub async fn pull_shared_prefs(
         package.trim()
     };
     ensure_adb_connected(adb, serial).await?;
-    check_su_ready(adb, serial).await?;
-    let _ = force_stop_app(adb, serial, pkg).await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    let su_bin = check_su_ready(adb, serial).await?;
 
     let remote_tmp = "/sdcard/xbemod_prefs_pull";
     let script = format!(
@@ -340,7 +387,7 @@ pub async fn pull_shared_prefs(
         pkg = pkg,
         remote_tmp = remote_tmp
     );
-    let _ = adb_su_script(adb, serial, &script).await?;
+    let _ = adb_su_script_with(adb, serial, su_bin, &script).await?;
 
     let stage_dir = std::env::temp_dir().join(format!(
         "xbemod_prefs_pull_{}_{}",
@@ -419,7 +466,7 @@ pub async fn push_shared_prefs(
     }
 
     ensure_adb_connected(adb, serial).await?;
-    check_su_ready(adb, serial).await?;
+    let su_bin = check_su_ready(adb, serial).await?;
 
     let _ = force_stop_app(adb, serial, pkg).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -477,18 +524,39 @@ pub async fn push_shared_prefs(
          fi\n\
          UID_GID=$(stat -c %u:%g \"$PKG\")\n\
          mkdir -p \"$PKG/shared_prefs\"\n\
+         ORIG_MODE=$(stat -c %a \"$PKG/shared_prefs\" 2>/dev/null || echo 771)\n\
+         BAK=\"/data/local/tmp/xbemod_prefs_bak_$$\"\n\
+         rm -rf \"$BAK\"\n\
+         mkdir -p \"$BAK\"\n\
+         cp -pR \"$PKG/shared_prefs/.\" \"$BAK/\"\n\
+         EXPECTED=$(find {remote_tmp} -type f -name \"*.xml\" | wc -l | tr -d ' ')\n\
+         restore_backup() {{\n\
+             rm -rf \"$PKG/shared_prefs\"/*\n\
+             cp -pR \"$BAK/.\" \"$PKG/shared_prefs/\"\n\
+             chown -R \"$UID_GID\" \"$PKG/shared_prefs\"\n\
+             chmod \"$ORIG_MODE\" \"$PKG/shared_prefs\" || chmod 771 \"$PKG/shared_prefs\"\n\
+             restorecon -R \"$PKG/shared_prefs\" 2>/dev/null || true\n\
+             rm -rf \"$BAK\" {remote_tmp}\n\
+         }}\n\
+         trap 'rc=$?; if [ $rc -ne 0 ]; then restore_backup || true; fi' EXIT\n\
          rm -rf \"$PKG/shared_prefs\"/*\n\
          find {remote_tmp} -type f -name \"*.xml\" -exec cp -f {{}} \"$PKG/shared_prefs/\" \\;\n\
          chown -R \"$UID_GID\" \"$PKG/shared_prefs\"\n\
          chmod 771 \"$PKG/shared_prefs\"\n\
          chmod 660 \"$PKG/shared_prefs\"/*.xml\n\
          restorecon -R \"$PKG/shared_prefs\" 2>/dev/null || true\n\
-         rm -rf {remote_tmp}\n\
-         echo \"PUSHED_OWNER=$UID_GID\"\n",
+         ACTUAL=$(find \"$PKG/shared_prefs\" -maxdepth 1 -type f -name \"*.xml\" | wc -l | tr -d ' ')\n\
+         if [ \"$ACTUAL\" -ne \"$EXPECTED\" ]; then\n\
+             echo \"ERR: expected $EXPECTED xml files after push, found $ACTUAL\" >&2\n\
+             exit 3\n\
+         fi\n\
+         rm -rf \"$BAK\" {remote_tmp}\n\
+         trap - EXIT\n\
+         echo \"PUSHED_OWNER=$UID_GID COUNT=$ACTUAL\"\n",
         pkg = pkg,
         remote_tmp = remote_tmp
     );
-    let out = adb_su_script(adb, serial, &script).await?;
+    let out = adb_su_script_with(adb, serial, su_bin, &script).await?;
     tracing::info!(
         "shared_prefs: pushed {} XML file(s) from {} -> {} ({})",
         xml_files.len(),

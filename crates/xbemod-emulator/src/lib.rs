@@ -15,7 +15,7 @@ pub mod settings;
 pub mod shared;
 pub mod window;
 
-pub use app::{pull_shared_prefs, push_shared_prefs, DEFAULT_PACKAGE};
+pub use app::{pull_shared_prefs, push_shared_prefs, resolve_adb_endpoint, DEFAULT_PACKAGE};
 pub use capture::{AdbCapture, AdbMemoryCapture};
 pub use bluestacks::{
     detect_bluestacks_paths, is_bluestacks_emulator, list_bluestacks_instances,
@@ -164,6 +164,11 @@ pub trait EmulatorControl: Send + Sync {
     /// Active device/emulator identifier (if applicable).
     fn serial(&self) -> &str {
         ""
+    }
+
+    /// Path to the active ADB binary, if available (used for `shared_prefs` switching).
+    fn adb_path(&self) -> Option<&std::path::Path> {
+        None
     }
     /// Active emulator instance index (if applicable).
     fn instance_index(&self) -> Option<u32> {

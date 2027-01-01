@@ -275,6 +275,10 @@ impl EmulatorControl for MuMuAdbControl {
         &self.serial
     }
 
+    fn adb_path(&self) -> Option<&Path> {
+        Some(&self.adb_path)
+    }
+
     fn instance_index(&self) -> Option<u32> {
         self.instance_index
     }

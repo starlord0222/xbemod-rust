@@ -198,14 +198,14 @@ enum Commands {
     /// One-shot test for Clan Chat Request & Donate.
     #[command(name = "test-donate")]
     TestDonate(commands::TestDonateArgs),
-    /// Pull Clash of Clans shared_prefs (*.xml) from MuMu via ADB + su.
+    /// Pull Clash of Clans shared_prefs (*.xml) from MuMu or BlueStacks via ADB + su.
     #[command(name = "pull-prefs")]
     PullPrefs {
         /// Output directory (default: Profiles/<profile>/shared_prefs).
         #[arg(long)]
         dir: Option<PathBuf>,
     },
-    /// Push Clash of Clans shared_prefs (*.xml) to MuMu via ADB + su.
+    /// Push Clash of Clans shared_prefs (*.xml) to MuMu or BlueStacks via ADB + su.
     #[command(name = "push-prefs")]
     PushPrefs {
         /// Source directory containing *.xml files (default: Profiles/<profile>/shared_prefs).
@@ -757,20 +757,25 @@ async fn pull_prefs_cmd(
     instance_override: Option<String>,
     dir: Option<PathBuf>,
 ) -> Result<()> {
-    let (profile, paths, index, _) =
-        crate::setup::resolve_target(profile_name, profiles_dir, instance_override).await?;
-    let serial = xbemod_emulator::detect::get_adb_serial(&paths, index)
-        .await
-        .ok_or_else(|| anyhow!("Instance #{} belum running atau ADB serial tidak terbaca.", index))?;
-    let dest = dir.unwrap_or_else(|| profile.root.join("shared_prefs"));
-    let count = xbemod_emulator::pull_shared_prefs(
-        &paths.adb,
-        &serial,
-        &profile.config.general.package_name,
-        &dest,
+    let profile = Profile::load(profiles_dir.join(&profile_name))?;
+    let cfg = &profile.config.general;
+    let instance = instance_override.unwrap_or_else(|| cfg.instance.clone());
+    let (adb, serial) = xbemod_emulator::resolve_adb_endpoint(
+        &cfg.emulator,
+        &cfg.install_dir,
+        &cfg.adb_path,
+        &instance,
     )
     .await?;
-    println!("Pulled {} XML file(s) -> {}", count, dest.display());
+    let dest = dir.unwrap_or_else(|| profile.root.join("shared_prefs"));
+    let count = xbemod_emulator::pull_shared_prefs(&adb, &serial, &cfg.package_name, &dest).await?;
+    println!(
+        "Pulled {} XML file(s) from {} ({}) -> {}",
+        count,
+        instance,
+        serial,
+        dest.display()
+    );
     Ok(())
 }
 
@@ -781,21 +786,28 @@ async fn push_prefs_cmd(
     dir: Option<PathBuf>,
     relaunch: bool,
 ) -> Result<()> {
-    let (profile, paths, index, _) =
-        crate::setup::resolve_target(profile_name, profiles_dir, instance_override).await?;
-    let serial = xbemod_emulator::detect::get_adb_serial(&paths, index)
-        .await
-        .ok_or_else(|| anyhow!("Instance #{} belum running atau ADB serial tidak terbaca.", index))?;
-    let src = dir.unwrap_or_else(|| profile.root.join("shared_prefs"));
-    let count = xbemod_emulator::push_shared_prefs(
-        &paths.adb,
-        &serial,
-        &profile.config.general.package_name,
-        &src,
-        relaunch,
+    let profile = Profile::load(profiles_dir.join(&profile_name))?;
+    let cfg = &profile.config.general;
+    let instance = instance_override.unwrap_or_else(|| cfg.instance.clone());
+    let (adb, serial) = xbemod_emulator::resolve_adb_endpoint(
+        &cfg.emulator,
+        &cfg.install_dir,
+        &cfg.adb_path,
+        &instance,
     )
     .await?;
-    println!("Pushed {} XML file(s) from {} -> instance #{} ({})", count, src.display(), index, serial);
+    let src = dir.unwrap_or_else(|| profile.root.join("shared_prefs"));
+    let count =
+        xbemod_emulator::push_shared_prefs(&adb, &serial, &cfg.package_name, &src, relaunch)
+            .await?;
+    println!(
+        "Pushed {} XML file(s) from {} -> {} ({}){}",
+        count,
+        src.display(),
+        instance,
+        serial,
+        if relaunch { " and launched game" } else { "" }
+    );
     Ok(())
 }
 

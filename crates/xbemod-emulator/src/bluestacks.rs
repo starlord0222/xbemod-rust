@@ -366,7 +366,7 @@ fn detect_running_bluestacks_keys() -> HashSet<String> {
     keys
 }
 
-fn read_bluestacks_instances_raw(paths: &BlueStacksPaths) -> Result<(bool, Vec<BlueStacksInstance>)> {
+pub(crate) fn read_bluestacks_instances_raw(paths: &BlueStacksPaths) -> Result<(bool, Vec<BlueStacksInstance>)> {
     let text = std::fs::read_to_string(&paths.conf_path)
         .map_err(|e| anyhow!("gagal membaca {}: {}", paths.conf_path.display(), e))?;
     let (adb_enabled, mut instances) = parse_bluestacks_conf(&text);
