@@ -1866,7 +1866,10 @@ pub fn check_obstacles_in_context(
         ScreenStep::NextRaidCapital
     } else if is_return_map_capital(analyzer, img, cfg) {
         ScreenStep::ReturnMapCapital
-    } else if allow_village && is_villager_tutorial(img, cfg) {
+    } else if allow_village
+        && is_villager_tutorial(img, cfg)
+        && !is_chest_page_collect(analyzer, img, cfg)
+    {
         ScreenStep::VillagerTutorial
     } else if allow_village && is_dailychallenge_window(analyzer, img, cfg) {
         ScreenStep::DailyChallengeWindow
@@ -4813,6 +4816,24 @@ mod tests {
         cont_img.put_pixel(cfg.chestpage_collect[1].x, cfg.chestpage_collect[1].y, cfg.chestpage_collect[1].color);
         assert!(is_chest_page_collect(&analyzer, &cont_img, &cfg));
         assert_eq!(detect_screen(&analyzer, &cont_img, &cfg), ScreenStep::ChestPageCollect);
+
+        // A false-positive gold arrow shape (e.g. Grand Warden staff) must not preempt Continue.
+        let mut arrow_bg = ImageBuf::from_pixel(1080, 760, Rgba([30, 20, 15, 255]));
+        for dy in 0..40i32 {
+            let half_w = (32 - dy * 3 / 4).max(2);
+            for dx in -half_w..=half_w {
+                arrow_bg.put_pixel((371 + dx) as u32, (180 + dy) as u32, Rgba([245, 165, 30, 255]));
+            }
+        }
+        for ty in 0..t_cc.image.height() {
+            for tx in 0..t_cc.image.width() {
+                arrow_bg.put_pixel((cx + 10) as u32 + tx, (cy + 10) as u32 + ty, *t_cc.image.get_pixel(tx, ty));
+            }
+        }
+        arrow_bg.put_pixel(cfg.chestpage_collect[1].x, cfg.chestpage_collect[1].y, cfg.chestpage_collect[1].color);
+        assert!(!find_tutorial_down_arrows(&arrow_bg).is_empty());
+        assert!(is_villager_tutorial(&arrow_bg, &cfg));
+        assert_eq!(detect_screen(&analyzer, &arrow_bg, &cfg), ScreenStep::ChestPageCollect);
 
         // Privacy Information consent modal maps to Welcome (dismissed via Deny all).
         let t_priv = loaded_screen_templates().get("privacy_info").expect("privacy_info.png missing");
